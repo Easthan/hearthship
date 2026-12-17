@@ -256,7 +256,7 @@ export function makeOffers(s: GameState, n: number, from: "offer" | "trader"): B
   const out: Box[] = [];
   const parts: PartId[] = [];
   const kinds: (ThingKind | "part")[] = ["part", "gun", "hatch", "crank", "ammo", "snacks", "patches", "socket", "lamp", "bunk"];
-  const addPart = () => { const p = drawPart(s, parts); parts.push(p); out.push(newBox(s, "part", from, p, PARTS[p].price)); };
+  const addPart = () => { const p = drawPart(s, parts); parts.push(p); out.push(newBox(s, "part", from, p, T.partPrice[PARTS[p].rarity])); };
   addPart();
   while (out.length < n) {
     const k = pickWeighted(s, kinds, (x) => (x !== "part" && out.some((b) => b.item === x) ? 0 : offerWeight(s, x)));
@@ -282,17 +282,18 @@ export function startBuild(s: GameState, kind: "kit" | "break" | "port") {
   else {
     fresh.push(...makeOffers(s, kind === "port" ? T.portOffers : T.offers(s.crew.length), "offer"));
     free = T.freePicks(s.crew.length) + (kind === "port" ? 1 : 0);
-    if (kind === "port") fresh.push(newBox(s, "repair", "offer", null, 3));
+    if (kind === "port") fresh.push(newBox(s, "repair", "offer", null, T.repairBoxPrice));
   }
   putOnPad(fresh);
   s.boxes.push(...fresh);
-  s.build = { kind, freeLeft: free, ready: s.crew.map(() => false), t: 0 };
+  s.build = { kind, freeLeft: free, ready: s.crew.map(() => false), t: 0, minLeft: kind === "kit" ? T.buildMinKit : T.buildMin };
 }
 
 /** One tick of a build break's bookkeeping (crew walk, carry and place in crew.ts). Returns true when it's over. */
 export function updateBuild(s: GameState, inputs: readonly Input[], dt: number): boolean {
   const b = s.build!;
   b.t += dt;
+  b.minLeft = Math.max(0, b.minLeft - dt);
   s.log.buildTime += dt;
   while (b.ready.length < s.crew.length) b.ready.push(false);
   for (const c of s.crew) {
@@ -301,10 +302,12 @@ export function updateBuild(s: GameState, inputs: readonly Input[], dt: number):
       if (b.ready[c.id]) s.events.push({ type: "ready", crew: c.id });
     }
   }
+  // It lasts at least a few seconds (time to look at what came), then waits for every person's
+  // Ready. Bots only: once they're all ready (they ready up after placing), or after a while.
+  if (b.minLeft > 0) return false;
   const people = s.crew.filter((c) => c.control === "human");
-  if (people.length) return b.t > 0.5 && people.every((c) => b.ready[c.id]);
-  // Bots only: once they're all ready, or after a while.
-  return (b.t > 0.5 && s.crew.every((c) => b.ready[c.id])) || b.t >= T.buildBotMax;
+  if (people.length) return people.every((c) => b.ready[c.id]);
+  return s.crew.every((c) => b.ready[c.id]) || b.t >= T.buildBotMax;
 }
 
 /** The break is over: owned boxes nobody placed go on sensible tiles; offers not taken go away. */

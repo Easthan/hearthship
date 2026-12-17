@@ -6,43 +6,48 @@
 import { onTraderSale, thingsOf } from "./build.ts";
 import { spawnPiece } from "./ferry.ts";
 import { addBead } from "./power.ts";
+import { clearOfHull, toShip, toWorld } from "./grid.ts";
 import { chance, int, pick, range } from "./rng.ts";
 import { spawnRaider } from "./threats.ts";
 import { T } from "./tuning.ts";
 import type { GameState, MapNode, Place, PlaceKind, PowerKind, StarSystem, SystemKind } from "./types.ts";
 
-/** Which places a system holds, by its kind and number (1-based). Pirates never in system 1. */
+/**
+ * Which places a system holds, by its kind and number (1-based): 4-5 places to visit, well
+ * spread out, the first always an easy scrap cloud near where you arrive; plus 2-3 planets
+ * (landmarks and passengers' stops). Pirates never in system 1.
+ */
 function placeList(s: GameState, kind: SystemKind, index: number): PlaceKind[] {
   const L: PlaceKind[] = ["planet", "planet"];
-  if (chance(s, 0.5)) L.push("planet");
+  if (chance(s, 0.4)) L.push("planet");
+  const either = (a: PlaceKind, b: PlaceKind) => (chance(s, 0.5) ? a : b);
+  const odd = either("rock", "comet");
+  const other: PlaceKind = odd === "rock" ? "comet" : "rock";
   switch (kind) {
     case "calm":
-      L.push("cloud", "cloud", "rock", "pod", "pod", "comet", "whale");
-      if (chance(s, 0.35)) L.push("nebula");
+      L.push("pod", "whale", odd);
+      if (chance(s, 0.5)) L.push(chance(s, 0.4) ? "nebula" : other);
       break;
     case "pirate":
-      L.push("cloud", "cloud", "rock", "pod", "comet", "pirates");
-      if (index >= 2) L.push("pirates");
+      L.push("pod", "pirates", odd);
       if (chance(s, 0.6)) L.push("trader");
       break;
     case "nebula":
-      L.push("nebula", "whale", "cloud", "cloud", "pod", "rock");
-      if (index >= 2) L.push("pirates");
-      if (chance(s, 0.4)) L.push("trader");
+      L.push("nebula", "whale", "pod");
+      if (chance(s, 0.5)) L.push(index >= 2 && chance(s, 0.4) ? "pirates" : either("trader", odd));
       break;
     case "boss":
-      L.push("cloud", "cloud", "rock", "whale", "pod", "comet");
+      L.push("whale", "pod", odd);
       break;
     case "port":
       break;
   }
-  if (index === 1) return L.filter((k) => k !== "pirates");
-  return L;
+  return index === 1 ? L.filter((k) => k !== "pirates") : L;
 }
 
 const SIZE: Record<PlaceKind, () => number> = {
-  cloud: () => T.cloudR, rock: () => T.rockR, pod: () => T.podR, trader: () => T.traderR, comet: () => 40, whale: () => 150,
-  pirates: () => 260, nebula: () => T.nebulaR, planet: () => 0,
+  cloud: () => T.cloudR, rock: () => T.rockR, pod: () => T.podR, trader: () => T.traderR, comet: () => 55, whale: () => 190,
+  pirates: () => 300, nebula: () => T.nebulaR, planet: () => 0,
 };
 
 /** Make the system for a map node. */
@@ -53,22 +58,30 @@ export function makeSystem(s: GameState, node: MapNode, index: number): StarSyst
   const start = { x: T.startX, y: h / 2 + range(s, -h * 0.18, h * 0.18) };
   const star = { x: w * range(s, 0.5, 0.6), y: h / 2 + range(s, -500, 500), r: T.starR };
   const places: Place[] = [];
+  // The easy first place: a scrap cloud a short hop ahead of where you arrive.
+  {
+    const d = range(s, T.firstPlace[0], T.firstPlace[1]), a = range(s, -0.35, 0.35);
+    const x = start.x + Math.cos(a) * d, y = Math.max(450 + T.cloudR, Math.min(h - 450 - T.cloudR, start.y + Math.sin(a) * d));
+    places.push(newPlace(s, "cloud", x, y, T.cloudR));
+  }
   const kinds = placeList(s, node.system, index);
   // Planets first (they're big), then the nebula, then the rest.
   kinds.sort((a, b) => order(a) - order(b));
   for (const kind of kinds) {
     const r = kind === "planet" ? range(s, T.planetR[0], T.planetR[1]) : SIZE[kind]();
     let x = 0, y = 0, ok = false;
-    for (let tries = 0; tries < 80 && !ok; tries++) {
+    for (let tries = 0; tries < 120 && !ok; tries++) {
+      // Spread out; if it won't fit, ask for a little less room each try.
+      const room = T.placeGap * Math.max(0.35, 1 - tries / 120);
       x = range(s, T.startX + 900, w - 500 - r * 0.5);
       y = range(s, 450 + r * 0.4, h - 450 - r * 0.4);
       const gap = (px: number, py: number, pr: number) => Math.hypot(px - x, py - y) - pr - r;
-      ok = gap(start.x, start.y, 0) > 700 && gap(star.x, star.y, star.r) > T.placeGap * 0.7
-        && places.every((p) => gap(p.x, p.y, p.r) > (p.kind === "nebula" || kind === "nebula" ? 120 : T.placeGap));
+      ok = gap(start.x, start.y, 0) > 900 && gap(star.x, star.y, star.r) > room * 0.6
+        && places.every((p) => gap(p.x, p.y, p.r) > (p.kind === "nebula" || kind === "nebula" ? 150 : p.kind === "planet" && kind === "planet" ? room * 0.6 : room));
     }
     places.push(newPlace(s, kind, x, y, r));
   }
-  const sys: StarSystem = { w, h, kind: node.system, star, places, front: { nx, ny, edge: 0, speed: 0 }, start, nearSaid: false };
+  const sys: StarSystem = { w, h, kind: node.system, star, places, front: { nx, ny, edge: 0, speed: 0 }, start, nearSaid: false, goal: -1, goalFor: "none" };
   // Pods point at a planet further on (away from the Devourer).
   const planets = places.filter((p) => p.kind === "planet");
   const proj = (p: { x: number; y: number }) => p.x * nx + p.y * ny;
@@ -86,9 +99,11 @@ export function makeSystem(s: GameState, node: MapNode, index: number): StarSyst
       p.count = p.hp = p.maxHp = Math.round(T.cometPieces * T.placeScale(s.crew.length));
     }
     if (p.kind === "whale") {
-      p.home = { x: p.x, y: p.y };
-      p.orbitRx = 700; p.orbitRy = 420;
+      // A wide, lazy loop (so flying alongside it is a steady cruise), starting where it was put.
+      p.orbitRx = T.whaleLoop[0]; p.orbitRy = T.whaleLoop[1];
       p.orbit = range(s, 0, Math.PI * 2);
+      const hx = p.x - Math.cos(p.orbit) * p.orbitRx, hy = p.y - Math.sin(p.orbit) * p.orbitRy;
+      p.home = { x: Math.max(p.orbitRx + 400, Math.min(w - p.orbitRx - 400, hx)), y: Math.max(p.orbitRy + 400, Math.min(h - p.orbitRy - 400, hy)) };
     }
     if (p.kind === "comet" || p.kind === "whale") movePlace(p, 0);
   }
@@ -119,7 +134,21 @@ function newPlace(s: GameState, kind: PlaceKind, x: number, y: number, r: number
   return {
     id: s.nextId++, kind, x, y, r, vel: { x: 0, y: 0 }, state: "waiting", progress: 0, hp: 0, maxHp: 0, count: 0, caught: 0,
     dest: -1, passenger: -1, home: { x, y }, orbit: 0, orbitRx: 0, orbitRy: 0, pacing: false, timer: 0, look: 0,
+    goal: false, needsYou: false,
   };
+}
+
+/** How far a place's body reaches from its center (px): the whale's long body and the comet's
+ *  head and coma are drawn bigger than `r`. Used to keep bodies off the ship's hull. */
+export const bodyReach = (p: Place) => (p.kind === "whale" ? p.r * 1.35 : p.kind === "comet" ? p.r * 1.5 : p.r);
+
+/** A moving place's path bends round the ship: it never swims through the hull. */
+function keepOffHull(s: GameState, p: Place) {
+  const q = toShip(s, p.x, p.y);
+  const c = clearOfHull(q.x, q.y, bodyReach(p) + T.hullClear);
+  if (c.x === q.x && c.y === q.y) return;
+  const w = toWorld(s, c.x, c.y);
+  p.x = w.x; p.y = w.y;
 }
 
 /** Comets and whales travel their loops (anticlockwise on screen), at their speed. */
@@ -176,12 +205,13 @@ export function updatePlaces(s: GameState, dt: number) {
   const helm = s.things.find((t) => t.kind === "helm");
   const pilot = helm?.user ?? -1;
   for (const p of sys.places) {
-    if (p.kind === "comet" || p.kind === "whale") movePlace(p, dt);
+    if (p.kind === "comet" || p.kind === "whale") { movePlace(p, dt); keepOffHull(s, p); }
     if (p.state === "done" || p.state === "eaten") {
       if (p.kind === "nebula" && Math.hypot(p.x - ship.pos.x, p.y - ship.pos.y) < p.r) ship.inNebula = true;
       continue;
     }
-    if (eaten(sys, p.x, p.y)) {
+    // (A pod whose passengers are aboard is empty: it's finished by dropping them off, not eaten.)
+    if (eaten(sys, p.x, p.y) && !(p.kind === "pod" && p.state === "active")) {
       p.state = "eaten";
       p.pacing = false;
       s.flotsam = s.flotsam.filter((f) => f.place !== p.id);
@@ -210,7 +240,9 @@ export function updatePlaces(s: GameState, dt: number) {
       }
       case "whale": {
         const rel = Math.hypot(ship.vel.x - p.vel.x, ship.vel.y - p.vel.y);
-        const pacing = d >= T.whalePace[0] && d <= T.whalePace[1] && rel < T.whalePaceSpeed;
+        // Alongside, keeping pace: near its speed (and actually moving with it, not parked).
+        const pacing = d >= T.whalePace[0] && d <= T.whalePace[1] && rel < T.whalePaceSpeed
+          && Math.hypot(ship.vel.x, ship.vel.y) >= Math.hypot(p.vel.x, p.vel.y) * 0.5;
         if (pacing && !p.pacing && p.state === "waiting") markActive(s, p);
         if (pacing !== p.pacing) p.timer = 0;
         p.pacing = pacing;
@@ -274,4 +306,99 @@ export function hitRock(s: GameState, p: Place, by: number, wx: number, wy: numb
     s.events.push({ type: "kill", id: p.id, kind: "rock", x: p.x, y: p.y, by });
     finishPlace(s, p);
   }
+}
+
+// ------------------------------------------------------------------ the goal (one at a time)
+
+/** Seconds until the Devourer's front reaches a world point (negative: already dark). */
+export function frontTime(sys: StarSystem, x: number, y: number) {
+  return (x * sys.front.nx + y * sys.front.ny - sys.front.edge) / Math.max(1, sys.front.speed);
+}
+
+/** How much a place is worth heading for right now (0 = not worth it, or nothing to do there). */
+export function placeWorth(s: GameState, p: Place): number {
+  if (p.state === "done" || p.state === "eaten" || p.kind === "planet") return 0;
+  const has = (k: string) => s.things.some((t) => t.kind === k);
+  const v = T.goalWorth[p.kind];
+  switch (p.kind) {
+    case "cloud": return has("hatch") ? v : 0;
+    case "comet": return has("hatch") && (p.count > 3 || s.flotsam.some((f) => f.place === p.id)) ? v : 0;
+    // A pod whose passengers are aboard is finished by dropping them off (that goal comes first).
+    case "pod": return has("hatch") && p.state === "waiting" && s.passengers.length < Math.max(2, s.crew.length) ? v : 0;
+    case "rock": return has("gun") ? v : 0;
+    case "pirates": return has("gun") && s.ship.hull > s.ship.maxHull * 0.35 ? v : 0;
+    case "trader": {
+      if (!has("hatch")) return 0;
+      if (p.state === "waiting") return s.ship.scrap >= 3 || s.ship.hull < s.ship.maxHull * 0.8 ? v : 0;
+      // Docked: worth staying a little while there's something you can afford.
+      return p.timer < T.traderBrowse && s.boxes.some((b) => b.trader === p.id && b.state === "offered" && s.ship.scrap >= b.price) ? v + 2 : 0;
+    }
+    default: return v;
+  }
+}
+
+/** Is the ship at a place (inside its zone)? */
+export const atPlace = (s: GameState, p: Place) => Math.hypot(p.x - s.ship.pos.x, p.y - s.ship.pos.y) < p.r + T.goalAt;
+
+/**
+ * Each tick in a system: the one goal (system.goal / goalFor, Place.goal / needsYou). In order:
+ * a passenger who wants dropping off (their planet; if the dark is about to swallow it they'll
+ * settle for the planet furthest ahead); the jump once the gauge is full (unless you're in the
+ * middle of a place and it's not much over); pirates on your tail; else the best place you can
+ * reach well before the front does (its worth, minus travel time, plus a bonus for the current
+ * goal and for one already started, so it doesn't flip-flop). Nothing left and the dark close: run.
+ */
+export function updateGoal(s: GameState) {
+  const sys = s.system;
+  if (!sys) return;
+  const ship = s.ship.pos;
+  const travel = (p: { x: number; y: number }) => Math.hypot(p.x - ship.x, p.y - ship.y) / T.shipSpeed;
+  const planets = sys.places.filter((p) => p.kind === "planet");
+  // Passengers whose planet is (nearly) swallowed pick another.
+  for (const ps of s.passengers) {
+    const dest = sys.places.find((x) => x.id === ps.dest);
+    if (dest && frontTime(sys, dest.x, dest.y) > travel(dest) + 5) continue;
+    const ahead = planets.reduce<Place | null>((a, b) => (!a || frontTime(sys, b.x, b.y) > frontTime(sys, a.x, a.y) ? b : a), null);
+    if (ahead && ahead.id !== ps.dest) { ps.dest = ahead.id; const pod = sys.places.find((x) => x.id === ps.pod); if (pod) pod.dest = ahead.id; }
+  }
+  const prev = sys.goal, prevFor = sys.goalFor;
+  const cur = sys.places.find((p) => p.id === prev) ?? null;
+  let goal = -1, why: StarSystem["goalFor"] = "none";
+  const drop = s.passengers.filter((p) => p.want === "dropoff" && p.mode === "seated")
+    .map((p) => sys.places.find((x) => x.id === p.dest)).filter((x): x is Place => !!x && x.state !== "eaten")
+    .sort((a, b) => travel(a) - travel(b) || a.id - b.id)[0];
+  const boss = s.stop?.system === "boss";
+  const over = s.jump.gauge / Math.max(1, s.jump.target) - 1;
+  // In the middle of something: at a place you've started, or a passenger's planet close by.
+  const busyHere = !!cur && ((prevFor === "visit" && atPlace(s, cur) && cur.state === "active" && placeWorth(s, cur) > 0)
+    || (prevFor === "dropoff" && cur.state !== "eaten" && travel(cur) < 10));
+  const chasers = s.enemies.filter((e) => e.kind === "raider" && e.mode === "chase");
+  if (s.jump.full && !boss && (over >= 0.3 || s.devourer.timeLeft < 35 || !busyHere)) why = "jump";
+  else if (drop) { goal = drop.id; why = "dropoff"; }
+  else if (chasers.length && s.things.some((t) => t.kind === "gun")) {
+    const pl = sys.places.find((x) => x.id === chasers[0].place);
+    if (pl && pl.state !== "done" && pl.state !== "eaten") { goal = pl.id; why = "visit"; }
+  }
+  if (why === "none" && goal < 0) {
+    let bv = 0;
+    for (const p of sys.places) {
+      const v0 = placeWorth(s, p);
+      if (v0 <= 0) continue;
+      const t = travel(p);
+      const here = atPlace(s, p);
+      if (frontTime(sys, p.x, p.y) < (here ? 0 : t) + T.goalSpare) continue;
+      let v = v0 - t / T.goalTravel;
+      if (p.id === prev) v += T.goalStick;
+      if (p.state === "active") v += T.goalActive;
+      if (v > bv || (v === bv && goal >= 0 && p.id < goal)) { bv = v; goal = p.id; }
+    }
+    if (goal >= 0) why = "visit";
+    else if (s.devourer.timeLeft < T.frontNear + (prevFor === "run" ? 5 : 0)) why = "run";
+  }
+  sys.goal = goal; sys.goalFor = why;
+  for (const p of sys.places) {
+    p.goal = p.id === goal;
+    p.needsYou = p.goal && !(why === "visit" ? atPlace(s, p) : Math.hypot(p.x - ship.x, p.y - ship.y) < p.r + T.dropReach + 300);
+  }
+  if (goal !== prev || why !== prevFor) s.events.push({ type: "goal", place: goal, why });
 }

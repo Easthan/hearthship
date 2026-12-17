@@ -57,6 +57,8 @@ export function contextOf(s: GameState, c: Crew): { icon: ButtonIcon; act: Act; 
   const none = { icon: "hand" as ButtonIcon, act: { k: "none" } as Act, action: "none" as ButtonAction };
   if (s.phase === "lobby" || s.phase === "won" || s.phase === "lost" || s.phase === "fork") return none;
   if (c.station) return { icon: c.station === "gun" ? "gun" : "wheel", act: { k: "none" }, action: c.station === "gun" ? "aim" : "steer" };
+  // (A person can take a station from a filler bot: the bot steps off for them.)
+  const free = (t: Thing) => t.user === null || (c.control === "human" && t.user !== c.id && s.crew[t.user]?.control === "bot");
 
   if (c.carryBox !== null) {
     if (c.placeTile?.ok) return { icon: "hand", act: { k: "place" }, action: "place" };
@@ -130,8 +132,8 @@ export function contextOf(s: GameState, c: Crew): { icon: ButtonIcon; act: Act; 
       case "lever": if (s.jump.full && s.stop?.system !== "boss") offer(t, "lever", job("lever", t), "lever"); break;
       case "core": offer(t, "bolt", job("core", t), "surge"); break;
       case "crank": offer(t, "crank", job("crank", t), "crank"); break;
-      case "helm": if (t.user === null) offer(t, "wheel", { k: "take", thing: t.id }, "take-helm"); break;
-      case "gun": if (t.user === null) offer(t, "gun", { k: "take", thing: t.id }, "take-gun"); break;
+      case "helm": if (free(t)) offer(t, "wheel", { k: "take", thing: t.id }, "take-helm"); break;
+      case "gun": if (free(t)) offer(t, "gun", { k: "take", thing: t.id }, "take-gun"); break;
       case "hatch": if (hatchWork(s, t) !== null) offer(t, "hatch", job("hatch", t), "hatch"); break;
       case "ammo": offer(t, "shells", { k: "grab", item: "shells" }, "grab"); break;
       case "snacks": offer(t, "snack", { k: "grab", item: "snack" }, "grab"); break;
@@ -261,6 +263,7 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
       else { c.stats.idleNow += dt; c.stats.longestIdle = Math.max(c.stats.longestIdle, c.stats.idleNow); }
     }
     c.action = contextOf(s, c).action;
+    c.leave = c.station !== null;
   }
   separate(s);
   // Pulls and holds reset when nobody is holding them.
@@ -340,7 +343,12 @@ function press(s: GameState, c: Crew, sx: number, sy: number) {
   switch (act.k) {
     case "take": {
       const t = s.things.find((x) => x.id === act.thing);
-      if (!t || t.user !== null) return;
+      if (!t) return;
+      if (t.user !== null) {
+        const bot = s.crew[t.user];
+        if (!bot || bot.control !== "bot" || c.control !== "human" || bot.id === c.id) return;
+        leave(s, bot); // the filler bot steps off for the person
+      }
       c.station = t.kind === "gun" ? "gun" : "helm"; c.stationThing = t.id; c.tookThisPress = true; c.job = null;
       t.user = c.id;
       s.events.push({ type: "take", crew: c.id, station: c.station });

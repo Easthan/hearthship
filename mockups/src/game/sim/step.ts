@@ -11,7 +11,7 @@ import { updateDirector, updateHeat, updateHelpers } from "./director.ts";
 import { updateFlotsam, updatePassengers } from "./ferry.ts";
 import { updateFlight, updateFront } from "./flight.ts";
 import { endBuild, updateFork, updateJump, updateLaunch, updateLobby, updateSystem } from "./flow.ts";
-import { updatePlaces } from "./places.ts";
+import { updateGoal, updatePlaces } from "./places.ts";
 import { updatePower } from "./power.ts";
 import { updateEnemies, updateGuns, updateShots } from "./threats.ts";
 import { T } from "./tuning.ts";
@@ -47,6 +47,7 @@ export function step(s: GameState, inputs: readonly Input[], dt: number = T.dt) 
       updateFlight(s, dt);
       updateFront(s, dt);
       updatePlaces(s, dt);
+      updateGoal(s);
       updateGuns(s, dt);
       updateShots(s, dt);
       updateEnemies(s, dt);

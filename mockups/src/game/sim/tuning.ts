@@ -3,6 +3,7 @@
 // a free-flying ship in a star system, places to visit, a bare ship you fill in build breaks,
 // gentle trouble. Values are first guesses tuned with `npm run sim`.
 
+import type { Rarity } from "./parts.ts";
 import type { PlaceKind, PowerKind, StopKind, SystemKind, ThingKind } from "./types.ts";
 
 export const T = {
@@ -65,8 +66,13 @@ export const T = {
   sysH: 6000,
   /** Where the ship arrives (x, from the side the Devourer comes from). */
   startX: 1300,
-  /** Minimum gap between places (px between centers, plus their radii). */
-  placeGap: 650,
+  /** Minimum gap between places (px between their edges): spread out, so each one is a trip. */
+  placeGap: 1100,
+  /** The easy first place (a scrap cloud) sits this far ahead of where the ship arrives (px). */
+  firstPlace: [1500, 2100] as [number, number],
+  /** Moving places and bodies keep this far (px) from the ship's hull; the ship is nudged off
+   *  pods and traders (and bounces off planets, the star and rocks) by its real hull shape. */
+  hullClear: 30,
 
   // ---- the Devourer: a dark front sweeping across the system (redesign §2)
   /** Seconds before the front would reach the ship's arrival point if it sat still, by system number (1-based). */
@@ -78,6 +84,11 @@ export const T = {
   bossFrontSpeed: 36,
   /** "It's getting close" moment: seconds of distance. */
   frontNear: 30,
+  /** The bite's wind-up: the warning starts this many seconds before the front reaches the ship
+   *  (event "frontWarn"), and the bite can't land until it has run out (at least 2 s). */
+  frontWarn: 2.5,
+  /** ...and is called off once the ship gets this many seconds clear again. */
+  frontWarnClear: 4,
   /** A bite when it reaches you: base + up to `biteShort` more for how far short the gauge was. */
   biteBase: 4,
   biteShort: 8,
@@ -118,7 +129,7 @@ export const T = {
    *  seconds per hatch (so there's catching to do while flying between places). */
   junkEvery: 9,
   junkLife: 25,
-  catchScrap: { scrap: 0.35, salvage: 0.35, ore: 0.5, spark: 0.4, loot: 1 } as Record<string, number>,
+  catchScrap: { scrap: 0.2, salvage: 0.2, ore: 0.3, spark: 0.2, loot: 0.5 } as Record<string, number>,
   hatchHold: 1.0,
   boardReach: 190,
   dockReach: 230,
@@ -131,15 +142,15 @@ export const T = {
 
   // ---- places (redesign §2): sizes, counts, rules
   cloudPieces: [9, 12] as [number, number],
-  cloudR: 330,
-  rockR: 110,
+  cloudR: 380,
+  rockR: 150,
   rockHp: (sys: number) => 12 + 3 * sys,
   rockChunkEvery: 3,
   chunkSpeed: 70,
-  podR: 26,
+  podR: 38,
   podPatience: 45,
-  tip: 2,
-  traderR: 90,
+  tip: 1,
+  traderR: 120,
   traderRepair: 12,
   traderWares: 3,
   cometSpeed: 125,
@@ -148,8 +159,11 @@ export const T = {
   cometPieceLife: 8,
   cometActiveRange: 1700,
   whaleSpeed: 85,
-  whalePace: [170, 640] as [number, number],
-  whalePaceSpeed: 85,
+  /** The whale's loop (px radii): wide, so its flank moves at nearly its own pace. */
+  whaleLoop: [1500, 950] as [number, number],
+  /** Pacing the whale: center to center (px; its body and the hull never overlap), and how close in speed. */
+  whalePace: [480, 980] as [number, number],
+  whalePaceSpeed: 110,
   whaleSong: 18,
   whaleTuneEvery: 2.2,
   nebulaR: 1000,
@@ -161,7 +175,7 @@ export const T = {
   /** Scrap for finishing a place, by kind. */
   /** Finishing a place: a burst of power of its kind (cloud/comet catch, rock/pirates hit, pod/trader delivery, whale/nebula tune). */
   placePower: 25,
-  placeScrap: { cloud: 2, rock: 2, pod: 0, trader: 0, comet: 2, whale: 3, pirates: 3, nebula: 2, planet: 0 } as Record<PlaceKind, number>,
+  placeScrap: { cloud: 1, rock: 1, pod: 0, trader: 0, comet: 1, whale: 2, pirates: 2, nebula: 1, planet: 0 } as Record<PlaceKind, number>,
 
   // ---- pirates (never in the first system)
   raiderHp: 5,
@@ -220,10 +234,10 @@ export const T = {
   bossHp: 2300,
   /** The Moth arrives this long after you reach the last system. */
   bossArrive: 20,
-  clearScrap: { 1: 3, 2: 4, 3: 5 } as Record<number, number>,
+  clearScrap: { 1: 2, 2: 2, 3: 3 } as Record<number, number>,
   /** +1 scrap per this many seconds of front distance left when you jump. */
-  timeScrapEvery: 15,
-  bossScrap: 8,
+  timeScrapEvery: 20,
+  bossScrap: 5,
   jumpTime: 2.5,
   launchTime: 3,
   arrival: 2,
@@ -240,6 +254,9 @@ export const T = {
   pointerSpeed: 0.75,
   /** Build breaks with no people (bots only) end once the bots are ready, or after this long. */
   buildBotMax: 40,
+  /** A build break lasts at least this long (the starter kit's longer), even if everyone's Ready. */
+  buildMin: 8,
+  buildMinKit: 14,
 
   // ---- build breaks (redesign §1, like PlateUp's night)
   /** Boxes offered on the delivery pad, and free picks, by crew size. */
@@ -247,7 +264,25 @@ export const T = {
   freePicks: (crew: number) => (crew >= 5 ? 2 : 1),
   portOffers: 5,
   portRepair: 20,
-  price: { helm: 0, core: 0, lever: 0, gun: 7, hatch: 5, crank: 4, ammo: 3, snacks: 4, patches: 3, socket: 5, lamp: 3, bunk: 3, part: 0 } as Record<ThingKind, number>,
+  /** Prices are small whole numbers, 1-5 (the TV shows one nut per scrap: no sums for kids). */
+  price: { helm: 0, core: 0, lever: 0, gun: 4, hatch: 3, crank: 2, ammo: 2, snacks: 2, patches: 2, socket: 3, lamp: 2, bunk: 1, part: 0 } as Record<ThingKind, number>,
+  partPrice: { common: 2, rare: 4, legendary: 5 } as Record<Rarity, number>,
+  repairBoxPrice: 2,
+
+  // ---- the goal (one at a time, picked by the rules: places.ts updateGoal)
+  /** How much each place kind is worth heading for (before travel time). */
+  goalWorth: { cloud: 6.5, rock: 5.5, pod: 6.2, trader: 5, comet: 5, whale: 6.5, pirates: 4.5, nebula: 5, planet: 0 } as Record<PlaceKind, number>,
+  /** A place is skipped if the front reaches it within the trip plus this many seconds. */
+  goalSpare: 15,
+  /** Every this many seconds of flying there costs a point of worth (near places come first). */
+  goalTravel: 6,
+  /** The current goal keeps this bonus (so it doesn't flip-flop); a started place gets `goalActive`. */
+  goalStick: 1.5,
+  goalActive: 2,
+  /** A docked trader stays the goal this long (time to buy), then the crew move on. */
+  traderBrowse: 12,
+  /** At a place: within its radius plus this (px). */
+  goalAt: 700,
 
   // ---- director (§3.6, §3.7, redesign §3)
   hotTarget: (crew: number) => crew,

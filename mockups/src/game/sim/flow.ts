@@ -13,6 +13,7 @@ import { startDirector } from "./director.ts";
 import { clearFerry } from "./ferry.ts";
 import { SHIP_CENTER } from "./grid.ts";
 import { stopIndexOf } from "./map.ts";
+import { biteLands } from "./flight.ts";
 import { makeSystem } from "./places.ts";
 import { resetPower } from "./power.ts";
 import { clearOutside } from "./threats.ts";
@@ -87,7 +88,7 @@ export function enterNode(s: GameState, node: number) {
   sys.front.speed = boss ? T.bossFrontSpeed : T.frontSpeed[index];
   const lead = (boss ? T.bossFrontLead : T.frontLead[index]) * (s.opts.cozy ? 1.4 : 1);
   sys.front.edge = proj - lead * sys.front.speed;
-  s.devourer = { dist: lead * sys.front.speed, timeLeft: lead, total: lead };
+  s.devourer = { dist: lead * sys.front.speed, timeLeft: lead, total: lead, warning: false, warn: 0 };
   const factor = targetFactor(s);
   if (boss) {
     const hp = Math.round(n.target * factor * T.bossCrewTrim(s.crew.length));
@@ -101,6 +102,7 @@ export function enterNode(s: GameState, node: number) {
   s.log.systems.push({
     node, system: n.system, index, seconds: 0, flying: 0, exploring: 0, still: 0, done: {},
     places: sys.places.filter((p) => p.kind !== "planet").length, bitten: false, gaugeFull: false, fullAt: -1, hullLost: 0, scrap: 0,
+    present: sys.places.reduce<Partial<Record<PlaceKind, number>>>((o, p) => { if (p.kind !== "planet") o[p.kind] = (o[p.kind] ?? 0) + 1; return o; }, {}),
   });
   setPhase(s, "system");
 }
@@ -131,12 +133,12 @@ export function updateSystem(s: GameState, dt: number) {
       s.ship.scrap += T.bossScrap; s.log.scrapEarned += T.bossScrap;
       return end(s, "won", "boss beaten");
     }
-    if (s.devourer.dist <= 0) { s.log.bites++; if (sl) sl.bitten = true; return end(s, "lost", "devourer"); }
+    if (biteLands(s)) { s.log.bites++; if (sl) sl.bitten = true; return end(s, "lost", "devourer"); }
     return;
   }
   const lever = s.things.find((t) => t.kind === "lever");
   if (lever && lever.progress >= 1) return jump(s, false);
-  if (s.devourer.dist <= 0) return jump(s, true);
+  if (biteLands(s)) return jump(s, true);
 }
 
 /** Jump away: scrap for a full gauge (more the further ahead of the Devourer), a bite if it caught you. */
@@ -149,8 +151,8 @@ export function jump(s: GameState, caught: boolean) {
   if (full) {
     s.log.overcharges.push(over);
     scrap += T.clearScrap[stop.index] ?? 3;
-    scrap += Math.floor(s.devourer.timeLeft / T.timeScrapEvery);
-    scrap += Math.min(4, Math.floor(over / 0.25));
+    scrap += Math.min(2, Math.floor(s.devourer.timeLeft / T.timeScrapEvery));
+    scrap += Math.min(2, Math.floor(over / 0.3));
     if (s.parts.includes("furnace")) s.ship.furnace = Math.round((j.gauge - j.target) * 0.25);
   }
   if (caught) {
@@ -162,7 +164,7 @@ export function jump(s: GameState, caught: boolean) {
     if (sl) sl.bitten = true;
     s.events.push({ type: "bite", damage: dmg });
   }
-  scrap += Math.min(3, Math.floor(s.ship.scrap / 5)); // interest
+  scrap += Math.min(1, Math.floor(s.ship.scrap / 6)); // interest
   s.ship.scrap += scrap;
   s.log.scrapEarned += scrap;
   s.log.stopsCleared++;

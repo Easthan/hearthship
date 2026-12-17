@@ -6,6 +6,7 @@
 // sockets' cells. The Devourer's front advances across the system at a steady pace.
 
 import { refreshPowered } from "./build.ts";
+import { HULL_REACH, clearOfHull, toShip } from "./grid.ts";
 import { T } from "./tuning.ts";
 import type { GameState } from "./types.ts";
 
@@ -47,18 +48,29 @@ export function updateFlight(s: GameState, dt: number) {
   if (ship.pos.y < m) { ship.pos.y = m; ship.vel.y = Math.max(0, ship.vel.y); }
   if (ship.pos.y > sys.h - m) { ship.pos.y = sys.h - m; ship.vel.y = Math.min(0, ship.vel.y); }
 
-  // Bumping into big bodies: pushed out, a bounce, no damage.
-  const bodies: { x: number; y: number; r: number }[] = [sys.star];
-  for (const p of sys.places) if (p.kind === "planet" || (p.kind === "rock" && p.state !== "done" && p.state !== "eaten")) bodies.push(p);
+  // Bumping into bodies, by the hull's real shape (nothing is ever drawn through the hull):
+  // planets, the star and ore rocks push the ship out with a bounce (no damage); pods and
+  // traders just nudge it aside.
+  const bodies: { x: number; y: number; r: number; hard: boolean }[] = [{ ...sys.star, hard: true }];
+  for (const p of sys.places) {
+    if (p.state === "eaten" || (p.state === "done" && p.kind !== "planet")) continue;
+    if (p.kind === "planet" || p.kind === "rock") bodies.push({ x: p.x, y: p.y, r: p.r, hard: true });
+    else if (p.kind === "pod" || p.kind === "trader") bodies.push({ x: p.x, y: p.y, r: p.r, hard: false });
+  }
   for (const b of bodies) {
-    const dx = ship.pos.x - b.x, dy = ship.pos.y - b.y, d = Math.hypot(dx, dy) || 1, min = b.r + T.shipRadius * 0.75;
-    if (d >= min) continue;
-    const nx = dx / d, ny = dy / d;
-    ship.pos.x = b.x + nx * min; ship.pos.y = b.y + ny * min;
+    if (Math.hypot(ship.pos.x - b.x, ship.pos.y - b.y) > b.r + HULL_REACH + T.hullClear) continue;
+    const q = toShip(s, b.x, b.y);
+    const c = clearOfHull(q.x, q.y, b.r + (b.hard ? 0 : T.hullClear));
+    const px = c.x - q.x, py = c.y - q.y, pl = Math.hypot(px, py);
+    if (pl < 0.01) continue;
+    // The body would sit `p` further out: move the ship the other way.
+    const nx = -px / pl, ny = -py / pl;
+    ship.pos.x += nx * pl; ship.pos.y += ny * pl;
     const vin = ship.vel.x * nx + ship.vel.y * ny;
     if (vin < 0) {
-      ship.vel.x -= (1 + T.bounce) * vin * nx; ship.vel.y -= (1 + T.bounce) * vin * ny;
-      if (vin < -40) s.events.push({ type: "bump", x: b.x + nx * b.r, y: b.y + ny * b.r });
+      const k = b.hard ? 1 + T.bounce : 1;
+      ship.vel.x -= k * vin * nx; ship.vel.y -= k * vin * ny;
+      if (b.hard && vin < -40) s.events.push({ type: "bump", x: b.x + nx * b.r, y: b.y + ny * b.r });
     }
   }
 
@@ -93,4 +105,17 @@ export function updateFront(s: GameState, dt: number) {
     sys.nearSaid = true;
     s.events.push({ type: "frontNear", seconds: s.devourer.timeLeft });
   }
+  // The bite's wind-up: a warning first (at least 2 s); flying clear calls it off.
+  const d = s.devourer;
+  if (!d.warning && d.timeLeft <= T.frontWarn && (s.stop?.t ?? 0) >= T.arrival) {
+    d.warning = true;
+    d.warn = T.frontWarn;
+    s.events.push({ type: "frontWarn", seconds: d.warn });
+  } else if (d.warning) {
+    d.warn = Math.max(0, d.warn - dt);
+    if (d.timeLeft > T.frontWarnClear) { d.warning = false; d.warn = 0; }
+  }
 }
+
+/** The front has reached the ship and its wind-up is over: the bite lands. */
+export const biteLands = (s: GameState) => s.devourer.warning && s.devourer.warn <= 0 && s.devourer.dist <= 0;

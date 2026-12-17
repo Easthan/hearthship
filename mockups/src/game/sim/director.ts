@@ -9,10 +9,8 @@
 // Places, pirates and the Devourer are the real events now (places.ts, threats.ts, flow.ts).
 
 import { canPlace, nearThing, placeTileFor, suggestTile } from "./build.ts";
-import { spawnDamage } from "./damage.ts";
 import { hatchWork } from "./ferry.ts";
 import { tileCenter } from "./grid.ts";
-import { chance } from "./rng.ts";
 import { gunTargets } from "./threats.ts";
 import { T } from "./tuning.ts";
 import type { Crew, GameState, Helper, HelperKind, Thing } from "./types.ts";
@@ -53,22 +51,13 @@ export function updateHeat(s: GameState) {
 }
 
 /**
- * Each tick in a system: idle hands. Once a second, anyone who has had nothing to do for
- * T.choreIdle seconds may find a small chore beside them: a short at a thing nobody is using
- * (it makes Repair power when fixed). Never more problems than there are people.
+ * Each tick in a system. (The "idle hands" chores are gone, 17 Dec critic pass: nothing breaks
+ * unless something visibly hits the ship. Hands are filled by real work outside instead: loose
+ * scrap at the hatch, passengers, pirates who come out to meet you, traders.)
  */
 export function updateDirector(s: GameState, dt: number) {
-  const stop = s.stop, d = s.director;
-  if (!stop || stop.t < T.arrival) return;
-  d.hotTarget = T.hotTarget(s.crew.length);
-  d.choreIn -= dt;
-  if (d.choreIn > 0) return;
-  d.choreIn = 1;
-  for (const c of s.crew) {
-    if (c.station || c.stats.lull < T.choreIdle || c.carrying || c.carryBox !== null || c.job) continue;
-    if (!chance(s, T.choreChance)) continue;
-    spawnDamage(s, "short", c.x, c.y, true);
-  }
+  void dt;
+  s.director.hotTarget = T.hotTarget(s.crew.length);
 }
 
 export function startDirector(s: GameState) {

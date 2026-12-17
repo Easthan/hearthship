@@ -24,7 +24,16 @@ between. The Devourer is behind you the whole way.
 - Layout matters the PlateUp way: short runs between the things that work together (ammo next to the
   gun, snacks next to the hatch).
 
-### 2. A star system: fly, explore, charge the jump drive
+### 2. A star system is a stretch of the journey (Ethan, 17 Dec: "like a journey, not like you are stuck in the same place in space")
+- Each system is a long, gently winding route, not an arena. You enter at the bottom, the jump
+  beacon is at the far end, and the Devourer comes from behind you along the route.
+- The ship cruises forward on its own (slowly, even with nobody at the Helm). The Helm steers left
+  and right, burns to go faster, or eases off to linger at a place.
+- Places sit along the route as detours you choose to take or skip. Scenery (planets, moons, belts,
+  stations) slides past so it feels like travel.
+- Jump at the beacon once the gauge is full.
+
+#### (earlier version of this section)
 - The ship flies around a small system. **Whoever takes the Helm flies it**: the ship stays upright and
   drifts where the stick points, with weight. The camera follows the ship; the interior never turns.
 - **Places to visit** show as icons at the screen edge (pointing to where they are) and on a small

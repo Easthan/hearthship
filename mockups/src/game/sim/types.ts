@@ -44,10 +44,14 @@
 //   won/lost `log` for the logbook card.
 //
 // EXCITEMENT: `events` (one tick's worth) include "bigSurge", "jump", "bigHaul", "placeDone",
-// "pirateDown", "whaleSong", "placed", "frontNear": celebrate them (camera push, sound, buzz).
+// "pirateDown", "whaleSong", "placed", "frontNear", "frontWarn": celebrate them (camera push,
+// sound, buzz). "frontWarn" is the bite's wind-up (>= 2 s before it can land: `devourer.warn`).
 //
-// CLARITY: every thing and damage has `needsYou` (pulse it); every crew member has `helper`, the
-// most useful job for them right now (an optional arrow from them to it).
+// CLARITY: ONE GOAL AT A TIME: `system.goal` / `goalFor` (and `Place.goal`, `Place.needsYou`)
+// say where the crew should head now; the rules pick it (the bots' pilot follows it too), so
+// the TV and the phones never guess. Every thing and damage has `needsYou` (pulse it); every
+// crew member has `helper`, the most useful job for them right now (an optional arrow to it).
+// Build breaks last at least `build.minLeft` more seconds and wait for every person's Ready.
 //
 // DEPRECATED fields (marked @deprecated) are kept only so the v1 renderer still compiles; the
 // sim keeps them roughly in sync but nothing new should read them.
@@ -256,6 +260,9 @@ export interface Build {
   /** Per crew: ready (the phone's Ready button). Ends when every person is ready. */
   ready: boolean[];
   t: number;
+  /** Seconds before the break may end (it lasts at least T.buildMin, T.buildMinKit for the kit);
+   *  0 = it ends as soon as every person is Ready. Show it as a small countdown on the Ready faces. */
+  minLeft: number;
 }
 
 // ------------------------------------------------------------------ crew
@@ -334,6 +341,10 @@ export interface Crew {
   placeTile: { tx: number; ty: number; ok: boolean } | null;
   /** What the button does right now (also on the phone). */
   action: ButtonAction;
+  /** At a station (helm or gun): a quick tap of the button steps off it (show a "step off"
+   *  badge on the phone's button; holding still burns / fires). A person tapping a station a
+   *  filler bot holds takes it over (the bot steps off). */
+  leave: boolean;
   /** The most useful job for them now (helper arrow), or null. */
   helper: Helper | null;
   stats: CrewStats;
@@ -501,6 +512,12 @@ export interface Place {
   timer: number;
   /** Planets: a look number (palette/kind) for the renderer. */
   look: number;
+  /** THE GOAL: the one place the crew should head for now (at most one place in the system has
+   *  this; it's `system.goal`). Draw its edge marker big, its pin, its halo. Planets are the goal
+   *  while a passenger wants dropping off there. */
+  goal: boolean;
+  /** Pulse it: it's the goal and the ship isn't there yet (stops once you're at it and working). */
+  needsYou: boolean;
 }
 
 /** The system's star: a big bright body in the middle (bump into it like a planet). */
@@ -523,6 +540,17 @@ export interface StarSystem {
   start: Vec;
   /** The "it's close" moment has been announced. */
   nearSaid: boolean;
+  /**
+   * THE GOAL, decided by the rules (so the TV, the phones and the bots agree). One at a time,
+   * sticky (it changes only when the goal is done, gone, out of reach of the front, or something
+   * clearly better turns up):
+   *   goal     the place id to head for (its `Place.goal` is true), or -1.
+   *   goalFor  why: "visit" a place; "dropoff" a passenger at this planet; "jump" (the gauge is
+   *            full: pull the lever, goal -1; the lever's needsYou pulses); "run" (nothing left
+   *            ahead of the Devourer and it's close: fly away from the front, goal -1); "none".
+   */
+  goal: number;
+  goalFor: "visit" | "dropoff" | "jump" | "run" | "none";
 }
 
 // ------------------------------------------------------------------ outside the ship (WORLD FRAME)
@@ -731,6 +759,11 @@ export interface Devourer {
   timeLeft: number;
   /** Seconds the front needed to reach the arrival point (for a gauge: timeLeft / total). */
   total: number;
+  /** The bite's wind-up: the front is about to reach the ship (event "frontWarn"). While
+   *  `warning`, `warn` counts down the seconds (from T.frontWarn, at least 2) until the bite can
+   *  land; it lands once warn is 0 and the ship is in the dark. Flying clear calls it off. */
+  warning: boolean;
+  warn: number;
 }
 
 export interface Director {
@@ -809,6 +842,11 @@ export type GameEvent =
   | { type: "pirateDown"; id: number; place: number; x: number; y: number; by: number }
   | { type: "whaleSong"; place: number; x: number; y: number }
   | { type: "frontNear"; seconds: number }
+  /** The front is about to reach the ship: the bite lands in `seconds` (>= 2) unless you get clear.
+   *  Wind-up on the TV (the dark's edge rears up, a rumble, phones buzz). */
+  | { type: "frontWarn"; seconds: number }
+  /** The goal changed (system.goal / goalFor). */
+  | { type: "goal"; place: number; why: StarSystem["goalFor"] }
   /** Bumped into a planet, the star or a rock (no damage). x, y WORLD FRAME. */
   | { type: "bump"; x: number; y: number }
   /** Build: a box opened onto a tile, a thing picked up to move, a box bought, all ready. */
@@ -832,9 +870,10 @@ export interface SystemLog {
   flying: number;
   exploring: number;
   still: number;
-  /** Places finished, by kind, and places there were. */
+  /** Places finished, by kind, and places there were (and by kind). */
   done: Partial<Record<PlaceKind, number>>;
   places: number;
+  present: Partial<Record<PlaceKind, number>>;
   /** The Devourer caught the ship (a bite). */
   bitten: boolean;
   gaugeFull: boolean;

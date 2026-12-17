@@ -17,7 +17,7 @@ import { contextOf } from "./sim/crew.ts";
 import type { Act } from "./sim/crew.ts";
 import { gunWork } from "./sim/director.ts";
 import { hatchPoint, hatchReach, hatchWork } from "./sim/ferry.ts";
-import { NEIGHBORS4, tileAt, tileCenter, tileOpen, wallSpot } from "./sim/grid.ts";
+import { HULL_REACH, NEIGHBORS4, hullGap, tileAt, tileCenter, tileOpen, toShip, wallSpot } from "./sim/grid.ts";
 import { navStep, pathLength } from "./sim/nav.ts";
 import { gauss, rand, seedRng } from "./sim/rng.ts";
 import { step } from "./sim/step.ts";
@@ -40,7 +40,8 @@ export interface BotProfile {
   random: number;
   /** Times surges into the boss's eye windows. */
   timesSurges: number;
-  /** Piloting: how tidily it lines things up (0..1), and how many seconds ahead of the Devourer it starts to run. */
+  /** Piloting: how tidily it lines things up (0..1), and (a last resort: the goal already steers
+   *  clear of the front) how many seconds ahead of the Devourer it bolts. */
   pilot: number;
   flee: number;
   /** Buying: "random" buys anything affordable; "value" uses a value table. */
@@ -48,10 +49,10 @@ export interface BotProfile {
 }
 
 export const PROFILES: Record<BotLevel, BotProfile> = {
-  toddler: { reaction: 1.5, aimErr: 0.4, dodge: 0.3, noise: 30, random: 0.5, timesSurges: 0, pilot: 0.2, flee: 6, shop: "random" },
-  easy: { reaction: 1.0, aimErr: 0.25, dodge: 0.55, noise: 14, random: 0.05, timesSurges: 0.2, pilot: 0.55, flee: 12, shop: "random" },
-  normal: { reaction: 0.45, aimErr: 0.1, dodge: 0.78, noise: 6, random: 0, timesSurges: 0.6, pilot: 0.85, flee: 18, shop: "value" },
-  hard: { reaction: 0.3, aimErr: 0.05, dodge: 0.93, noise: 5, random: 0, timesSurges: 0.95, pilot: 1, flee: 22, shop: "value" },
+  toddler: { reaction: 1.5, aimErr: 0.4, dodge: 0.3, noise: 30, random: 0.5, timesSurges: 0, pilot: 0.2, flee: 3, shop: "random" },
+  easy: { reaction: 1.0, aimErr: 0.25, dodge: 0.55, noise: 14, random: 0.05, timesSurges: 0.2, pilot: 0.55, flee: 5, shop: "random" },
+  normal: { reaction: 0.45, aimErr: 0.1, dodge: 0.78, noise: 6, random: 0, timesSurges: 0.6, pilot: 0.85, flee: 7, shop: "value" },
+  hard: { reaction: 0.3, aimErr: 0.05, dodge: 0.93, noise: 5, random: 0, timesSurges: 0.95, pilot: 1, flee: 8, shop: "value" },
 };
 
 // ------------------------------------------------------------------ brains
@@ -198,7 +199,7 @@ function candidates(s: GameState, c: Crew, b: Brain, team: Team): [Task, number]
   const m = s.moth, ship = s.ship;
   if (c.carryBox !== null) return [[{ k: "place" }, 100]];
 
-  if (s.jump.full && s.stop?.system !== "boss" && wantsToLeave(s, team)) out.push([{ k: "lever" }, 95]);
+  if (s.jump.full && s.stop?.system !== "boss" && s.system?.goalFor === "jump") out.push([{ k: "lever" }, 95]);
   const helm = s.things.find((t) => t.kind === "helm");
   if (helm && !helm.shorted) out.push([{ k: "helm" }, 80]);
 
@@ -256,14 +257,6 @@ function choose(s: GameState, b: Brain, team: Team, c: Crew): Task {
     if (v > bv) { bv = v; best = t; }
   }
   return best;
-}
-
-/** Is it time to pull the lever? Gauge full, and nothing close is half done (or the Devourer is near). */
-function wantsToLeave(s: GameState, team: Team): boolean {
-  if (s.devourer.timeLeft < 35) return true;
-  const over = s.jump.gauge / Math.max(1, s.jump.target) - 1;
-  if (over >= 0.3) return true;
-  return !(team.plan.near && team.plan.kind !== "flee");
 }
 
 /** Plans the hatch is needed for. */
@@ -604,57 +597,6 @@ function buildInput(s: GameState, b: Brain, team: Team, c: Crew, dt: number): In
 
 const angDiff = (a: number, bb: number) => Math.atan2(Math.sin(a - bb), Math.cos(a - bb));
 
-/** How good a place is to go to now (0 = not worth it). */
-function placeValue(s: GameState, p: Place): number {
-  if (p.state === "done" || p.state === "eaten") return 0;
-  const hasGun = s.things.some((t) => t.kind === "gun"), hasHatch = s.things.some((t) => t.kind === "hatch");
-  const crew = s.crew.length;
-  switch (p.kind) {
-    case "cloud": return hasHatch ? 6 : 0;
-    case "rock": return hasGun ? 5 : 0;
-    case "pod": return hasHatch ? (s.passengers.length >= crew ? 0 : 6.5) : 0;
-    case "comet": return hasHatch ? (p.count > 4 ? 4.5 : 0) : 0;
-    case "whale": return 7;
-    case "nebula": return 4;
-    case "trader": return s.ship.scrap >= 3 || s.ship.hull < s.ship.maxHull * 0.8 ? 5 : 0;
-    case "pirates": return hasGun && s.ship.hull > s.ship.maxHull * 0.4 ? 3.5 : 0;
-    default: return 0;
-  }
-}
-
-/** The pilot picks where to go. */
-function pickGoal(s: GameState, b: Brain): { kind: Plan["kind"]; place: number } {
-  const sys = s.system!, ship = s.ship;
-  // A passenger who wants to get off: their planet (once they've had a snack, or there's none).
-  const pax = s.passengers.find((p) => p.want === "dropoff" && p.mode === "seated");
-  if (pax) {
-    const dest = sys.places.find((x) => x.id === pax.dest);
-    if (dest && !ahead(s, dest, 10)) { /* it's gone dark: drop them at any planet ahead */ }
-    const any = dest && ahead(s, dest, 10) ? dest : sys.places.filter((x) => x.kind === "planet" && ahead(s, x, 10))[0];
-    if (any) return { kind: "dropoff", place: any.id };
-  }
-  let best = -1, bv = 0, bk: Plan["kind"] = "none";
-  for (const p of sys.places) {
-    const v0 = placeValue(s, p);
-    if (v0 <= 0) continue;
-    const d = Math.hypot(p.x - ship.pos.x, p.y - ship.pos.y);
-    const travel = d / T.shipSpeed;
-    // Will the Devourer get there first (with time to do it)?
-    if (!ahead(s, p, travel + 20)) continue;
-    let v = v0 - travel / 12 + gauss(b) * (1 - b.p.pilot) * 2;
-    if (p.id === b.goal) v += 1.5;
-    if (p.state === "active") v += 1;
-    if (v > bv) { bv = v; best = p.id; bk = p.kind; }
-  }
-  return { kind: bk, place: best };
-}
-
-/** Seconds until the front reaches a world point. */
-function frontTime(s: GameState, x: number, y: number) {
-  const f = s.system!.front;
-  return (x * f.nx + y * f.ny - f.edge) / f.speed;
-}
-const ahead = (s: GameState, p: { x: number; y: number }, secs: number) => frontTime(s, p.x, p.y) > secs;
 
 /** The hatch to work a place with (the one a bot or person is at, else the first). */
 function serviceHatch(s: GameState): Thing | null {
@@ -674,10 +616,10 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
   }
   if (!a) b.helmPlan = 0;
 
-  // Run from the Devourer when it's close (unless we're about to jump).
+  // Run from the Devourer when the goal says so, or (last resort) when it's right behind us.
   const tl = s.devourer.timeLeft;
-  const leaving = s.jump.full && s.stop?.system !== "boss";
-  if (tl < b.p.flee && !leaving) {
+  const leaving = sys.goalFor === "jump";
+  if ((sys.goalFor === "run" || tl < b.p.flee || s.devourer.warning) && !leaving) {
     team.plan = { kind: "flee", place: -1, hatch: -1, near: false };
     return fly(s, b, { x: ship.pos.x + sys.front.nx * 2000, y: ship.pos.y + sys.front.ny * 2000 }, { x: 0, y: 0 }, true);
   }
@@ -699,20 +641,22 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
     return fly(s, b, { x: ship.pos.x + (ax / l + sys.front.nx) * 1200, y: ship.pos.y + (ay / l + sys.front.ny) * 1200 }, { x: 0, y: 0 }, true);
   }
 
-  b.goalT -= T.dt;
-  if (b.goalT <= 0 || !sys.places.some((p) => p.id === b.goal && (placeValue(s, p) > 0 || (team.plan.kind === "dropoff" && p.kind === "planet")))) {
-    b.goalT = 1 + b.p.reaction * 2;
-    const g = pickGoal(s, b);
-    b.goal = g.place;
-    team.plan.kind = g.kind;
-  }
-  const p = sys.places.find((x) => x.id === b.goal);
+  // Head for the goal the rules picked (the one the TV shows), noticing a change after a moment.
+  if (b.goal === sys.goal) b.goalT = b.p.reaction;
+  else if ((b.goalT -= T.dt) <= 0 || !sys.places.some((p) => p.id === b.goal)) { b.goal = sys.goal; b.goalT = b.p.reaction; }
+  const p = sys.places.find((x) => x.id === b.goal && x.state !== "eaten" && (x.state !== "done" || x.kind === "planet"));
   const h = serviceHatch(s);
-  if (!p) {
+  if (!p || leaving) {
     team.plan = { kind: "none", place: -1, hatch: -1, near: false };
-    // Nothing to do: drift ahead of the front.
+    // Nothing to do (or about to jump): ease ahead of the front, sweeping up loose scrap.
+    const junk = h ? nearest(s.flotsam.filter((f) => f.place < 0), hatchPoint(s, h)) : null;
+    if (junk && Math.hypot(junk.x - ship.pos.x, junk.y - ship.pos.y) < 900) {
+      const hp = hatchPoint(s, h!);
+      return fly(s, b, { x: junk.x - (hp.x - ship.pos.x), y: junk.y - (hp.y - ship.pos.y) }, { x: 0, y: 0 }, false, 0.45);
+    }
     return fly(s, b, { x: ship.pos.x + sys.front.nx * 600, y: ship.pos.y + sys.front.ny * 600 }, { x: 0, y: 0 }, false, 0.4);
   }
+  team.plan.kind = sys.goalFor === "dropoff" && p.kind === "planet" ? "dropoff" : p.kind;
   const hOff = h ? { x: hatchPoint(s, h).x - ship.pos.x, y: hatchPoint(s, h).y - ship.pos.y } : { x: 0, y: 0 };
   const d = Math.hypot(p.x - ship.pos.x, p.y - ship.pos.y);
   team.plan = { kind: team.plan.kind, place: p.id, hatch: h?.id ?? -1, near: d < p.r + 900 };
@@ -720,13 +664,10 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
   const wob = { x: Math.sin(b.t * 0.7 + b.crew) * jitter, y: Math.cos(b.t * 0.5) * jitter };
   switch (team.plan.kind) {
     case "dropoff": {
-      // Hatch toward the planet, just outside bumping distance.
-      const dx = ship.pos.x - p.x, dy = ship.pos.y - p.y, l = Math.hypot(dx, dy) || 1;
-      const want = { x: p.x + (dx / l) * (p.r + 240) , y: p.y + (dy / l) * (p.r + 240) };
-      const hl = Math.hypot(hOff.x, hOff.y) || 1;
-      // Turn the hatch side toward the planet: shift so the hatch point sits between.
-      const tgt = { x: want.x - (hOff.x / hl) * 60, y: want.y - (hOff.y / hl) * 60 };
-      return fly(s, b, add(tgt, wob), { x: 0, y: 0 }, false, 0.9);
+      // Pull up with the hatch's side to the planet, the hatch just off its surface.
+      const fx = h ? Math.cos(h.facing) : 1, fy = h ? Math.sin(h.facing) : 0;
+      const tgt = { x: p.x - fx * (p.r + 110) - hOff.x, y: p.y - fy * (p.r + 110) - hOff.y };
+      return fly(s, b, add(tgt, { x: wob.x * 0.3, y: wob.y * 0.3 }), { x: 0, y: 0 }, false, 0.9);
     }
     case "cloud": {
       // The nearest piece to the hatch, slowly.
@@ -747,7 +688,7 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
       return fly(s, b, add(tgt, wob), { x: 0, y: 0 }, false, 0.8);
     }
     case "pod": case "trader": {
-      const tgt = { x: p.x - hOff.x * 1.1, y: p.y - hOff.y * 1.1 };
+      const tgt = { x: p.x - hOff.x * 1.25, y: p.y - hOff.y * 1.25 };
       return fly(s, b, add(tgt, { x: wob.x * 0.3, y: wob.y * 0.3 }), { x: 0, y: 0 }, false, 0.8);
     }
     case "comet": {
@@ -760,11 +701,12 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
       return fly(s, b, tgt, d < 900 ? p.vel : { x: 0, y: 0 }, d > 1500, 1);
     }
     case "whale": {
-      // Fly alongside, ~400 px off its flank, at its speed.
+      // Fly alongside, off its flank (clear of its body), at its speed.
       const sp = Math.hypot(p.vel.x, p.vel.y) || 1;
       const nx = -p.vel.y / sp, ny = p.vel.x / sp;
       const side = (ship.pos.x - p.x) * nx + (ship.pos.y - p.y) * ny >= 0 ? 1 : -1;
-      const tgt = { x: p.x + nx * 400 * side, y: p.y + ny * 400 * side };
+      const off = (T.whalePace[0] + T.whalePace[1]) / 2;
+      const tgt = { x: p.x + nx * off * side, y: p.y + ny * off * side };
       return fly(s, b, add(tgt, { x: wob.x * 0.5, y: wob.y * 0.5 }), d < 1200 ? p.vel : { x: 0, y: 0 }, d > 1500, 1);
     }
     case "nebula": return fly(s, b, add({ x: p.x, y: p.y }, wob), { x: 0, y: 0 }, false, 0.8);
@@ -790,13 +732,18 @@ function fly(s: GameState, b: Brain, tgt: Vec, match: Vec, burn: boolean, slow =
   const ship = s.ship, sys = s.system!;
   let dx = tgt.x - ship.pos.x, dy = tgt.y - ship.pos.y;
   const d = Math.hypot(dx, dy);
-  // Steer round planets and the star (bumps don't hurt, but they waste time).
-  const bodies: { x: number; y: number; r: number }[] = [sys.star, ...sys.places.filter((p) => p.kind === "planet" || (p.kind === "rock" && p.state !== "done" && p.state !== "eaten"))];
+  // Steer round planets, the star, rocks, pods and traders (bumps don't hurt, but they waste time).
+  const live = (p: Place) => p.state !== "done" && p.state !== "eaten";
+  const bodies: { x: number; y: number; r: number }[] = [sys.star, ...sys.places.filter((p) => p.kind === "planet"
+    || ((p.kind === "rock" || p.kind === "pod" || p.kind === "trader") && live(p)))];
   let ax = 0, ay = 0;
   for (const bo of bodies) {
     const ox = ship.pos.x - bo.x, oy = ship.pos.y - bo.y, od = Math.hypot(ox, oy) || 1;
-    const clear = od - bo.r - T.shipRadius * 0.75;
-    if (clear > 250 || Math.hypot(tgt.x - bo.x, tgt.y - bo.y) < bo.r + 300) continue;
+    if (od > bo.r + HULL_REACH + 260) continue;
+    const q = toShip(s, bo.x, bo.y);
+    const clear = hullGap(q.x, q.y).d - bo.r;
+    // (The body we're pulling up to: steer round it on the way, not once we're nearly there.)
+    if (clear > 250 || (Math.hypot(tgt.x - bo.x, tgt.y - bo.y) < bo.r + HULL_REACH && d < 350)) continue;
     // Only if it's roughly in the way.
     if ((dx * -ox + dy * -oy) / ((d || 1) * od) < 0.3) continue;
     const k = (250 - Math.max(0, clear)) / 250;
@@ -806,7 +753,8 @@ function fly(s: GameState, b: Brain, tgt: Vec, match: Vec, burn: boolean, slow =
   }
   const top = T.shipSpeed * (burn ? T.burnMult : 1) * slow;
   const brake = Math.sqrt(2 * T.shipAccel * Math.max(0, d - 10)) * 0.75;
-  const sp = Math.min(top, brake);
+  // Keeping pace with something moving: ease in (no overshooting back and forth).
+  const sp = Math.min(top, brake, match.x || match.y ? d * 1.1 : Infinity);
   dx = d > 1 ? (dx / d) * sp : 0; dy = d > 1 ? (dy / d) * sp : 0;
   let vx = match.x + dx + ax, vy = match.y + dy + ay;
   const full = T.shipSpeed * (burn ? T.burnMult : 1);

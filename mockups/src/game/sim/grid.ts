@@ -144,6 +144,37 @@ export function nearestHullPoint(x: number, y: number): Vec {
   return { x: bx, y: by };
 }
 
+/** Distance (px) from a ship-frame point to the hull (exact at any range; 0 inside it) and the
+ *  outward direction there (away from the nearest hull point; from the ship's middle if inside). */
+export function hullGap(x: number, y: number): { d: number; nx: number; ny: number } {
+  if (inHull(x, y)) {
+    const dx = x - SHIP_CENTER.x, dy = y - SHIP_CENTER.y, l = Math.hypot(dx, dy) || 1;
+    return { d: 0, nx: dx / l, ny: dy / l };
+  }
+  const p = nearestHullPoint(x, y);
+  const dx = x - p.x, dy = y - p.y, l = Math.hypot(dx, dy) || 1;
+  return { d: Math.hypot(dx, dy), nx: dx / l, ny: dy / l };
+}
+
+/** The hull's furthest reach from the ship's middle (px): bodies further than this plus their
+ *  radius can't touch it (a cheap first test before hullGap). */
+export const HULL_REACH = Math.hypot((GRID_W * TILE) / 2, (GRID_H * TILE) / 2);
+
+/** A ship-frame point moved out (if needed) so a body of radius `need` there clears the hull. */
+export function clearOfHull(x: number, y: number, need: number): Vec {
+  if (Math.hypot(x - SHIP_CENTER.x, y - SHIP_CENTER.y) > HULL_REACH + need) return { x, y };
+  let g = hullGap(x, y);
+  if (g.d >= need) return { x, y };
+  if (g.d === 0) {
+    // Inside: walk out along the ray from the ship's middle.
+    const nx = g.nx, ny = g.ny;
+    for (let k = 0; k < 40 && inHull(x, y); k++) { x += nx * TILE * 0.5; y += ny * TILE * 0.5; }
+    g = hullGap(x, y);
+    if (g.d >= need) return { x, y };
+  }
+  return { x: x + g.nx * (need - g.d), y: y + g.ny * (need - g.d) };
+}
+
 // ------------------------------------------------------------------ walking
 
 /** Is a tile open to walk on (a floor-type tile with nothing blocking it)? */

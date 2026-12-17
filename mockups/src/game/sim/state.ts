@@ -30,7 +30,7 @@ export function makeCrew(s: GameState, id: number, spec: CrewSpec): Crew {
     x: at.x, y: at.y, facing: -Math.PI / 2, walking: false, carrying: null, carryBox: null, carryCell: null, buying: null,
     station: null, stationThing: null, job: null, working: false, hop: 0, hopV: 0, sinceShout: 99,
     btnPrev: false, btnHeld: 0, tookThisPress: false, pointer: { x: 0.5, y: 0.5 },
-    placeTile: null, action: "none", helper: null, stats: emptyStats(),
+    placeTile: null, action: "none", leave: false, helper: null, stats: emptyStats(),
   };
 }
 
@@ -57,7 +57,7 @@ export function newGame(o: NewGameOptions): GameState {
       fuel: 0, vx: 0, drift: 0, cruise: 0, steer: 0, crates: 0, heavyCrates: 0, shield: 0,
     },
     core: { bank: [], sinceSurge: 0, autoAt: T.autoSurge, cap: T.coreCap },
-    beads: [], surge: null, jump: { gauge: 0, target: 1, full: false }, devourer: { dist: 0, timeLeft: 0, total: 0 },
+    beads: [], surge: null, jump: { gauge: 0, target: 1, full: false }, devourer: { dist: 0, timeLeft: 0, total: 0, warning: false, warn: 0 },
     stop: null, system: null, build: null, enemies: [], shots: [], flotsam: [], damage: [], passengers: [], moth: null,
     map: { nodes: [], current: -1, visited: [] }, fork: null,
     director: { hotNow: 0, hotTarget: 2, choreIn: 4, nextIn: 0, passengersLeft: 0, rockIn: 0, flotsamIn: 0 },

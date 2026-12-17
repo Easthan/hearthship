@@ -80,7 +80,7 @@ export interface RunResult {
   ms: number;
 }
 
-const MOMENTS = ["bigSurge", "placeDone", "bigHaul", "pirateDown", "whaleSong", "jump", "clutch", "frontNear", "bite"] as const;
+const MOMENTS = ["bigSurge", "placeDone", "bigHaul", "pirateDown", "whaleSong", "jump", "clutch", "frontNear", "frontWarn", "bite"] as const;
 
 /** Play one whole run with bots and report what happened. */
 export function runOne(c: RunConfig, seed: number): RunResult {
@@ -237,15 +237,22 @@ export function report(results: RunResult[], runs: number, seconds: number): str
   }
   L.push(``);
 
-  // Places by kind.
-  L.push(`## Places done per system, by kind (all crews except toddlers)`, ``, `| Crew | ${PLACE_KINDS.filter((k) => k !== "planet").join(" | ")} |`, `|---|${PLACE_KINDS.filter((k) => k !== "planet").map(() => "---").join("|")}|`);
+  // Places by kind: how often each is finished when it's there.
   const kinds = PLACE_KINDS.filter((k) => k !== "planet") as PlaceKind[];
+  L.push(`## Places finished, by kind (share of those there; all crews except toddlers)`, ``,
+    `Done / present over every system played. The row "there" is how many of each a system holds on average.`, ``,
+    `| Crew | ${kinds.join(" | ")} | all |`, `|---|${kinds.map(() => "---").join("|")}|---|`);
+  const doneRate = (ss: SystemLog[], k?: PlaceKind) => {
+    const sum = (o: Partial<Record<PlaceKind, number>>) => (k ? o[k] ?? 0 : Object.values(o).reduce((a, b) => a + (b ?? 0), 0));
+    const there = ss.reduce((a, x) => a + sum(x.present ?? {}), 0);
+    return there ? ss.reduce((a, x) => a + sum(x.done), 0) / there : NaN;
+  };
   for (const [id, rs] of by) {
     if (id.includes("toddler")) continue;
     const ss = rs.flatMap((r) => r.systems);
-    L.push(`| ${id} | ${kinds.map((k) => f1(mean(ss.map((x) => x.done[k] ?? 0)))).join(" | ")} |`);
+    L.push(`| ${id} | ${kinds.map((k) => pct(doneRate(ss, k))).join(" | ")} | ${pct(doneRate(ss))} |`);
   }
-  L.push(``);
+  L.push(`| there | ${kinds.map((k) => f1(mean(sysAll.map((x) => x.present?.[k] ?? 0)))).join(" | ")} | ${f1(mean(sysAll.map((x) => x.places)))} |`, ``);
 
   // Where runs are lost.
   const losses = results.filter((r) => !r.won);
