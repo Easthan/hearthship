@@ -4,6 +4,9 @@ import { COCKPIT_FLOOR, HULL, SHIP } from "../ship";
 import { boxPx, glow, lit, mesh, onLayer1, PAL, shade, toon, X, Z } from "./kit";
 
 const WALL = 1.0;
+// The 3D hold nudges the crank and gauge left so the crew has a clear lane past the Core.
+export const CRANK = { x: 744, y: 802 };
+export const GAUGE = { x: 744, y: 728 };
 
 function shapeFrom(pts: number[]) {
   const s = new THREE.Shape();
@@ -58,6 +61,7 @@ export interface Wreck {
   flames: THREE.Object3D[];
   railDot: THREE.Sprite;
   socketGlows: THREE.Sprite[];
+  oilCan: THREE.Group;
   coreGlow: THREE.Sprite;
   coreOrb: THREE.Mesh;
   bulbGlow: THREE.Sprite;
@@ -73,7 +77,8 @@ export function buildWreck(): Wreck {
   const T = (c: number) => toon(c);
 
   // ---------- Hull: skirt, walls, floors ----------
-  g.add(slab(shapeFrom(offsetPoly(HULL, 16)), 0.35, T(PAL.hullDark), -0.45, 0.06));
+  // A wide lower hull rim: it reads as the ship's belly, and it's what creatures cling to.
+  g.add(slab(shapeFrom(offsetPoly(HULL, 40)), 0.35, T(PAL.hullDark), -0.45, 0.06));
   const wallShape = shapeFrom(HULL);
   wallShape.holes.push(shapeFrom(INNER) as unknown as THREE.Path);
   g.add(slab(wallShape, WALL, T(PAL.hull), 0, 0.035));
@@ -117,23 +122,27 @@ export function buildWreck(): Wreck {
   g.add(boxPx(798, 388, 826, 402, 0.02, lit(PAL.screen), 0.82));
   const sg = glow(PAL.screen, 0.8, 0.6); sg.position.set(X(812), 0.9, Z(395)); g.add(sg);
   // ---------- Hold ----------
-  // Spine rail, sockets and the oil-can module
+  // The power line (Core to cockpit), part sockets and one part: the Gun Oil can
   g.add(boxPx(872, 300, 888, 716, 0.09, T(PAL.metalDark), 0.06));
   g.add(boxPx(877, 304, 883, 712, 0.01, T(PAL.pipe), 0.15));
   for (const y of SHIP.sockets) g.add(boxPx(858, y - 22, 902, y + 22, 0.24, T(PAL.metalDark), 0.06));
-  g.add(mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.26, 14), T(PAL.hazard), X(878), 0.43, Z(656)));
-  const spout = mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.26, 6), T(PAL.hazard), X(890), 0.58, Z(650));
+  const oilCan = new THREE.Group();
+  oilCan.position.set(X(880), 0, Z(656));
+  oilCan.userData.y = 0;
+  oilCan.add(mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.26, 14), T(PAL.hazard), -0.04, 0.43, 0));
+  const spout = mesh(new THREE.CylinderGeometry(0.025, 0.035, 0.26, 6), T(PAL.hazard), 0.2, 0.58, -0.12);
   spout.rotation.z = -0.9;
-  g.add(spout);
+  oilCan.add(spout);
+  g.add(oilCan);
 
   // The Core
-  g.add(mesh(new THREE.CylinderGeometry(1.15, 1.25, 0.3, 32), T(PAL.metalDark), X(880), 0.2, Z(772)));
-  g.add(mesh(new THREE.CylinderGeometry(0.92, 0.95, 0.24, 32), T(PAL.metal), X(880), 0.46, Z(772)));
+  g.add(mesh(new THREE.CylinderGeometry(0.98, 1.06, 0.3, 32), T(PAL.metalDark), X(880), 0.2, Z(772)));
+  g.add(mesh(new THREE.CylinderGeometry(0.8, 0.84, 0.24, 32), T(PAL.metal), X(880), 0.46, Z(772)));
   for (let i = 0; i < 4; i++) {
     const a = i * Math.PI / 2 + Math.PI / 4;
-    g.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 6), T(PAL.metal), X(880) + Math.cos(a) * 0.8, 0.95, Z(772) + Math.sin(a) * 0.8));
+    g.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.9, 6), T(PAL.metal), X(880) + Math.cos(a) * 0.7, 0.95, Z(772) + Math.sin(a) * 0.7));
   }
-  const ring = mesh(new THREE.TorusGeometry(0.8, 0.05, 6, 32), T(PAL.metal), X(880), 1.38, Z(772));
+  const ring = mesh(new THREE.TorusGeometry(0.7, 0.05, 6, 32), T(PAL.metal), X(880), 1.38, Z(772));
   ring.rotation.x = Math.PI / 2;
   g.add(ring);
   const coreOrb = mesh(new THREE.SphereGeometry(0.5, 24, 18), lit(PAL.core), X(880), 0.92, Z(772));
@@ -142,9 +151,9 @@ export function buildWreck(): Wreck {
   const coreGlow = glow(PAL.core, 3.4, 0.85); coreGlow.position.set(X(880), 0.95, Z(772)); g.add(coreGlow);
 
   // Engine crank and gauge
-  g.add(boxPx(722, 768, 798, 838, 0.5, T(PAL.metalDark)));
+  g.add(boxPx(708, 768, 770, 836, 0.5, T(PAL.metalDark)));
   const crankWheel = new THREE.Group();
-  crankWheel.position.set(X(SHIP.crank.x), 0.62, Z(SHIP.crank.y));
+  crankWheel.position.set(X(CRANK.x), 0.62, Z(CRANK.y));
   const wheel = mesh(new THREE.TorusGeometry(0.42, 0.06, 8, 24), T(PAL.metal));
   wheel.rotation.x = Math.PI / 2;
   crankWheel.add(wheel);
@@ -155,12 +164,12 @@ export function buildWreck(): Wreck {
   }
   crankWheel.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.3, 8), T(PAL.seat), 0.42, 0.15, 0));
   g.add(crankWheel);
-  g.add(mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.9, 8), T(PAL.metalDark), X(760), 0.45, Z(734)));
-  const dial = mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.08, 24), T(PAL.trim), X(760), 0.94, Z(734));
+  g.add(mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.9, 8), T(PAL.metalDark), X(GAUGE.x), 0.45, Z(GAUGE.y)));
+  const dial = mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.08, 24), T(PAL.trim), X(GAUGE.x), 0.94, Z(GAUGE.y));
   dial.rotation.x = 0.5;
   g.add(dial);
   const needle = new THREE.Group();
-  needle.position.set(X(760), 0.99, Z(734) + 0.03);
+  needle.position.set(X(GAUGE.x), 0.99, Z(GAUGE.y) + 0.03);
   needle.rotation.x = 0.5;
   needle.add(mesh(new THREE.BoxGeometry(0.04, 0.02, 0.32), T(PAL.rug), 0, 0, -0.14));
   g.add(needle);
@@ -281,7 +290,7 @@ export function buildWreck(): Wreck {
   const socketGlows = SHIP.sockets.map((y) => { const s = glow(PAL.core, 1.6, 0); s.position.set(X(880), 0.4, Z(y)); g.add(s); return s; });
 
   return {
-    group: g, gunYaw, crankWheel, needle, pod, flames, railDot, socketGlows, coreGlow, coreOrb, bulbGlow, floodGlow,
+    group: g, oilCan, gunYaw, crankWheel, needle, pod, flames, railDot, socketGlows, coreGlow, coreOrb, bulbGlow, floodGlow,
     lights: { bulb, cockpit, core, flood, nose, exL, exR, muzzle },
   };
 }

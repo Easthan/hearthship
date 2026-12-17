@@ -3,7 +3,7 @@
 import * as THREE from "three";
 import { SHIP } from "../ship";
 import { Accessory, Bean, Gnawer3D, glow, mesh, onLayer1, PAL, toon, X, Z } from "./kit";
-import { buildWreck, Wreck } from "./wreck";
+import { buildWreck, CRANK, Wreck } from "./wreck";
 
 const LOOP = 12;
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
@@ -83,6 +83,7 @@ export class TVView implements View {
   private stars: THREE.Points[];
   private tracer: THREE.Mesh;
   private muzzleGlow: THREE.Sprite;
+  private surgeLight = new THREE.PointLight(0x9ff6ff, 0, 5, 2);
   private sparks: { t0: number; from: THREE.Vector3; s: THREE.Sprite; l: THREE.PointLight }[] = [];
   private fired = new Set<string>();
   private lastLoop = -1;
@@ -128,7 +129,7 @@ export class TVView implements View {
     this.tracer.visible = false;
     s.add(this.tracer);
     this.muzzleGlow = glow(0xffe2a0, 1.6, 0);
-    s.add(this.muzzleGlow);
+    s.add(this.muzzleGlow, this.surgeLight);
     this.placeCamera(0);
   }
 
@@ -142,13 +143,12 @@ export class TVView implements View {
     this.camera.lookAt(this.camTarget);
   }
 
-  private spark(from: THREE.Vector3, color: number, t: number, label: string) {
+  private spark(from: THREE.Vector3, color: number, t: number) {
     const s = glow(color, 0.9, 1);
     s.position.copy(from);
     const l = new THREE.PointLight(color, 3, 0, 2);
     this.scene.add(s, l);
     this.sparks.push({ t0: t, from: from.clone(), s, l });
-    this.hud.pop(from.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.6, 1.2, 0)), label, color, t);
   }
 
   update(t: number, dt: number) {
@@ -177,34 +177,41 @@ export class TVView implements View {
     const bulb = 0.9 + noise1(t * 3, 8) * 0.1 - (noise1(t * 0.7, 2) > 0.93 ? 0.55 : 0);
     L.bulb.intensity = 8 * bulb;
     (w.bulbGlow.material as THREE.SpriteMaterial).opacity = 0.9 * bulb;
-    L.cockpit.intensity = 3.6 + noise1(t * 2, 4) * 0.6;
 
-    // Creature path (layout pixels)
-    const far = { x: 1380, y: 90 }, near = { x: 1190, y: 214 }, grip = { x: 1058, y: 418 };
-    let gx: number, gy: number, moving = 0;
-    if (tl < 3.2) { const k = smooth(tl / 3.2); gx = lerp(far.x, near.x, k); gy = lerp(far.y, near.y, k); moving = 0.45; }
-    else if (tl < 4.2) { gx = near.x; gy = near.y; moving = 0; }
-    else if (tl < 6.0) { const k = smooth((tl - 4.2) / 1.8); gx = lerp(near.x, grip.x, k); gy = lerp(near.y, grip.y, k); moving = 1.1; }
-    else if (tl < 8.6) { gx = grip.x + Math.sin(t * 9) * 1.5; gy = grip.y; moving = 0.15; }
-    else if (tl < 10) { const k = smooth((tl - 8.6) / 1.4); gx = lerp(grip.x, far.x, k); gy = lerp(grip.y, far.y, k); moving = 1.7; }
-    else { gx = far.x + Math.sin(t) * 8; gy = far.y; moving = 0.2; }
-    const gp = new THREE.Vector3(X(gx), -0.12, Z(gy));
+    // Creature: drifts through space with its legs tucked, lunges, and only spreads its legs
+    // once it has grabbed the hull rim outside the hold. Shot off, it tumbles away.
+    const far = { x: 1420, y: 380 }, near = { x: 1270, y: 650 }, grip = { x: 1094, y: 770 };
+    let gx: number, gy: number, gyH: number, moving = 0;
+    const floatY = 0.35 + Math.sin(t * 1.1) * 0.12;
+    if (tl < 3.2) { const k = smooth(tl / 3.2); gx = lerp(far.x, near.x, k); gy = lerp(far.y, near.y, k); gyH = floatY; }
+    else if (tl < 4.4) { gx = near.x + Math.sin(t * 0.8) * 6; gy = near.y; gyH = floatY; }
+    else if (tl < 5.5) { const k = smooth((tl - 4.4) / 1.1); gx = lerp(near.x, grip.x, k); gy = lerp(near.y, grip.y, k); gyH = lerp(floatY, -0.05, k); }
+    else if (tl < 8.6) { gx = grip.x + Math.sin(t * 9) * 1.2; gy = grip.y; gyH = -0.05; moving = 0.25; }
+    else if (tl < 10.4) { const k = smooth((tl - 8.6) / 1.8); gx = lerp(grip.x, far.x, k); gy = lerp(grip.y, far.y, k); gyH = lerp(-0.05, floatY, Math.min(1, k * 3)); }
+    else { gx = far.x + Math.sin(t) * 8; gy = far.y; gyH = floatY; }
+    // 0 = clinging (legs out), 1 = drifting (legs folded)
+    const cling = tl > 5.1 && tl < 8.8 ? Math.min(smooth((tl - 5.1) / 0.4), 1 - smooth((tl - 8.6) / 0.2)) : 0;
+    this.gn.float = 1 - cling;
+    this.gn.tumble = tl > 8.6 && tl < 10.4 ? (tl - 8.6) * 4.2 * (1 - smooth((tl - 9.6) / 0.8)) : 0;
+    const gp = new THREE.Vector3(X(gx), gyH, Z(gy));
     const prev = this.gn.root.position.clone();
     this.gn.root.position.copy(gp);
-    const v = gp.clone().sub(prev);
+    const v = gp.clone().sub(prev).setY(0);
     let want: number | null = null;
-    if (v.length() > 0.004) want = tl >= 8.6 && tl < 10 ? Math.atan2(-v.x, -v.z) : Math.atan2(v.x, v.z);
-    else if (tl >= 4.2 && tl < 8.6) want = Math.atan2(X(1000) - gp.x, Z(420) - gp.z);
+    if (cling > 0.5) want = -Math.PI / 2; // face the hull wall
+    else if (v.length() > 0.004) want = tl >= 8.6 && tl < 10.4 ? Math.atan2(-v.x, -v.z) : Math.atan2(v.x, v.z);
+    else if (tl >= 3.2 && tl < 4.4) want = Math.atan2(X(grip.x) - gp.x, Z(grip.y) - gp.z);
     if (want !== null) {
       const r = this.gn.root.rotation;
-      r.y += Math.atan2(Math.sin(want - r.y), Math.cos(want - r.y)) * Math.min(1, dt * 6);
+      r.y += Math.atan2(Math.sin(want - r.y), Math.cos(want - r.y)) * Math.min(1, dt * 5);
     }
     this.gn.moving = moving;
     this.gn.update(t, dt);
 
     // Mia: crank, run to the gun, shoot, run back.
-    const crankSpot = { x: 812, y: 806 };
-    const path = [crankSpot, { x: 830, y: 700 }, { x: 864, y: 580 }, { x: 880, y: 490 }, { x: 846, y: 456 }, { x: 814, y: 440 }];
+    // Waypoints keep a bean's radius (~24px) clear of the Core, crank box, part sockets and door posts.
+    const crankSpot = { x: 800, y: 802 };
+    const path = [crankSpot, { x: 806, y: 716 }, { x: 818, y: 616 }, { x: 836, y: 544 }, { x: 880, y: 516 }, { x: 880, y: 462 }, { x: 846, y: 448 }, { x: 814, y: 440 }];
     const along = (k: number) => {
       const n = path.length - 1, f = clamp(k) * n, i = Math.min(n - 1, Math.floor(f)), u = f - i;
       return { x: lerp(path[i].x, path[i + 1].x, u), y: lerp(path[i].y, path[i + 1].y, u) };
@@ -268,14 +275,15 @@ export class TVView implements View {
     L.muzzle.position.copy(tip);
     L.muzzle.intensity = flash * 25;
 
-    // Sparks fly to the Core
+    // Power: every job sends a colored bead to the Core. No numbers anywhere.
     const core = new THREE.Vector3(X(SHIP.core.x), 0.95, Z(SHIP.core.y));
-    const tune = new THREE.Vector3(X(SHIP.crank.x), 0.9, Z(SHIP.crank.y));
-    once("tune1", 1.0, () => this.spark(tune, PAL.screen, t, "+6"));
-    once("tune2", 2.4, () => this.spark(tune, PAL.screen, t, "+6"));
-    once("dodge", 3.8, () => this.spark(new THREE.Vector3(X(SHIP.helm.x), 1.2, Z(SHIP.helm.y)), 0x9ab8ff, t, "+6"));
-    for (let i = 0; i < 6; i++) once(`hit${i}`, 6.4 + i * 0.36, () => this.spark(gp.clone().setY(0.6), 0xffc94d, t, "+2"));
-    once("tune3", 11.6, () => this.spark(tune, PAL.screen, t, "+6"));
+    const tune = new THREE.Vector3(X(CRANK.x), 0.9, Z(CRANK.y));
+    once("tune1", 1.0, () => this.spark(tune, PAL.screen, t));
+    once("tune2", 2.4, () => this.spark(tune, PAL.screen, t));
+    once("dodge", 3.8, () => this.spark(new THREE.Vector3(X(SHIP.helm.x), 1.2, Z(SHIP.helm.y)), 0x9ab8ff, t));
+    for (let i = 0; i < 6; i++) once(`hit${i}`, 6.4 + i * 0.36, () => this.spark(gp.clone().setY(0.6), 0xffc94d, t));
+    once("tune3", 11.6, () => this.spark(tune, PAL.screen, t));
+    let held = 0;
     for (let i = this.sparks.length - 1; i >= 0; i--) {
       const sp = this.sparks[i];
       const k = (t - sp.t0) / 0.9;
@@ -286,29 +294,46 @@ export class TVView implements View {
       sp.s.position.copy(p); sp.l.position.copy(p);
       (sp.s.material as THREE.SpriteMaterial).opacity = 1 - smooth((k - 0.85) / 0.15);
     }
+    // How full the Core is: it brightens with each bead, then empties into a surge.
+    const beads = [1.9, 3.3, 4.7, 7.3, 7.6, 8.0, 8.4, 8.7, 9.1, 12.5];
+    for (const b of beads) if (tl > b) held++;
+    const surges = [{ at: 3.0, n: 3, gauge: 0.3 }, { at: 9.4, n: 6, gauge: 1 }];
+    let spent = 0;
+    for (const sg of surges) if (tl > sg.at) spent = beads.filter((b) => b < sg.at).length;
+    const fullness = clamp((held - spent) / 6);
 
-    // Pulses up the spine
-    const pulses = [{ at: 3.0, c: 14, m: 3 }, { at: 9.0, c: 38, m: 4 }];
-    let railK = -1, boost = 0;
-    for (const p of pulses) {
-      const tp = tl - p.at;
-      if (tp >= 0 && tp < 0.6) railK = tp / 0.6;
-      if (tp >= 0 && tp < 0.7) boost = Math.max(boost, 1 - tp / 0.7);
+    // Surge: leaves the Core, runs up the power line, swells at each part, and lands in the jump drive.
+    const SURGE = 1.1;
+    let railK = -1, boost = 0, size = 0, gauge = 0, landed = 0;
+    for (const sg of surges) {
+      const tp = tl - sg.at;
+      if (tp >= 0 && tp < SURGE) { railK = tp / SURGE; size = 0.5 + sg.n * 0.12; }
+      if (tp >= 0 && tp < 0.5) boost = Math.max(boost, 1 - tp / 0.5);
+      if (tp >= SURGE) { gauge = sg.gauge; landed = Math.max(landed, 1 - (tp - SURGE) / 0.6); }
     }
     const rd = w.railDot;
+    const surgeZ = Z(lerp(SHIP.railBottom, SHIP.railTop, smooth(railK)));
+    let swell = 1;
+    if (railK >= 0 && surgeZ < Z(SHIP.sockets[0])) swell += 0.6; // passed the Gun Oil can
     (rd.material as THREE.SpriteMaterial).opacity = railK >= 0 ? 1 : 0;
-    if (railK >= 0) rd.position.z = Z(lerp(SHIP.railBottom, SHIP.railTop, smooth(railK)));
+    rd.scale.setScalar(1.1 * size * swell + Math.sin(t * 30) * 0.08);
+    rd.position.z = surgeZ;
+    this.surgeLight.position.set(X(880), 0.5, surgeZ);
+    this.surgeLight.intensity = railK >= 0 ? 6 * swell : 0;
     w.socketGlows.forEach((g, i) => {
       const m = g.material as THREE.SpriteMaterial;
-      const d = Math.abs(rd.position.z - Z(SHIP.sockets[i]));
-      m.opacity = railK >= 0 ? Math.max(0, 1 - d / 0.9) : Math.max(0, m.opacity - dt * 3);
+      const d = Math.abs(surgeZ - Z(SHIP.sockets[i]));
+      m.opacity = railK >= 0 ? Math.max(m.opacity - dt * 2, 1 - d / 0.9) : Math.max(0, m.opacity - dt * 2);
+      g.scale.setScalar(1.6 + m.opacity * 0.8);
     });
-    const charge = tl < 3.9 ? 0 : tl < 9.9 ? 42 : 194;
-    const ready = tl > 10.2;
-    L.core.intensity = 6 + boost * 10 + (ready ? 4 + Math.sin(t * 6) * 2 : 0);
-    (w.coreGlow.material as THREE.SpriteMaterial).opacity = 0.75 + boost * 0.25;
-    w.coreGlow.scale.setScalar(3.4 + boost * 1.6 + (ready ? 0.5 + Math.sin(t * 6) * 0.2 : 0));
-    w.coreOrb.scale.setScalar(1 + boost * 0.15);
+    w.oilCan.position.y = w.oilCan.userData.y + Math.max(0, w.socketGlows[0].material.opacity - 0.4) * 0.25;
+    // The cockpit console flares when the surge lands.
+    L.cockpit.intensity = 3.6 + noise1(t * 2, 4) * 0.6 + landed * 14;
+    const ready = tl > 10.6;
+    L.core.intensity = 4 + fullness * 7 + boost * 10;
+    (w.coreGlow.material as THREE.SpriteMaterial).opacity = 0.55 + fullness * 0.35 + boost * 0.1;
+    w.coreGlow.scale.setScalar(2.6 + fullness * 1.4 + boost * 1.6);
+    w.coreOrb.scale.setScalar(0.9 + fullness * 0.2 + boost * 0.15);
 
     // Engines
     w.flames.forEach((f, i) => { const k = 0.85 + noise1(t * 14 + i * 9, 3) * 0.3; f.scale.set(1, 1, k); });
@@ -317,10 +342,10 @@ export class TVView implements View {
 
     // Camera: drifts, and leans in when the creature comes out of the dark.
     const push = tl < 3.5 ? 0 : tl < 5.5 ? smooth((tl - 3.5) / 2) : tl < 9.4 ? 1 : 1 - smooth((tl - 9.4) / 2);
-    this.placeCamera(push * 0.8, new THREE.Vector3(X(1000), 0, Z(330)));
+    this.placeCamera(push * 0.8, new THREE.Vector3(X(1060), 0, Z(640)));
     this.camera.position.x += Math.sin(t * 0.21) * 0.25;
 
-    this.hud.update(t, tl, pulses, charge, ready, this.camera);
+    this.hud.update(tl, gauge, ready);
   }
 }
 
@@ -383,82 +408,31 @@ export class CrewView implements View {
 export class Hud {
   el: HTMLDivElement;
   private ring: HTMLDivElement;
-  private socks: HTMLDivElement[];
-  private c: HTMLSpanElement; private x: HTMLSpanElement; private m: HTMLSpanElement; private e: HTMLSpanElement; private r: HTMLSpanElement;
-  private bar: HTMLDivElement; private num: HTMLSpanElement;
-  private pops: { el: HTMLSpanElement; at: THREE.Vector3; t0: number }[] = [];
+  private bar: HTMLDivElement;
   private shown = 0;
 
   constructor(parent: HTMLElement) {
     const el = document.createElement("div");
     el.className = "hud";
+    // Only two things: how close the Devourer is, and how full the jump drive is. No numbers.
     el.innerHTML = `
       <div class="plate">
         <div class="timer"><i></i></div>
-        <div class="sock"><svg viewBox="0 0 40 40"><path d="M11 14h15v18H11z" fill="#e9b43a" stroke="#16120e" stroke-width="2.5" stroke-linejoin="round"/><path d="M26 18l8-6" stroke="#16120e" stroke-width="5" stroke-linecap="round"/><path d="M26 18l8-6" stroke="#e9b43a" stroke-width="2.5" stroke-linecap="round"/><path d="M14 11h9v3h-9z" fill="#4f4d4a" stroke="#16120e" stroke-width="2"/></svg></div>
-        <div class="sock"></div>
-        <div class="div"></div>
-        <div class="read"><span class="c">14</span><span class="x">×</span><span class="m">3</span><span class="e">=</span><span class="r">42</span></div>
-        <div class="gauge"><span class="n">0 / 150</span><div class="track"><div class="fill"></div></div></div>
+        <div class="track"><div class="fill"></div><div class="jump"></div></div>
       </div>
       <div class="code">K7QX</div>`;
     parent.appendChild(el);
     this.el = el;
-    const q = <T extends Element>(s: string) => el.querySelector(s) as T;
-    this.ring = q(".timer");
-    this.socks = [...el.querySelectorAll<HTMLDivElement>(".sock")];
-    this.c = q(".c"); this.x = q(".x"); this.m = q(".m"); this.e = q(".e"); this.r = q(".r");
-    this.bar = q(".fill"); this.num = q(".n");
+    this.ring = el.querySelector(".timer") as HTMLDivElement;
+    this.bar = el.querySelector(".fill") as HTMLDivElement;
   }
 
-  pop(at: THREE.Vector3, label: string, color: number, t: number) {
-    const s = document.createElement("span");
-    s.className = "pop";
-    s.textContent = label;
-    s.style.color = `#${color.toString(16).padStart(6, "0")}`;
-    this.el.appendChild(s);
-    this.pops.push({ el: s, at, t0: t });
-  }
-
-  update(t: number, tl: number, pulses: { at: number; c: number; m: number }[], charge: number, ready: boolean, cam: THREE.Camera) {
+  update(tl: number, gauge: number, ready: boolean) {
     const frac = 0.3 + (tl / 12) * 0.35;
     this.ring.style.background = `conic-gradient(#b07cff 0 ${frac * 360}deg, rgba(0,0,0,.45) 0)`;
-
-    let a: { at: number; c: number; m: number } | null = null;
-    for (const p of pulses) if (tl >= p.at && tl < p.at + 3.2) a = p;
-    const k = (d: number) => (a ? clamp((tl - a.at - d) / 0.14) : 0);
-    const fade = a ? 1 - smooth((tl - a.at - 2.7) / 0.5) : 0;
-    const set = (s: HTMLElement, v: number, big = 1) => {
-      s.style.opacity = String(Math.min(v, fade));
-      s.style.transform = `scale(${(0.6 + (1 - Math.pow(1 - v, 3)) * 0.4 + (v > 0 && v < 1 ? Math.sin(v * Math.PI) * 0.15 : 0)) * big})`;
-    };
-    if (a) {
-      this.c.textContent = String(a.c); this.m.textContent = String(a.m);
-      this.r.textContent = String(Math.round(a.c * a.m * smooth(clamp((tl - a.at - 0.55) / 0.4))));
-    }
-    const big = a ? 1 + Math.max(0, 0.35 - Math.abs(tl - a.at - 0.95)) * 0.9 : 1;
-    set(this.c, k(0)); set(this.x, k(0.3)); set(this.m, k(0.3)); set(this.e, k(0.55)); set(this.r, k(0.55), big);
-    this.socks.forEach((s, i) => {
-      const d = a ? tl - a.at - 0.08 - i * 0.16 : 9;
-      const on = d >= 0 && d < 0.5 ? 1 - d / 0.5 : 0;
-      s.style.boxShadow = `0 0 ${on * 30}px ${on * 8}px rgba(127,240,255,${on * 0.8}), inset 0 0 0 2px #16120e`;
-      s.style.transform = `scale(${1 + (d >= 0 && d < 0.3 ? Math.sin((d / 0.3) * Math.PI) * 0.12 : 0)})`;
-    });
-
-    if (charge > this.shown) this.shown = Math.min(charge, this.shown + (charge - this.shown) * 0.12 + 0.6);
-    if (charge < this.shown) this.shown = charge;
-    this.bar.style.width = `${clamp(this.shown / 150) * 100}%`;
-    this.bar.classList.toggle("ready", ready);
-    this.num.textContent = `${Math.round(this.shown)} / 150`;
-
-    for (let i = this.pops.length - 1; i >= 0; i--) {
-      const p = this.pops[i];
-      const kk = (t - p.t0) / 1.1;
-      if (kk >= 1 || kk < 0) { p.el.remove(); this.pops.splice(i, 1); continue; }
-      const v = p.at.clone().project(cam);
-      const sx = (v.x + 1) / 2 * 1920, sy = (1 - v.y) / 2 * 1080 - kk * 50;
-      p.el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -50%) scale(${0.6 + Math.min(1, kk * 4) * 0.4})`;
-      p.el.style.opacity = String(1 - smooth((kk - 0.6) / 0.4));
-    }
+    if (gauge > this.shown) this.shown = Math.min(gauge, this.shown + (gauge - this.shown) * 0.16 + 0.004);
+    if (gauge < this.shown) this.shown = gauge;
+    this.bar.style.width = `${clamp(this.shown) * 100}%`;
+    this.el.classList.toggle("ready", ready);
   }
 }

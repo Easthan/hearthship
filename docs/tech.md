@@ -53,10 +53,10 @@ Every screen has to pass this checklist before it ships.
 |---|---|---|
 | 1 | **Readable from the couch.** Every gameplay object can be recognized by its silhouette at 3 m on a 50" TV. | Blur-and-greyscale screenshot test |
 | 2 | **One art direction.** Each sector biome has a palette of 5–7 colors plus 1 accent, applied by a color grade. | Palette lint in the gallery tool |
-| 3 | **Light.** Each scene has a key light. Sprites get a rim light and soft contact shadows from a shader. Engines, sparks and numbers glow. | Review in the gallery tool |
+| 3 | **Light.** Each scene has a key light. Sprites get a rim light and soft contact shadows from a shader. Engines, power and lamps glow. | Review in the gallery tool |
 | 4 | **Motion.** Everything moves with anticipation, follow-through, and squash and stretch. Tails, antennae and cables follow on springs. Nothing just pops in. | Slow-motion review |
 | 5 | **Juice budget.** Freeze frames of 80 ms at most on big moments. Screen shake is capped and can be turned off. Particle counts are budgeted. | Debug overlay |
-| 6 | **The pulse readout** is the one loud thing: its own display font, outline, glow and roll-up, with rising pitch. | Review |
+| 6 | **The surge** is the one loud thing: it swells as it passes each part, the jump gauge leaps, and the pitch rises. No numbers on the TV. | Review |
 | 7 | **Clean screens.** No subheadings, labels or explanatory text on the TV. Icons, numbers and the ship itself carry the information, and gauges are part of the ship where possible. At most 2 fonts. No text smaller than 28 px at 1080p on the TV. | Lint, plus a "count the words" check per screen |
 | 8 | **The phone** uses the same art direction, with big shapes, 60 fps, haptics and no scrolling. | Device test |
 | 9 | **Performance:** 60 fps at 1080p on a 5-year-old laptop's built-in graphics. 4K supported. Lower-detail tiers kick in automatically. | Automated benchmark scene |
@@ -97,7 +97,7 @@ Recommendation: **A for the mockups.** Decide on B after Ethan sees them.
 ```
 packages/
   sim/       the game rules: no DOM, no clock, seeded random, fixed 30 Hz step
-  content/   modules, alien parts, boss parts, events: typed data, validated on build
+  content/   ship parts, alien parts, boss parts, events: typed data, validated on build
   bots/      bot crew, sends the same intents as a phone
   net/       transports: WebRTC (internet) and WebSocket (LAN), one channel API
   tv/        PixiJS renderer, audio, TV screens
@@ -113,7 +113,7 @@ tools/
 - **The TV is authoritative.** Phones send intents only.
 - The simulation runs at a fixed 30 Hz. The renderer interpolates at 60 fps or more and never changes game state.
 - **A state hash every tick** for determinism tests across Chrome, Safari and Firefox.
-- **Content is data:** adding a module or an alien part doesn't need code changes.
+- **Content is data:** adding a ship part or an alien part doesn't need code changes.
 - **Tests:** unit tests for the rules, determinism tests, screenshot tests for the gallery, and the simulation targets in design §16.
 
 **Networking:**

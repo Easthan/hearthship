@@ -2,7 +2,7 @@
 
 *Formerly the placeholder "Hullabaloo".*
 
-A couch co-op roguelite for 2–8 players. Phones are the controllers (join with a room code, nothing to install) and the TV shows a janky little spaceship flying home across a procedurally generated galaxy, one step ahead of the Devourer. Every job the crew does makes Charge, and the modules on the ship's spine multiply it.
+A couch co-op roguelite for 2–8 players. Phones are the controllers (join with a room code, nothing to install) and the TV shows a janky little spaceship flying home across a procedurally generated galaxy, one step ahead of the Devourer. Every job the crew does powers the jump drive, and the parts bolted onto the ship boost that power.
 
 **Status:** design only. Nothing is built yet.
 

@@ -34,6 +34,7 @@ export function lit(color: number) {
   return new THREE.MeshBasicMaterial({ color });
 }
 export const shade = (c: number, k: number) => new THREE.Color(c).multiplyScalar(k).getHex();
+const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
 export function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geo, mat);
@@ -243,6 +244,9 @@ export class Gnawer3D {
   private eyes: THREE.Sprite[] = [];
   moving = 0;
   hurt = 0;
+  /** 1 = drifting in space (legs tucked, slow swimming), 0 = gripping a surface. */
+  float = 1;
+  tumble = 0;
 
   constructor() {
     const c = this.bodyMat, d = toon(0x2a2236);
@@ -296,13 +300,19 @@ export class Gnawer3D {
     const gait = t * 15 * this.moving;
     for (const L of this.legs) {
       const ph = gait + L.i * 1.6 + (L.side > 0 ? Math.PI : 0);
-      const k = Math.min(1, this.moving);
-      L.hip.rotation.y = Math.sin(ph) * 0.4 * k + Math.sin(t * 1.3 + L.i) * 0.04;
-      L.hip.rotation.z = L.side * (0.55 + Math.max(0, Math.cos(ph)) * 0.35 * k);
-      L.knee.rotation.z = -L.side * (0.25 + Math.sin(ph) * 0.15 * k);
+      const k = Math.min(1, this.moving) * (1 - this.float);
+      const f = this.float;
+      const swim = Math.sin(t * 2.4 + L.i * 0.8 + (L.side > 0 ? 0.4 : 0));
+      // Gripping: legs splay out and step. Drifting: legs fold up under the body and paddle slowly.
+      L.hip.rotation.y = lerp(Math.sin(ph) * 0.4 * k + Math.sin(t * 1.3 + L.i) * 0.04, swim * 0.3, f);
+      L.hip.rotation.z = L.side * lerp(0.55 + Math.max(0, Math.cos(ph)) * 0.35 * k, 0.2 + swim * 0.12, f);
+      L.knee.rotation.z = -L.side * lerp(0.25 + Math.sin(ph) * 0.15 * k, 1.9 + swim * 0.2, f);
     }
     this.hurt = Math.max(0, this.hurt - dt * 3);
     this.body.position.x = this.hurt > 0 ? Math.sin(t * 70) * 0.05 * this.hurt : 0;
+    this.body.position.y = this.float * Math.sin(t * 1.7) * 0.1;
+    this.body.rotation.z = this.float * Math.sin(t * 0.9) * 0.18 + this.tumble;
+    this.body.rotation.x = this.float * Math.sin(t * 1.3) * 0.12;
     this.bodyMat.emissive.setRGB(this.hurt * 0.35, this.hurt * 0.06, this.hurt * 0.04);
     const blink = Math.sin(t * 0.9) > 0.985 ? 0.1 : 1;
     this.eyes.forEach((e, i) => { (e.material as THREE.SpriteMaterial).opacity = blink * (0.75 + Math.sin(t * 3 + i) * 0.2); });

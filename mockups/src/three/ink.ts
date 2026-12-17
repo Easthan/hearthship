@@ -2,6 +2,7 @@
 // full-screen pass draws ink outlines (with a little hand-drawn wobble that "boils"), hatches
 // the shadows, lays paper grain over everything, and lets the Devourer eat the left edge.
 import * as THREE from "three";
+import { FXAAShader } from "three/examples/jsm/shaders/FXAAShader.js";
 
 const vert = /* glsl */ `
 varying vec2 vUv;
@@ -51,7 +52,7 @@ void main() {
     vec3 n = texture2D(tNormal, suv + o).rgb * 2.0 - 1.0;
     ne += 1.0 - dot(n, n0);
   }
-  float edge = max(smoothstep(0.12, 0.3, de / max(1.0, d0 * 0.04)), smoothstep(0.35, 0.8, ne));
+  float edge = max(smoothstep(0.08, 0.4, de / max(1.0, d0 * 0.04)), smoothstep(0.25, 1.0, ne));
 
   vec3 c = texture2D(tColor, vUv).rgb;
   c = pow(max(c, 0.0), vec3(1.0 / 2.2));
@@ -91,6 +92,9 @@ void main() {
 export class InkPipeline {
   private rt: THREE.WebGLRenderTarget;
   private nrt: THREE.WebGLRenderTarget;
+  private out: THREE.WebGLRenderTarget;
+  private fxaa: THREE.ShaderMaterial;
+  private fxaaScene = new THREE.Scene();
   private normalMat = new THREE.MeshNormalMaterial();
   private quad: THREE.Mesh;
   private postScene = new THREE.Scene();
@@ -101,6 +105,12 @@ export class InkPipeline {
     this.rt = new THREE.WebGLRenderTarget(2, 2, { samples: 2, type: THREE.HalfFloatType });
     const depth = new THREE.DepthTexture(2, 2);
     this.nrt = new THREE.WebGLRenderTarget(2, 2, { depthTexture: depth });
+    this.out = new THREE.WebGLRenderTarget(2, 2, { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.fxaa = new THREE.ShaderMaterial({ ...FXAAShader, uniforms: THREE.UniformsUtils.clone(FXAAShader.uniforms), depthTest: false, depthWrite: false });
+    this.fxaa.uniforms.tDiffuse.value = this.out.texture;
+    const fq = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.fxaa);
+    fq.frustumCulled = false;
+    this.fxaaScene.add(fq);
     this.uniforms = {
       tColor: { value: this.rt.texture },
       tNormal: { value: this.nrt.texture },
@@ -127,6 +137,8 @@ export class InkPipeline {
   setSize(w: number, h: number) {
     this.rt.setSize(w, h);
     this.nrt.setSize(w, h);
+    this.out.setSize(w, h);
+    (this.fxaa.uniforms.resolution.value as THREE.Vector2).set(1 / w, 1 / h);
     (this.uniforms.res.value as THREE.Vector2).set(w, h);
     this.uniforms.scale.value = Math.max(1, h / 1080) * 1.15;
   }
@@ -156,7 +168,10 @@ export class InkPipeline {
     scene.background = bg;
     camera.layers.enableAll();
 
-    r.setRenderTarget(null);
+    // Ink pass, then FXAA to smooth what's left of the stair-steps.
+    r.setRenderTarget(this.out);
     r.render(this.postScene, this.postCam);
+    r.setRenderTarget(null);
+    r.render(this.fxaaScene, this.postCam);
   }
 }

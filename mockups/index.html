@@ -15,26 +15,18 @@
     #bar button.on { background: #e9e6df; color: #111; }
     #bar .gap { width: 8px; }
     .hud { position: absolute; inset: 0; pointer-events: none; font-family: "IM Fell English SC", serif; color: #f6ecd2; }
-    .plate { position: absolute; left: 500px; top: 966px; width: 920px; height: 88px; box-sizing: border-box; background: rgba(21,18,26,.92);
+    .plate { position: absolute; left: 660px; top: 978px; width: 600px; height: 72px; box-sizing: border-box; background: rgba(21,18,26,.92);
       border: 3px solid #e8dcc0; border-radius: 10px; box-shadow: inset 0 0 0 5px rgba(21,18,26,.92), inset 0 0 0 6.5px rgba(232,220,192,.55), 0 6px 0 rgba(0,0,0,.35);
-      display: flex; align-items: center; padding: 0 26px; gap: 16px; }
-    .timer { width: 50px; height: 50px; border-radius: 50%; border: 2.5px solid #e8dcc0; position: relative; flex: none; }
-    .timer i { position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px; border-radius: 50%; background: #030205; }
-    .sock { width: 56px; height: 56px; border-radius: 12px; background: #4f4d4a; border: 2.5px solid #e8dcc0; display: grid; place-items: center; flex: none; }
-    .sock svg { width: 42px; height: 42px; }
-    .div { width: 2px; height: 58px; background: rgba(232,220,192,.35); margin: 0 6px; }
-    .read { display: flex; align-items: center; gap: 14px; width: 330px; }
-    .read span { display: inline-block; font-size: 56px; line-height: 1; -webkit-text-stroke: 7px #15110c; paint-order: stroke fill; opacity: 0; }
-    .read .x, .read .e { font-size: 44px; color: #8f8574; }
-    .read .m { color: #7ff0ff; }
-    .read .r { font-size: 68px; text-shadow: 0 0 18px rgba(127,240,255,.7); }
-    .gauge { margin-left: auto; width: 240px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-    .gauge .n { font-size: 26px; -webkit-text-stroke: 4px #15110c; paint-order: stroke fill; }
-    .track { width: 100%; height: 16px; border-radius: 8px; border: 2px solid rgba(232,220,192,.6); background: rgba(0,0,0,.5); overflow: hidden; box-sizing: border-box; }
-    .fill { height: 100%; width: 0; background: #86f4ff; }
-    .fill.ready { background: #7ff0ff; box-shadow: 0 0 14px #7ff0ff; }
+      display: flex; align-items: center; padding: 0 24px; gap: 22px; }
+    .timer { width: 44px; height: 44px; border-radius: 50%; border: 2.5px solid #e8dcc0; position: relative; flex: none; }
+    .timer i { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: #030205; }
+    .track { flex: 1; position: relative; height: 22px; border-radius: 11px; border: 2.5px solid rgba(232,220,192,.7); background: rgba(0,0,0,.55); box-sizing: border-box; }
+    .fill { height: 100%; width: 0; border-radius: 9px; background: linear-gradient(90deg, #2f8fa0, #86f4ff); box-shadow: 0 0 12px rgba(127,240,255,.55); }
+    .jump { position: absolute; right: -14px; top: 50%; width: 26px; height: 26px; margin-top: -13px; transform: rotate(45deg); background: #1d1924; border: 2.5px solid #e8dcc0; box-sizing: border-box; }
+    .hud.ready .fill { background: #b8fbff; box-shadow: 0 0 22px #7ff0ff; }
+    .hud.ready .jump { background: #b8fbff; box-shadow: 0 0 20px #7ff0ff; animation: beat .6s ease-in-out infinite alternate; }
+    @keyframes beat { to { transform: rotate(45deg) scale(1.18); } }
     .code { position: absolute; right: 40px; top: 30px; font-size: 30px; color: #8f8574; -webkit-text-stroke: 3px #15110c; paint-order: stroke fill; }
-    .pop { position: absolute; left: 0; top: 0; font-size: 34px; -webkit-text-stroke: 6px #15110c; paint-order: stroke fill; white-space: nowrap; }
   </style>
 </head>
 <body>

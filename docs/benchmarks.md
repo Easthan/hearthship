@@ -8,7 +8,7 @@ The goal: don't miss anything that makes these three games work, while keeping H
 
 A feature gets in only if it feeds at least one of the four pillars:
 
-1. **Charge**: sparks, pulses, the spine
+1. **Power**: power from every job, surges, the parts on the power line
 2. **Scrap**: the one currency
 3. **The Devourer**: time pressure
 4. **The crew**: rooms, running, talking
@@ -23,34 +23,34 @@ If it doesn't, we leave it out, however good it is in its own game.
 
 | Feature | Why it works there | Ours | Verdict |
 |---|---|---|---|
-| Jokers that change scoring, in an order that matters | Endless combinations and "aha" moments | Modules on the spine, shown left to right on the spine bar | ✅ |
-| Chips × Mult, with big numbers rolling up | Clear, loud, satisfying | Charge × Mult pulses | ✅ |
+| Jokers that change scoring, in an order that matters | Endless combinations and "aha" moments | Parts on the power line, which a surge passes in order | ✅ |
+| Chips × Mult, with big numbers rolling up | Clear, loud, satisfying | A surge that visibly swells as it passes each part, and a jump gauge that leaps | 🔁 Same math underneath, **no numbers on screen** (Ethan: the points didn't make sense) |
 | Rising blinds with a boss each ante | Pressure that builds | Targets that rise, a boss each sector | ✅ |
 | Boss shown ahead with a rule twist | You plan around it | Twist shown one stop ahead | ✅ |
-| Choosing which hand to play | The player's skill each turn | Spark variety, and the Core timing pulses | ✅ |
-| **Planet cards level up a hand type** | A long-term plan for the run ("I'm a flush build") | Nothing: spark types never got stronger | ➕ **Tune-ups**: each one levels a spark type |
+| Choosing which hand to play | The player's skill each turn | Mixing kinds of power, and the Core timing surges | ✅ |
+| **Planet cards level up a hand type** | A long-term plan for the run ("I'm a flush build") | Nothing: kinds of power never got stronger | ➕ **Tune-ups**: each one levels a kind of power |
 | **Tarot / one-shot consumables** | Small tactical tools and surprises | Nothing | 🔁 **Gadgets**: 2 slots, used from any phone |
 | **Booster packs** (pick 1 of several) | A burst of choice and discovery | Nothing | 🔁 **Crates** in the shop |
-| **Vouchers** (a permanent upgrade per ante) | A bigger decision every so often | Only Spine Extension | 🔁 **Refits**: one per port |
+| **Vouchers** (a permanent upgrade per ante) | A bigger decision every so often | Only an extra part socket | 🔁 **Refits**: one per port |
 | **Skipping a blind for a tag** | Risk against reward | Nothing | 🔁 **Shortcut lanes** on the map |
-| Editions (foil, holographic, etc.) | Rare, exciting versions of jokers | Golden modules | ✅ (kept to one finish, for clarity) |
+| Editions (foil, holographic, etc.) | Rare, exciting versions of jokers | Golden parts | ✅ (kept to one finish, for clarity) |
 | Money with interest, and selling | Economic tension | Scrap with interest, sell for half | ✅ |
 | Starting decks and stakes | Replay with variety and challenge | Ships and stakes | ✅ |
-| Collection with locked silhouettes | Discovery and completion | Field Guide | ✅ (now covers modules too) |
+| Collection with locked silhouettes | Discovery and completion | Field Guide | ✅ (now covers parts too) |
 | **Challenges** (fixed rule runs) | Hand-made puzzles | Only the daily galaxy | ➕ **Challenges** |
 | Run info always readable | Trust in the numbers | Nothing | ➕ **Ship log** on any phone |
 | Instant restart | "One more run" | Nothing | ➕ **Same crew, new run** with one tap |
 | Seeded runs | Sharing and comparing | Daily galaxy | ✅ |
-| Changing the cards in your deck (enhancing, removing) | Deep long-term building | — | ⏭ We have no cards. Tune-ups and the spine already cover building. |
+| Changing the cards in your deck (enhancing, removing) | Deep long-term building | — | ⏭ We have no cards. Tune-ups and the parts already cover building. |
 
 ## PlateUp: what makes the co-op work
 
 | Feature | Why it works there | Ours | Verdict |
 |---|---|---|---|
 | Few must-do jobs at once, switch freely | Fun with only 2 players | The heat rule and switching | ✅ |
-| Automation as progression | Lets a small crew scale up | Automation modules | ✅ |
+| Automation as progression | Lets a small crew scale up | Automation parts | ✅ |
 | **Untimed prep phase** between rushes | Calm planning; families can talk | The shop was on a 25 s timer | ➕ **Ready-up shops**: ports are untimed, hyperspace waits for players |
-| **Building the restaurant layout** | Spatial puzzle, ownership | Spine order only | 🔁 **Bolt-on rooms** placed on sockets as the ship grows, plus **room swap** at ports |
+| **Building the restaurant layout** | Spatial puzzle, ownership | Part order only | 🔁 **Bolt-on rooms** placed on sockets as the ship grows, plus **room swap** at ports |
 | A blueprint choice each day | Steady new options | Shop shelf | ✅ |
 | **Cards that add difficulty for reward** | The crew picks its challenge | Nothing | 🔁 **Contracts** at sector start, picked with the tug-of-war |
 | **A walk-around HQ as the lobby** | You learn the controls while choosing settings | A plain lobby | ➕ **Junkyard lobby** |
