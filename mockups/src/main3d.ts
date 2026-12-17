@@ -11,7 +11,7 @@ async function start() {
   const stage = document.getElementById("stage")!;
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   stage.appendChild(renderer.domElement);
   const ink = new InkPipeline(renderer);
 
@@ -23,6 +23,7 @@ async function start() {
     hud = null;
     if (viewName === "tv") { hud = new Hud(stage); view = new TVView(hud); }
     else view = new CrewView();
+    fit();
     ink.uniforms.devourAmt.value = view.devour ? 1 : 0;
     document.querySelectorAll<HTMLButtonElement>("#bar button").forEach((b) => b.classList.toggle("on", b.dataset.view === viewName));
     try { const u = new URL(location.href); u.searchParams.set("view", viewName); history.replaceState(null, "", u); } catch { /* sandboxed */ }
@@ -36,14 +37,16 @@ async function start() {
     let s = Math.min(innerWidth / W, innerHeight / H), ox = (innerWidth - W * s) / 2, oy = (innerHeight - H * s) / 2;
     if (crop) { s = innerWidth / crop[2]; ox = -crop[0] * s; oy = -crop[1] * s; }
     stage.style.transform = `translate(${ox}px, ${oy}px) scale(${s})`;
-    renderer.setPixelRatio(Math.min(crop ? 3 : 1.5, s * (devicePixelRatio || 1)));
+    // Render at twice the shown size and let the browser scale it down: smooth ink edges.
+    const pr = Math.min(crop ? 4 : 2, s * (devicePixelRatio || 1) * 2);
+    renderer.setPixelRatio(pr);
+    view.scene.traverse((o) => { if (o instanceof THREE.Points) (o.material as THREE.PointsMaterial).size = (o.userData.base as number) * pr; });
     renderer.setSize(W, H, false);
     const v = renderer.getDrawingBufferSize(new THREE.Vector2());
     ink.setSize(v.x, v.y);
   };
   addEventListener("resize", fit);
   build();
-  fit();
 
   let t = 0;
   const fixed = Number(params.get("t") || 0);

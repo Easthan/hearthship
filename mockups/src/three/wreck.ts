@@ -1,7 +1,7 @@
 // The starting wreck in 3D, built from the same 2D layout (pixels -> meters), roof off.
 import * as THREE from "three";
 import { COCKPIT_FLOOR, HULL, SHIP } from "../ship";
-import { boxPx, glow, lit, mesh, onLayer1, PAL, PX, shade, toon, X, Z } from "./kit";
+import { boxPx, glow, lit, mesh, onLayer1, PAL, shade, toon, X, Z } from "./kit";
 
 const WALL = 1.0;
 
@@ -79,14 +79,11 @@ export function buildWreck(): Wreck {
   g.add(slab(wallShape, WALL, T(PAL.hull), 0, 0.035));
   g.add(slab(shapeFrom(INNER), 0.02, T(PAL.floorGap), -0.02));
 
-  // Hold floor plates, a few mismatched and crooked (old ship)
-  let seed = 7;
-  const r = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  // Hold floor plates in a calm checker
   for (let row = 0; row < 4; row++) for (let col = 0; col < 4; col++) {
     const x0 = 702 + col * 89.5, y0 = 498 + row * 92;
-    const odd = r() < 0.25;
-    const p = boxPx(x0 + 2, y0 + 2, x0 + 87, y0 + 89, 0.06, T(odd ? PAL.floorAlt : PAL.floor));
-    if (odd) { p.rotation.y = (r() - 0.5) * 0.06; p.rotation.x = (r() - 0.5) * 0.03; p.position.y += 0.01; }
+    const odd = (row + col) % 2 === 1;
+    const p = boxPx(x0 + 2, y0 + 2, x0 + 87, y0 + 89, 0.06, T(odd ? 0x77726a : PAL.floor));
     g.add(p);
   }
   g.add(slab(shapeFrom(offsetPoly(COCKPIT_FLOOR.map((v, i) => (i % 2 && v > 480 ? 480 : v)), -3)), 0.06, T(PAL.floor), 0));
@@ -96,39 +93,10 @@ export function buildWreck(): Wreck {
   g.add(boxPx(904, 474, 918, 504, 1.25, T(PAL.hullAlt)));
   g.add(boxPx(856, 483, 904, 495, 0.02, T(PAL.hazard), 0.06));
 
-  // Patches, tape and the hatch
+  // Two hull patches and the hatch
   g.add(boxPx(1080, 556, 1108, 660, 0.82, T(PAL.hullAlt), 0.04));
   g.add(boxPx(660, 690, 688, 786, 0.8, T(PAL.hullAlt), 0.04));
-  const tape = (x: number, y: number, len: number, rot: number, yB = WALL + 0.035) => {
-    const t = mesh(new THREE.BoxGeometry(len / PX, 0.02, 0.22), T(PAL.tape), X(x), yB + 0.01, Z(y));
-    t.rotation.y = rot;
-    g.add(t);
-  };
-  tape(946, 214, 52, -0.62);
-  tape(1094, 606, 44, 0.8, 0.86); tape(1094, 606, 44, -0.8, 0.86);
-  tape(686, 600, 34, 0.3);
   g.add(boxPx(662, 604, 680, 700, 0.9, T(PAL.hullDark), 0.02));
-  for (const y of [624, 652, 680]) {
-    const s = mesh(new THREE.BoxGeometry(0.1, 0.02, 0.5), T(PAL.hazard), X(671), 0.93, Z(y));
-    s.rotation.y = 0.6;
-    g.add(s);
-  }
-
-  // Rivets on the wall tops
-  const riv = offsetPoly(HULL, -12);
-  const rivGeo = new THREE.SphereGeometry(0.05, 8, 6);
-  const pts: THREE.Vector3[] = [];
-  for (let i = 0; i < riv.length / 2; i++) {
-    const j = (i + 1) % (riv.length / 2);
-    const ax = riv[i * 2], ay = riv[i * 2 + 1], bx = riv[j * 2], by = riv[j * 2 + 1];
-    const steps = Math.max(1, Math.round(Math.hypot(bx - ax, by - ay) / 26));
-    for (let k = 0; k < steps; k++) pts.push(new THREE.Vector3(X(ax + (bx - ax) * k / steps), WALL + 0.04, Z(ay + (by - ay) * k / steps)));
-  }
-  const rivets = new THREE.InstancedMesh(rivGeo, T(PAL.trim), pts.length);
-  pts.forEach((p, i) => rivets.setMatrixAt(i, new THREE.Matrix4().makeTranslation(p.x, p.y, p.z)));
-  rivets.castShadow = true;
-  g.add(rivets);
-
   // ---------- Cockpit ----------
   g.add(boxPx(824, 256, 936, 292, 0.72, T(PAL.metalDark)));
   const screens: [number, number][] = [[852, PAL.screen], [880, PAL.screenWarm], [908, PAL.screen]];
@@ -148,13 +116,6 @@ export function buildWreck(): Wreck {
   g.add(boxPx(790, 382, 834, 410, 0.82, T(PAL.metalDark)));
   g.add(boxPx(798, 388, 826, 402, 0.02, lit(PAL.screen), 0.82));
   const sg = glow(PAL.screen, 0.8, 0.6); sg.position.set(X(812), 0.9, Z(395)); g.add(sg);
-  const cable = (p: number[], rad = 0.045) => {
-    const curve = new THREE.CatmullRomCurve3(p.reduce<THREE.Vector3[]>((a, _, i) => (i % 2 ? a : [...a, new THREE.Vector3(X(p[i]), 0.1, Z(p[i + 1]))]), []));
-    g.add(mesh(new THREE.TubeGeometry(curve, 30, rad, 6), T(PAL.cable)));
-  };
-  cable([794, 410, 790, 452, 812, 474, 852, 478]);
-  cable([944, 294, 968, 330, 962, 400, 978, 440]);
-
   // ---------- Hold ----------
   // Spine rail, sockets and the oil-can module
   g.add(boxPx(872, 300, 888, 716, 0.09, T(PAL.metalDark), 0.06));
@@ -204,7 +165,7 @@ export function buildWreck(): Wreck {
   needle.add(mesh(new THREE.BoxGeometry(0.04, 0.02, 0.32), T(PAL.rug), 0, 0, -0.14));
   g.add(needle);
 
-  // Rug, crates, mug, plant, toolbox, wrench, bolts, oil, a sock, a drawing, a bunk
+  // Rug, two crates, a bunk
   g.add(boxPx(722, 690, 838, 766, 0.02, T(PAL.rug), 0.06));
   g.add(boxPx(732, 708, 828, 716, 0.005, T(PAL.rugAlt), 0.08));
   g.add(boxPx(732, 738, 828, 746, 0.005, T(PAL.rugAlt), 0.08));
@@ -216,36 +177,8 @@ export function buildWreck(): Wreck {
     lid.rotation.y = rot;
     g.add(lid);
   };
-  crate(988, 548, 1052, 612, 0.9, 0.05);
-  crate(992, 620, 1050, 680, 0.75, -0.08);
-  crate(938, 810, 980, 852, 0.55, 0.2);
-  g.add(mesh(new THREE.CylinderGeometry(0.09, 0.08, 0.16, 12), T(PAL.mug), X(1030), 1.07, Z(572)));
-  g.add(mesh(new THREE.CylinderGeometry(0.2, 0.16, 0.34, 12), T(PAL.metal), X(960), 0.23, Z(790)));
-  for (let i = 0; i < 5; i++) {
-    const leaf = mesh(new THREE.SphereGeometry(1, 10, 8), T(PAL.plant), X(960) + Math.cos(i * 1.3) * 0.12, 0.5 + (i % 2) * 0.08, Z(790) + Math.sin(i * 1.3) * 0.12);
-    leaf.scale.set(0.16, 0.06, 0.09);
-    leaf.rotation.y = i * 1.3;
-    leaf.rotation.z = 0.5;
-    g.add(leaf);
-  }
-  g.add(boxPx(710, 546, 772, 584, 0.38, T(PAL.seat), 0.06));
-  const handle = mesh(new THREE.TorusGeometry(0.2, 0.03, 6, 12, Math.PI), T(PAL.metalDark), X(741), 0.44, Z(565));
-  g.add(handle);
-  const wrench = boxPx(930, 700, 966, 712, 0.03, T(PAL.metal), 0.06);
-  wrench.rotation.y = 0.45;
-  g.add(wrench);
-  for (const [x, y] of [[818, 612], [826, 624], [946, 760], [792, 860], [1040, 728]]) {
-    g.add(mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 6), T(PAL.metal), X(x), 0.08, Z(y)));
-  }
-  const oil = mesh(new THREE.CircleGeometry(0.36, 20), toon(0x1c1a18), X(812), 0.065, Z(640));
-  oil.rotation.x = -Math.PI / 2;
-  oil.scale.set(1, 0.6, 1);
-  oil.receiveShadow = true;
-  g.add(oil);
-  const sock = boxPx(842, 806, 866, 826, 0.05, T(PAL.scarf), 0.06);
-  sock.rotation.y = 0.5;
-  g.add(sock);
-  g.add(drawing());
+  crate(988, 548, 1052, 612, 0.9);
+  crate(988, 620, 1052, 684, 0.75);
   g.add(boxPx(996, 740, 1056, 860, 0.38, T(PAL.metalDark), 0.06));
   g.add(boxPx(1000, 770, 1052, 856, 0.12, T(PAL.rugAlt), 0.44));
   g.add(boxPx(1004, 748, 1048, 770, 0.14, T(PAL.mug), 0.44));
@@ -323,7 +256,7 @@ export function buildWreck(): Wreck {
   const bulb = new THREE.PointLight(0xffc070, 16, 0, 2);
   bulb.position.set(X(880), 1.55, Z(552));
   bulb.castShadow = true;
-  bulb.shadow.mapSize.set(1024, 1024);
+  bulb.shadow.mapSize.set(2048, 2048);
   bulb.shadow.bias = -0.002;
   const cockpit = new THREE.PointLight(0xffd49a, 7, 0, 2);
   cockpit.position.set(X(880), 1.9, Z(392));
@@ -333,7 +266,7 @@ export function buildWreck(): Wreck {
   flood.position.set(X(1030), WALL + 0.15, Z(303));
   flood.target.position.set(X(1220), -0.4, Z(200));
   flood.castShadow = true;
-  flood.shadow.mapSize.set(1024, 1024);
+  flood.shadow.mapSize.set(2048, 2048);
   flood.shadow.bias = -0.002;
   const nose = new THREE.SpotLight(0xfff3dc, 70, 0, 0.42, 0.5, 2);
   nose.position.set(X(880), WALL + 0.4, Z(150));
@@ -351,24 +284,4 @@ export function buildWreck(): Wreck {
     group: g, gunYaw, crankWheel, needle, pod, flames, railDot, socketGlows, coreGlow, coreOrb, bulbGlow, floodGlow,
     lights: { bulb, cockpit, core, flood, nose, exL, exR, muzzle },
   };
-}
-
-/** A kid's crayon drawing of the ship, taped to the hold's front wall. */
-function drawing() {
-  const c = document.createElement("canvas");
-  c.width = 128; c.height = 100;
-  const x = c.getContext("2d")!;
-  x.fillStyle = "#ece2c9"; x.fillRect(0, 0, 128, 100);
-  x.lineWidth = 4; x.lineCap = "round"; x.lineJoin = "round";
-  x.strokeStyle = "#c0473a";
-  x.beginPath(); x.moveTo(40, 80); x.lineTo(40, 40); x.lineTo(64, 14); x.lineTo(88, 40); x.lineTo(88, 80); x.closePath(); x.stroke();
-  x.strokeStyle = "#3c8fb0"; x.beginPath(); x.arc(64, 48, 10, 0, Math.PI * 2); x.stroke();
-  x.strokeStyle = "#e0a23a"; x.beginPath(); x.moveTo(50, 84); x.lineTo(46, 96); x.moveTo(78, 84); x.lineTo(82, 96); x.stroke();
-  x.fillStyle = "#e0a23a"; x.beginPath(); x.arc(108, 18, 9, 0, Math.PI * 2); x.fill();
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const m = mesh(new THREE.PlaneGeometry(0.62, 0.48), new THREE.MeshToonMaterial({ map: tex, gradientMap: undefined }), X(1022), 0.62, Z(496) + 0.03);
-  m.rotation.x = -0.12;
-  m.castShadow = false;
-  return m;
 }

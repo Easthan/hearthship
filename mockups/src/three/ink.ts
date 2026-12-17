@@ -34,10 +34,9 @@ float vnoise(vec2 p) {
 float lin(float d) { float z = d * 2.0 - 1.0; return 2.0 * near * far / (far + near - z * (far - near)); }
 
 void main() {
-  float tq = floor(time * 6.0);
   vec2 px = scale / res;
-  // Line wobble: a slow, low-frequency offset that re-rolls a few times a second (line boil).
-  vec2 wob = (vec2(vnoise(vUv * vec2(60.0, 34.0) + tq * 3.1), vnoise(vUv * vec2(60.0, 34.0) + 17.0 + tq * 1.7)) - 0.5) * 2.2 * px;
+  // Line wobble: a gentle, steady hand-drawn offset (no boil, so nothing shimmers).
+  vec2 wob = (vec2(vnoise(vUv * vec2(40.0, 22.0)), vnoise(vUv * vec2(40.0, 22.0) + 17.0)) - 0.5) * 1.2 * px;
   vec2 suv = vUv + wob;
 
   float d0 = lin(texture2D(tDepth, suv).r);
@@ -53,8 +52,6 @@ void main() {
     ne += 1.0 - dot(n, n0);
   }
   float edge = max(smoothstep(0.12, 0.3, de / max(1.0, d0 * 0.04)), smoothstep(0.35, 0.8, ne));
-  // Lines thin out a touch with distance, and break up slightly like a real pen.
-  edge *= 0.75 + 0.25 * vnoise(gl_FragCoord.xy / scale * 0.08 + tq);
 
   vec3 c = texture2D(tColor, vUv).rgb;
   c = pow(max(c, 0.0), vec3(1.0 / 2.2));
@@ -64,17 +61,15 @@ void main() {
   vec2 fp = gl_FragCoord.xy / scale;
   float wig = vnoise(fp * 0.045) * 3.0;
   float f1 = fract((fp.x + fp.y + wig) / 7.0);
-  float f2 = fract((fp.x - fp.y + wig) / 7.0);
   float l1 = 1.0 - smoothstep(0.1, 0.2, abs(f1 - 0.5));
-  float l2 = 1.0 - smoothstep(0.1, 0.2, abs(f2 - 0.5));
-  float h1 = 1.0 - smoothstep(0.16, 0.34, lum);
-  float h2 = 1.0 - smoothstep(0.05, 0.16, lum);
-  c = mix(c, ink, l1 * h1 * 0.5 * hatchAmt);
-  c = mix(c, ink, l2 * h2 * 0.45 * hatchAmt);
+  // Only the deepest shadows on and around the ship get a light hatch; the moon and sky stay clean.
+  float nearShip = 1.0 - smoothstep(48.0, 58.0, d0);
+  float h1 = 1.0 - smoothstep(0.06, 0.16, lum);
+  c = mix(c, ink, l1 * h1 * 0.28 * hatchAmt * nearShip);
 
   // Paper: warm tint and fibre.
-  float paper = vnoise(fp * 0.9) * 0.5 + vnoise(fp * 0.15) * 0.35 + vnoise(fp * 0.03) * 0.15;
-  c *= 0.93 + 0.1 * paper;
+  float paper = vnoise(fp * 0.15) * 0.6 + vnoise(fp * 0.03) * 0.4;
+  c *= 0.965 + 0.05 * paper;
   c = mix(c, c * vec3(1.04, 1.0, 0.9), 0.55);
 
   c = mix(c, ink, clamp(edge, 0.0, 1.0) * 0.95);
@@ -103,7 +98,7 @@ export class InkPipeline {
   uniforms: Record<string, THREE.IUniform>;
 
   constructor(private renderer: THREE.WebGLRenderer, opts: { devour?: boolean } = {}) {
-    this.rt = new THREE.WebGLRenderTarget(2, 2, { samples: 4, type: THREE.HalfFloatType });
+    this.rt = new THREE.WebGLRenderTarget(2, 2, { samples: 2, type: THREE.HalfFloatType });
     const depth = new THREE.DepthTexture(2, 2);
     this.nrt = new THREE.WebGLRenderTarget(2, 2, { depthTexture: depth });
     this.uniforms = {

@@ -19,6 +19,19 @@ export interface View {
   devour: boolean;
 }
 
+let dotTexture: THREE.Texture | null = null;
+function dot() {
+  if (!dotTexture) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 32;
+    const g = c.getContext("2d")!;
+    g.fillStyle = "#fff";
+    g.beginPath(); g.arc(16, 16, 14, 0, Math.PI * 2); g.fill();
+    dotTexture = new THREE.CanvasTexture(c);
+  }
+  return dotTexture;
+}
+
 function space(scene: THREE.Scene) {
   scene.background = new THREE.Color(0x0b0a12);
   const stars: THREE.Points[] = [];
@@ -27,9 +40,10 @@ function space(scene: THREE.Scene) {
     for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * spread; pos[i * 3 + 1] = y; pos[i * 3 + 2] = (Math.random() - 0.5) * spread; }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    const p = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xf3ead0, size, sizeAttenuation: false, transparent: true, opacity: 0.85, depthWrite: false }));
+    const p = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xf3ead0, size, map: dot(), sizeAttenuation: false, transparent: true, opacity: 0.85, depthWrite: false }));
     p.layers.set(1);
     p.userData.spread = spread;
+    p.userData.base = size;
     scene.add(p);
     stars.push(p);
   };
