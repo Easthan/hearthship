@@ -127,5 +127,5 @@ tools/
 
 **Hosting:**
 - The source repo stays private.
-- The built site goes to a separate **public** repo in the new GitHub org, which is served by GitHub Pages. On a free org, Pages only works for public repos.
+- The built site goes to the separate **public** repo `hearthship/hearthship.github.io`, served by GitHub Pages at hearthship.github.io. On a free org, Pages only works for public repos. That repo stays empty until the first mockup or build, so nothing is public before then.
 - Never on ethanstirnemann.com.

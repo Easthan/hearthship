@@ -718,7 +718,7 @@ The full reasoning is in **[tech.md](tech.md)**. In short:
 - **Rendering** reads the simulation's state and never changes it. The visual bar and art pipeline are in [tech.md §3–4](tech.md).
 - **Audio:** Web Audio for sound effects and the babble synth, adaptive music stems, Opus files for the dispatcher.
 - **Storage:** on the TV device (unlocks, Field Guide, line history, cosmetics). An export/import code moves a save between devices.
-- **Hosting:** the source repo stays private. Built files go to a public repo in a **new GitHub org** with Pages. Never on ethanstirnemann.com.
+- **Hosting:** the source repo (Easthan/hearthship) stays private. Built files go to the public repo **hearthship/hearthship.github.io** (created 16 Dec 2026, empty until there's something to show), served at hearthship.github.io. Never on ethanstirnemann.com.
 - **Godot** is possible but not chosen. Revisit if we go Steam/console-first, or if the mockups can't hit the bar because of the technology.
 
 ---
@@ -739,9 +739,8 @@ The full reasoning is in **[tech.md](tech.md)**. In short:
 **Later:**
 
 6. **Dispatcher:** who are they (age, warmth, humor)? This shapes the voice samples.
-7. **Hosting:** create the GitHub org for the public site. The name `hearthship` was free on 16 Dec 2026, which would give hearthship.github.io.
-8. **Daily galaxy:** OK with no online leaderboard at first (no server or accounts)?
-9. **Artist:** is there budget to commission an illustrator after the mockups, if Claude-made vector art doesn't reach the bar ([tech.md §4](tech.md))?
+7. **Daily galaxy:** OK with no online leaderboard at first (no server or accounts)?
+8. **Artist:** is there budget to commission an illustrator after the mockups, if Claude-made vector art doesn't reach the bar ([tech.md §4](tech.md))?
 
 ---
 
