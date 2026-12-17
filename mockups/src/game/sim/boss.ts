@@ -8,7 +8,7 @@
 // Phase 3, Embrace: lunges and the Grab (a two-person job: the helm burns while someone holds
 //   the cutter at the hatch; her eyes stay open while she holds on).
 
-import { SHIP_CENTER } from "./layout.ts";
+import { GUN, SHIP_CENTER, hullDistance, nearestHullPoint } from "./layout.ts";
 import { hullHit, hurt } from "./damage.ts";
 import { addBead } from "./power.ts";
 import { chance, pick, range } from "./rng.ts";
@@ -16,7 +16,46 @@ import { spawnEnemy } from "./threats.ts";
 import { T } from "./tuning.ts";
 import type { GameState, Moth, MothAttack } from "./types.ts";
 
-const STERN = { x: 880, y: 950 };
+// Where she flies (17 Dec, for the TV): always out in the ring of space in front of and beside the
+// ship, never behind the stern or over the hull, so her face (and her eyes, the weak point) is in
+// plain view whenever it matters. She sweeps to and fro around the front half (a slow pendulum
+// from one side, over the nose, to the other), lunges straight in at the hull from wherever she
+// is, and grabs the nose from the front. Her head always leans toward the camera (down-screen).
+
+/** Her head's front is this far ahead of her center (layout px). */
+const HEAD = 112;
+/** The sweep: radii around the ship's center, and how far either side of straight ahead (rad). */
+const SWEEP_RX = 560, SWEEP_RY = 600, SWEEP_HALF = 1.5;
+/** Where she holds on during the grab: just in front of the nose, face to the gun. */
+export const GRAB_SPOT = { x: SHIP_CENTER.x, y: -110 };
+
+/** Her place on the sweep (orbit is a phase that grows with time). */
+function sweepSpot(orbit: number) {
+  const th = -Math.PI / 2 + SWEEP_HALF * Math.sin(orbit * 0.9);
+  return { x: SHIP_CENTER.x + Math.cos(th) * SWEEP_RX, y: SHIP_CENTER.y + Math.sin(th) * SWEEP_RY };
+}
+
+/** The closest she can come to the hull along the line from the ship's center through (x, y):
+ *  her head stays clear of the hull and of the nose gun's barrel. */
+export function lungeSpot(x: number, y: number) {
+  let dx = x - SHIP_CENTER.x, dy = y - SHIP_CENTER.y;
+  const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
+  dy = Math.min(dy, 0.25); // never round behind the ship
+  const l2 = Math.hypot(dx, dy); dx /= l2; dy /= l2;
+  for (let d = 200; d < 900; d += 8) {
+    const hx = SHIP_CENTER.x + dx * (d - HEAD), hy = SHIP_CENTER.y + dy * (d - HEAD);
+    if (hullDistance(hx, hy) >= 46 && Math.hypot(hx - GUN.x, hy - GUN.y) >= 112) return { x: SHIP_CENTER.x + dx * d, y: SHIP_CENTER.y + dy * d };
+  }
+  return { x, y };
+}
+
+/** Which way she faces: at the ship, leaning toward the camera (down-screen) so her face shows. */
+function faceFrom(x: number, y: number) {
+  const at = Math.atan2(SHIP_CENTER.y - y, SHIP_CENTER.x - x);
+  const down = Math.PI / 2;
+  const d = Math.atan2(Math.sin(down - at), Math.cos(down - at));
+  return at + d * 0.35;
+}
 
 export function startBoss(s: GameState, hp: number) {
   const m: Moth = {
@@ -46,16 +85,21 @@ export function updateBoss(s: GameState, dt: number) {
   if (m.phase === 1 && frac <= 0.66) { m.phase = 2; s.events.push({ type: "mothPhase", phase: 2 }); }
   if (m.phase === 2 && frac <= 0.33) { m.phase = 3; s.events.push({ type: "mothPhase", phase: 3 }); }
 
-  // Where she is: circling, unless she's lunging or holding on.
+  // Where she is: sweeping round the front half, unless she's lunging or holding on.
   const a = m.attack;
   m.orbit += dt * 0.2;
-  let tx = SHIP_CENTER.x + Math.cos(m.orbit) * T.mothOrbit, ty = SHIP_CENTER.y + Math.sin(m.orbit) * T.mothOrbit * 0.7;
-  if (a?.kind === "lunge" && a.stage === "active") { tx = STERN.x; ty = STERN.y; }
-  if (a?.kind === "lunge" && a.stage === "tell") { tx = m.x + (m.x - STERN.x) * 0.05; ty = m.y + (m.y - STERN.y) * 0.05; }
-  if (m.grab) { tx = SHIP_CENTER.x; ty = 92; } // she hugs the nose, face to the gun
-  const k = Math.min(1, dt * (a?.kind === "lunge" && a.stage === "active" ? 5 : 1.5));
+  let { x: tx, y: ty } = sweepSpot(m.orbit);
+  if (a?.kind === "lunge") {
+    // The tell: she hangs back on her line (rearing up); then she dives in to just off the hull.
+    const spot = lungeSpot(m.x, m.y);
+    const out = Math.hypot(spot.x - SHIP_CENTER.x, spot.y - SHIP_CENTER.y) || 1;
+    const back = a.stage === "tell" ? 1 + 160 / out : 1;
+    tx = SHIP_CENTER.x + (spot.x - SHIP_CENTER.x) * back; ty = SHIP_CENTER.y + (spot.y - SHIP_CENTER.y) * back;
+  }
+  if (m.grab) { tx = GRAB_SPOT.x; ty = GRAB_SPOT.y; } // she hugs the nose from the front, face to the gun
+  const k = Math.min(1, dt * (a?.kind === "lunge" && a.stage === "active" ? 6 : m.grab ? 3 : 1.5));
   m.x += (tx - m.x) * k; m.y += (ty - m.y) * k;
-  m.facing = Math.atan2(SHIP_CENTER.y - m.y, SHIP_CENTER.x - m.x);
+  m.facing = m.grab ? Math.PI / 2 : faceFrom(m.x, m.y);
 
   if (m.grab) { updateGrab(s, m, dt); return; }
 
@@ -65,7 +109,9 @@ export function updateBoss(s: GameState, dt: number) {
     if (m.nextAttackIn <= 0) {
       const kind = chooseAttack(s, m);
       const tell = kind === "dust" ? 1.5 : T.mothTell;
-      m.attack = { kind, stage: "tell", t: 0, dur: tell, dir: chance(s, 0.5) ? 1 : -1, slip: 0 };
+      const coin = chance(s, 0.5); // (kept so the random stream doesn't shift)
+      const dir = Math.abs(m.x - SHIP_CENTER.x) > 60 ? (m.x < SHIP_CENTER.x ? 1 : -1) : coin ? 1 : -1; // she shoves from her side
+      m.attack = { kind, stage: "tell", t: 0, dur: tell, dir, slip: 0 };
       s.events.push({ type: "tell", attack: kind });
     }
     return;
@@ -104,8 +150,12 @@ export function updateBoss(s: GameState, dt: number) {
     }
     case "lunge": {
       const slipped = manned && a.slip >= 70;
-      if (slipped) addBead(s, "dodge", helmer, STERN.x, STERN.y - 60);
-      else hullHit(s, STERN.x, STERN.y - 70, T.lungeDamage, "moth", { breach: 0.7, fire: 0.3 });
+      // Where her head meets the hull.
+      const f = Math.atan2(SHIP_CENTER.y - m.y, SHIP_CENTER.x - m.x);
+      const hit = nearestHullPoint(m.x + Math.cos(f) * HEAD, m.y + Math.sin(f) * HEAD);
+      const inX = hit.x + (SHIP_CENTER.x - hit.x) * 0.12, inY = hit.y + (SHIP_CENTER.y - hit.y) * 0.12;
+      if (slipped) addBead(s, "dodge", helmer, inX, inY);
+      else hullHit(s, inX, inY, T.lungeDamage, "moth", { breach: 0.7, fire: 0.3 });
       s.events.push({ type: "mothAttack", attack: "lunge", countered: slipped });
       break;
     }

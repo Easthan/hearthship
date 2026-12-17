@@ -9,6 +9,7 @@ import { HULL, PART_SLOTS, SOCKETS, offsetPoly } from "../sim/layout.ts";
 import { T } from "../sim/tuning.ts";
 import { SOCKET_IDS } from "../sim/types.ts";
 import type { GameState, SocketId, StationId } from "../sim/types.ts";
+import { NO_BREAK } from "./breakup";
 import { P, Keyed, clamp, damp, noise1, X, Z } from "./common";
 import { CellMesh, HatchDoor, carriedItem, partModel, partPedestal, patchBin, snackShelf, socketPedestal, SocketFurniture } from "./props";
 
@@ -21,7 +22,10 @@ const SLOT_FURN = [
   { w: 26, d: 10, h: 0.8 }, // on top of the jump drive
 ];
 
-interface PartView { root: THREE.Group; model: THREE.Group; id: PartId; pop: number; lit: number; halo: THREE.Sprite }
+interface PartView { root: THREE.Group; model: THREE.Group; id: PartId; pop: number; lit: number; halo: THREE.Sprite; fly: { from: THREE.Vector3; t: number } | null; base: number }
+
+/** Parts on the line are drawn big enough to read from the couch. */
+const PART_SCALE = 1.55;
 
 export class ShipView {
   /** Pivot at the ship's center (for the fork's turn and a gentle bank). */
@@ -47,6 +51,12 @@ export class ShipView {
   flare = 0;
   /** Extra engine flame (launch catch, jump). */
   boost = 0;
+  /** Parts just bought, flying from the shelf onto the line: slot -> where they start (world). */
+  private incoming = new Map<number, THREE.Vector3>();
+  /** While the ship breaks up (breakup.ts moves the parts and cells), leave them alone. */
+  frozen = false;
+  /** Called when a bought part lands on its slot (for the pop). */
+  onLand: (at: THREE.Vector3) => void = () => undefined;
 
   constructor() {
     this.root.position.copy(P(880, 540));
@@ -136,8 +146,17 @@ export class ShipView {
     this.darks.hold.position.copy(P(880, 680, 1.6));
     for (const d of Object.values(this.darks)) { d.layers.set(1); d.renderOrder = 5; this.inner.add(d); }
 
-    this.floorItems = new Keyed<{ root: THREE.Object3D }>(this.inner, () => ({ root: new THREE.Group() }));
+    this.floorItems = new Keyed<{ root: THREE.Object3D }>(this.inner, () => { const root = new THREE.Group(); root.userData[NO_BREAK] = true; return { root }; });
   }
+
+  /** What spins off when the ship breaks: the parts (Core end first), then the cells. */
+  movers(): THREE.Object3D[] {
+    const parts = this.parts.filter((p): p is PartView => !!p).map((p) => p.root);
+    return [...parts, ...this.cells.map((c) => c.root).filter((r) => r.visible)];
+  }
+
+  /** A part was just bought: it flies from `from` (world) onto its slot on the line. */
+  flyIn(slot: number, from: THREE.Vector3) { this.incoming.set(slot, from.clone()); }
 
   /** Light a part as the surge passes (active parts pop, idle ones glow dimly). */
   firePart(slot: number, active: boolean) {
@@ -157,32 +176,51 @@ export class ShipView {
     const action = s.phase === "stop";
 
     // ---- parts on the line
-    PART_SLOTS.forEach((_, i) => {
+    if (!this.frozen) PART_SLOTS.forEach((_, i) => {
       const id = s.parts[i] ?? null;
       let p = this.parts[i];
       if (p && p.id !== id) { this.inner.remove(p.root); p = this.parts[i] = null; }
       if (!p && id) {
         const root = new THREE.Group();
+        root.userData[NO_BREAK] = true;
         const model = partModel(id);
         const f = SLOT_FURN[i] ?? SLOT_FURN[0];
         root.position.copy(P(PART_SLOTS[i].x, PART_SLOTS[i].y, f.h));
-        model.scale.setScalar(PARTS[id].rarity === "legendary" ? 1.1 : 0.95);
+        const base = PART_SCALE * (PARTS[id].rarity === "legendary" ? 1.15 : 1);
+        model.scale.setScalar(base);
         root.add(model);
         const halo = glow(0xb8fbff, 1.6, 0);
-        halo.position.y = 0.3;
+        halo.position.y = 0.4;
         root.add(halo);
         this.inner.add(root);
-        p = this.parts[i] = { root, model, id, pop: 1, lit: 1, halo };
+        p = this.parts[i] = { root, model, id, pop: 1, lit: 1, halo, fly: null, base };
       }
       if (!p) return;
+      const from = this.incoming.get(i);
+      if (from) { p.fly = { from, t: 0 }; this.incoming.delete(i); }
+      const home = P(PART_SLOTS[i].x, PART_SLOTS[i].y, (SLOT_FURN[i] ?? SLOT_FURN[0]).h);
+      if (p.fly) {
+        // Bought: it arcs down from the shelf, spinning, and bolts onto the line with a pop.
+        p.fly.t += dt / 1.1;
+        const k = clamp(p.fly.t), e = k * k * (3 - 2 * k);
+        p.root.position.lerpVectors(p.fly.from, home, e);
+        p.root.position.y += Math.sin(k * Math.PI) * 2.5;
+        p.model.scale.setScalar(p.base * (2.2 - 1.2 * e));
+        p.model.rotation.set(Math.sin(k * 9) * 0.4 * (1 - k), k * 12, 0);
+        (p.halo.material as THREE.SpriteMaterial).opacity = 0.9;
+        p.halo.scale.setScalar(2.4);
+        if (k >= 1) { p.fly = null; p.root.position.copy(home); p.pop = 1; p.lit = 1; this.onLand(this.partWorld(i)); }
+        return;
+      }
+      p.root.position.copy(home);
       p.pop = Math.max(0, p.pop - dt * 2.5);
       p.lit = Math.max(0, p.lit - dt * 1.2);
       const k = p.pop;
-      p.model.scale.setScalar(0.95 * (1 + Math.sin(k * Math.PI) * 0.45));
-      p.model.position.y = Math.sin(k * Math.PI) * 0.25;
-      p.model.rotation.y = (p.id === "luckyRivet" ? t * 2 : Math.sin(t * 0.7 + i) * 0.15) + k * 3;
-      (p.halo.material as THREE.SpriteMaterial).opacity = p.lit * 0.9;
-      p.halo.scale.setScalar(1.2 + p.lit * 1.4);
+      p.model.scale.setScalar(p.base * (1 + Math.sin(k * Math.PI) * 0.7));
+      p.model.position.y = Math.sin(k * Math.PI) * 0.4;
+      p.model.rotation.y = (p.id === "luckyRivet" ? t * 2 : Math.sin(t * 0.7 + i) * 0.15) + k * 4;
+      (p.halo.material as THREE.SpriteMaterial).opacity = Math.min(1, p.lit * 1.1);
+      p.halo.scale.setScalar(1.4 + p.lit * 2.4);
     });
 
     // ---- sockets and cells
@@ -193,8 +231,8 @@ export class ShipView {
       f.lamp.color.setHex(on ? 0xb8fbff : 0x6a6660);
       (f.halo.material as THREE.SpriteMaterial).opacity = on ? 0.45 + Math.sin(t * 2.4) * 0.1 : 0;
     }
-    while (this.cells.length < s.cells.length) { const c = new CellMesh(); this.cells.push(c); this.inner.add(c.root); }
-    s.cells.forEach((c, i) => {
+    while (this.cells.length < s.cells.length) { const c = new CellMesh(); c.root.userData[NO_BREAK] = true; this.cells.push(c); this.inner.add(c.root); }
+    if (!this.frozen) s.cells.forEach((c, i) => {
       const m = this.cells[i];
       m.root.visible = c.carriedBy === null;
       m.setDark(c.dark, t + i);

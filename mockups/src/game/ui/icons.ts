@@ -127,16 +127,16 @@ const glow = (id: string, cx: number, cy: number, r: number, color: string, op: 
 /** An open-end wrench, head up, centered on y = 0 (length -34..36). */
 const WRENCH_D = "M-6 30 V-6.25 A15 15 0 0 1 -6 -33.75 V-24 H6 V-33.75 A15 15 0 0 1 6 -6.25 V30 A6 6 0 0 1 -6 30 Z";
 
-/** The pirate raider craft (nose right), centered. */
-const raider = () =>
-  `<rect x="-44" y="-8" width="12" height="16" rx="4" fill="${METAL_D}"/>` +
-  `<path d="M-22 -12 L-34 -36 L-18 -36 L-4 -14 Z" fill="#8e3a50"/>` +
-  `<path d="M-22 12 L-36 34 L-20 34 L-4 14 Z" fill="#8e3a50"/>` +
-  `<path d="M-10 -17 C-8 -40 22 -40 24 -15 Z" fill="${GLOW}"/>` +
-  `<path d="M-38 0 C-38 -14 -22 -20 0 -20 C24 -20 40 -10 44 0 C40 10 24 20 0 20 C-22 20 -38 14 -38 0 Z" fill="#d65a48"/>` +
-  `<path d="M-16 -19.6 L-6 -20 L-6 20 L-16 19.6 Z" fill="${INK}" stroke-width="2"/>` +
-  `<path d="M14 8 L40 4 L36 10 L32 7.5 L28 13.5 L24 8.8 L20 14.5 L16 9 Z" fill="${PAPER}" stroke-width="3"/>` +
-  hl(4, -27, 3, 6, 40) + hl(-28, -8, 5, 3, -20);
+/** The raiders' pirate flag on a pole: a ragged dark flag with a round cartoon skull and crossed
+ *  bones. Nothing like our own ship, so the map never reads "ship, ship, ship". */
+const pirateFlag = () =>
+  tube("M-30 44 V-40", WOOD, 5) + `<circle cx="-30" cy="-42" r="6" fill="${BRASS}" stroke-width="3.5"/>` +
+  `<path d="M-27 -38 C-10 -46 8 -30 26 -38 C32 -40 38 -42 44 -40 L38 -22 L46 -6 C30 -2 20 -10 6 -2 C-6 4 -16 0 -27 6 Z" fill="#2c2438"/>` +
+  tube("M-4 -6 L22 -32", PAPER, 4) + tube("M-4 -32 L22 -6", PAPER, 4) +
+  `<circle cx="9" cy="-23" r="11" fill="${PAPER}" stroke-width="3.5"/>` +
+  `<rect x="3" y="-15" width="12" height="7" rx="2" fill="${PAPER}" stroke-width="3"/>` +
+  `<circle cx="5" cy="-24" r="3" fill="${INK}" stroke="none"/><circle cx="13" cy="-24" r="3" fill="${INK}" stroke="none"/>` +
+  hl(-14, -34, 5, 2, -15);
 
 /** The green check badge. */
 const checkBadge = () =>
@@ -422,8 +422,8 @@ export const PART_ICONS: Record<PartId, string> = {
 // ------------------------------------------------------------------ map stops
 
 export const STOP_ICONS: Record<StopKind, string> = {
-  // A small pirate raider craft.
-  combat: ink(raider()),
+  // Raiders: a pirate flag (never a ship: our own ship is a ship).
+  combat: ink(pirateFlag()),
 
   // A cluster of asteroids.
   hazard: ink(
@@ -453,28 +453,32 @@ export const STOP_ICONS: Record<StopKind, string> = {
     `<circle r="7" fill="${YEL}" stroke-width="3.5"/>` +
     hl(-3, -3, 2, 1.5) + hl(-20, -16, 2, 4, 50)),
 
-  // The boss: a big moth.
+  // The boss: the Lantern Moth, in her own colors (cream fur, tan and pink wings, gold eyespots,
+  // soft feather antennae, glowing eyes and the lantern at her tail).
   boss: ink(
     `<g>` +
-    `<path d="M-4 -12 C-14 -36 -38 -46 -46 -32 C-52 -18 -32 -2 -6 2 Z" fill="#8a6bb8"/>` +
-    `<path d="M-6 2 C-26 4 -42 20 -34 34 C-28 44 -10 36 -4 16 Z" fill="#6f5aa0"/>` +
-    `<circle cx="-30" cy="-20" r="9" fill="${YEL}"/><circle cx="-30" cy="-20" r="4" fill="${INK}" stroke="none"/>` +
-    `<circle cx="-22" cy="24" r="5.5" fill="${PINK}" stroke-width="3.5"/>` +
-    `<circle cx="-14" cy="-8" r="2.5" fill="${PAPER}" stroke="none"/><circle cx="-40" cy="-32" r="2.5" fill="${PAPER}" stroke="none"/>` +
-    `<path d="M-4 -29 C-8 -40 -18 -48 -28 -46 C-22 -40 -12 -34 -4 -29 Z" fill="#d9b48a" stroke-width="3.5"/>` +
+    `<path d="M-4 -12 C-14 -36 -38 -46 -46 -32 C-52 -18 -32 -2 -6 2 Z" fill="#e6d2ac"/>` +
+    `<path d="M-6 2 C-26 4 -42 20 -34 34 C-28 44 -10 36 -4 16 Z" fill="#e8b4cc"/>` +
+    `<circle cx="-30" cy="-20" r="9" fill="${YEL}"/><circle cx="-30" cy="-20" r="4.5" fill="#5a3a6a" stroke="none"/><circle cx="-30" cy="-20" r="1.8" fill="${PAPER}" stroke="none"/>` +
+    `<circle cx="-22" cy="24" r="6" fill="${YEL}" stroke-width="3.5"/><circle cx="-22" cy="24" r="2.6" fill="#5a3a6a" stroke="none"/>` +
+    `<path d="M-40 -32 C-34 -28 -28 -28 -22 -34" fill="none" stroke="#b89a70" stroke-width="2.5"/>` +
+    `<path d="M-4 -29 C-8 -40 -18 -48 -28 -46 C-22 -40 -12 -34 -4 -29 Z" fill="#f6ead0" stroke-width="3.5"/>` +
     `</g><g transform="scale(-1 1)">` +
-    `<path d="M-4 -12 C-14 -36 -38 -46 -46 -32 C-52 -18 -32 -2 -6 2 Z" fill="#8a6bb8"/>` +
-    `<path d="M-6 2 C-26 4 -42 20 -34 34 C-28 44 -10 36 -4 16 Z" fill="#6f5aa0"/>` +
-    `<circle cx="-30" cy="-20" r="9" fill="${YEL}"/><circle cx="-30" cy="-20" r="4" fill="${INK}" stroke="none"/>` +
-    `<circle cx="-22" cy="24" r="5.5" fill="${PINK}" stroke-width="3.5"/>` +
-    `<circle cx="-14" cy="-8" r="2.5" fill="${PAPER}" stroke="none"/><circle cx="-40" cy="-32" r="2.5" fill="${PAPER}" stroke="none"/>` +
-    `<path d="M-4 -29 C-8 -40 -18 -48 -28 -46 C-22 -40 -12 -34 -4 -29 Z" fill="#d9b48a" stroke-width="3.5"/>` +
+    `<path d="M-4 -12 C-14 -36 -38 -46 -46 -32 C-52 -18 -32 -2 -6 2 Z" fill="#e6d2ac"/>` +
+    `<path d="M-6 2 C-26 4 -42 20 -34 34 C-28 44 -10 36 -4 16 Z" fill="#e8b4cc"/>` +
+    `<circle cx="-30" cy="-20" r="9" fill="${YEL}"/><circle cx="-30" cy="-20" r="4.5" fill="#5a3a6a" stroke="none"/><circle cx="-30" cy="-20" r="1.8" fill="${PAPER}" stroke="none"/>` +
+    `<circle cx="-22" cy="24" r="6" fill="${YEL}" stroke-width="3.5"/><circle cx="-22" cy="24" r="2.6" fill="#5a3a6a" stroke="none"/>` +
+    `<path d="M-40 -32 C-34 -28 -28 -28 -22 -34" fill="none" stroke="#b89a70" stroke-width="2.5"/>` +
+    `<path d="M-4 -29 C-8 -40 -18 -48 -28 -46 C-22 -40 -12 -34 -4 -29 Z" fill="#f6ead0" stroke-width="3.5"/>` +
     `</g>` +
-    `<ellipse cx="0" cy="8" rx="9" ry="25" fill="#d9b48a"/>` +
-    `<path d="M-8 8 H8 M-7 18 H7 M-5 26 H5" fill="none" stroke-width="3.5"/>` +
-    `<circle cx="0" cy="-20" r="11" fill="#d9b48a"/>` +
-    glow("hc-glow-moth", 0, -21, 20, "#fff27a", 0.6) +
-    `<circle cx="-5" cy="-21" r="4.5" fill="#fff27a" stroke-width="3"/><circle cx="5" cy="-21" r="4.5" fill="#fff27a" stroke-width="3"/>`),
+    glow("hc-glow-lantern", 0, 30, 16, "#ffc870", 0.9) +
+    `<ellipse cx="0" cy="8" rx="9" ry="25" fill="#f0e2c4"/>` +
+    `<path d="M-8 8 H8 M-7 18 H7" fill="none" stroke="#b89a70" stroke-width="3"/>` +
+    `<circle cx="0" cy="29" r="5" fill="#ffe2a0" stroke-width="3"/>` +
+    `<circle cx="0" cy="-20" r="11" fill="#f0e2c4"/>` +
+    glow("hc-glow-moth", 0, -21, 20, "#ffb030", 0.65) +
+    `<circle cx="-5" cy="-21" r="4.8" fill="#ffc040" stroke-width="3"/><circle cx="5" cy="-21" r="4.8" fill="#ffc040" stroke-width="3"/>` +
+    `<circle cx="-5" cy="-21" r="1.8" fill="${INK}" stroke="none"/><circle cx="5" cy="-21" r="1.8" fill="${INK}" stroke="none"/>`),
 };
 
 // ------------------------------------------------------------------ shop
@@ -574,6 +578,21 @@ export const MISC: Record<string, string> = {
     drop(-4, 8, 2.5, SKY, 2.5) +
     hl(-30, -14, 5, 2.5, -10) + `</g>` +
     `<path d="M24 14 L36 6 L42 20 L34 30 L24 26 Z" fill="#8fb0c8"/>`),
+  // Why the run ended: the hull at zero (a plate with an empty, red-rimmed meter under it).
+  hullZero: ink(
+    `<rect x="-34" y="-40" width="68" height="46" rx="8" fill="${STEEL}"/>` +
+    `<path d="M-34 -17 H34" fill="none" stroke-width="3.5"/>` +
+    [[-24, -31], [24, -31], [-24, -3], [24, -3]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="4" fill="${METAL}" stroke-width="3"/>`).join("") +
+    `<path d="M-6 -40 L2 -26 L-4 -18 L4 -6" fill="none" stroke-width="3.5"/>` +
+    `<rect x="-44" y="16" width="88" height="22" rx="6" fill="#1d1924" stroke="${RED}" stroke-width="5"/>` +
+    [-33, -22, -11, 0, 11, 22, 33].map((x) => `<rect x="${x - 4}" y="21" width="8" height="12" rx="2" fill="#3a3440" stroke="none"/>`).join("")),
+  // The Devourer: a purple maw with teeth closing in.
+  devourer: ink(
+    `<path d="M-44 -6 C-40 -40 40 -40 44 -6 C30 -16 -30 -16 -44 -6 Z" fill="#6a3aa8"/>` +
+    `<path d="M-44 6 C-40 40 40 40 44 6 C30 16 -30 16 -44 6 Z" fill="#6a3aa8"/>` +
+    [-30, -15, 0, 15, 30].map((x) => `<path d="M${x - 6} -12 L${x} 0 L${x + 6} -12 Z" fill="${PAPER}" stroke-width="2.5"/>`).join("") +
+    [-22, -8, 8, 22].map((x) => `<path d="M${x - 6} 12 L${x} 2 L${x + 6} 12 Z" fill="${PAPER}" stroke-width="2.5"/>`).join("") +
+    `<circle cx="-22" cy="-26" r="4" fill="#d8b0ff" stroke="none"/><circle cx="22" cy="-26" r="4" fill="#d8b0ff" stroke="none"/>`),
   // A gold star.
   star: ink(`<polygon points="${starPts(5, 44, 20, 0, 3)}" fill="${POWER_COLORS.hit}" stroke-width="5"/>` + hl(-8, -10, 4, 7, 30)),
   // A heart.
@@ -588,7 +607,7 @@ export const MISC: Record<string, string> = {
   kill: ink(
     `<polygon points="${starPts(10, 47, 30)}" fill="${YEL}"/>` +
     `<polygon points="${starPts(10, 34, 22)}" fill="${ORANGE}" stroke="none" transform="rotate(18)"/>` +
-    `<g transform="rotate(-14) scale(.66)" stroke-width="6.8">${raider()}</g>`),
+    `<g transform="rotate(-8) scale(.8)" stroke-width="5.6">${pirateFlag()}</g>`),
   // A lightning bolt (power).
   bolt: ink(`<path d="M10 -44 L-26 6 L-4 6 L-12 44 L26 -8 L4 -8 Z" fill="${POWER_COLORS.hit}" stroke-width="5"/>` + hl(-2, -16, 2.5, 8, 35)),
   // An hourglass.

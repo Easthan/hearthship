@@ -61,7 +61,8 @@ class BeadMesh {
 
 const CORE_P = P(CORE.x, CORE.y, 1.0);
 const LINE_BOTTOM = 716, LINE_TOP = JUMP_DRIVE.y;
-const RAIL_H = 0.45;
+/** How high the surge climbs above the line (over the crew's heads). */
+const SURGE_H = 2.0;
 
 export class PowerView {
   group = new THREE.Group();
@@ -70,6 +71,8 @@ export class PowerView {
   private head = glow(0xb8fbff, 1.2, 0);
   private headLight = new THREE.PointLight(0x9ff6ff, 0, 7, 2);
   private lance: THREE.Mesh;
+  private lanceCore: THREE.Mesh;
+  private lanceGlows: THREE.Sprite[] = [];
   private lanceT = 0;
   private lanceFrom = new THREE.Vector3();
   private lanceTo = new THREE.Vector3();
@@ -84,8 +87,17 @@ export class PowerView {
     this.group.add(this.head, this.headLight);
     this.lance = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10, 1, true),
       new THREE.MeshBasicMaterial({ color: 0xfff1c0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
-    this.lance.layers.set(1);
-    this.group.add(this.lance);
+    this.lanceCore = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 1, 10, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, depthTest: false }));
+    (this.lance.material as THREE.MeshBasicMaterial).depthTest = false;
+    for (const m of [this.lance, this.lanceCore]) { m.layers.set(1); m.renderOrder = 7; m.frustumCulled = false; this.group.add(m); }
+    for (let i = 0; i < 9; i++) {
+      const g = glow(0xfff1c0, 1.6, 0);
+      (g.material as THREE.SpriteMaterial).depthTest = false;
+      g.renderOrder = 7;
+      this.lanceGlows.push(g);
+      this.group.add(g);
+    }
   }
 
   private take(kind: PowerKind) {
@@ -144,19 +156,33 @@ export class PowerView {
     // Hide what's unused.
     for (const [k, pool] of this.pools) { const u = this.used.get(k) ?? 0; for (let i = u; i < pool.length; i++) pool[i].root.visible = false; }
 
-    // The Lance.
-    this.lanceT = Math.max(0, this.lanceT - dt * 2.2);
-    const lm = this.lance.material as THREE.MeshBasicMaterial;
-    lm.opacity = this.lanceT * 0.9;
-    this.lance.visible = this.lanceT > 0;
-    if (this.lance.visible) {
-      const d = this.lanceTo.clone().sub(this.lanceFrom);
-      const w = (this.lanceEyes ? 0.38 : 0.22) * (0.4 + this.lanceT);
-      this.lance.position.copy(this.lanceFrom).addScaledVector(d, 0.5);
-      this.lance.scale.set(w, d.length(), w);
-      this.lance.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
-      lm.color.setHex(this.lanceEyes ? 0xfff6d0 : 0xb8fbff);
-    }
+    // The Lance: a thick beam from the jump drive into her, a white-hot core inside a gold sheath,
+    // with glowing knots running along it. Drawn over everything (it's the payoff).
+    this.lanceT = Math.max(0, this.lanceT - dt * 1.5);
+    const lm = this.lance.material as THREE.MeshBasicMaterial, lc = this.lanceCore.material as THREE.MeshBasicMaterial;
+    const on = this.lanceT > 0;
+    this.lance.visible = this.lanceCore.visible = on;
+    lm.opacity = Math.min(1, this.lanceT * 1.4) * 0.75;
+    lc.opacity = Math.min(1, this.lanceT * 1.6);
+    const d = this.lanceTo.clone().sub(this.lanceFrom);
+    const len = d.length();
+    if (on) {
+      const k = 1 - this.lanceT; // 0 when it fires
+      const w = (this.lanceEyes ? 0.62 : 0.42) * (0.5 + this.lanceT * 0.8) * (1 + Math.sin(t * 60) * 0.06);
+      for (const [m, ww] of [[this.lance, w], [this.lanceCore, w * 0.38]] as [THREE.Mesh, number][]) {
+        m.position.copy(this.lanceFrom).addScaledVector(d, 0.5);
+        m.scale.set(ww, len, ww);
+        m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.clone().normalize());
+      }
+      lm.color.setHex(this.lanceEyes ? 0xffc040 : 0x7ff0ff);
+      this.lanceGlows.forEach((g, i) => {
+        const f = ((i / this.lanceGlows.length) + k * 2.5) % 1;
+        g.position.copy(this.lanceFrom).addScaledVector(d, f);
+        (g.material as THREE.SpriteMaterial).opacity = Math.min(1, this.lanceT * 1.5) * 0.9;
+        (g.material as THREE.SpriteMaterial).color.setHex(this.lanceEyes ? 0xffd070 : 0xb8fbff);
+        g.scale.setScalar((this.lanceEyes ? 2.2 : 1.6) * (0.6 + this.lanceT * 0.6));
+      });
+    } else for (const g of this.lanceGlows) (g.material as THREE.SpriteMaterial).opacity = 0;
   }
 
   private drawSurge(sg: Surge, t: number) {
@@ -170,34 +196,39 @@ export class PowerView {
     const base = sg.basePower * sg.baseBoost;
     const now = sg.reached > 0 ? sg.steps[sg.reached - 1].power * sg.steps[sg.reached - 1].boost : base;
     const grow = clamp(Math.log2(Math.max(1, now / Math.max(1, base))) / 3, 0, 1.4);
-    const size = 1 + Math.min(1.6, Math.log10(Math.max(10, now)) - 1) * 0.35 + grow * 0.6;
+    const size = 1 + Math.min(1.6, Math.log10(Math.max(10, now)) - 1) * 0.35 + grow * 0.7;
     this.swell = clamp(size / 2.2);
     const k = smooth(clamp(sg.t * 1.05));
     const y = lerp(LINE_BOTTOM, LINE_TOP, k);
-    const head = P(CORE.x, y, RAIL_H);
-    // Leaving the Core, the beads lift off it first.
+    // It climbs the line high above everyone's heads (crew walking across the line never hide it).
     const lift = clamp(sg.t / 0.12);
+    const head = P(CORE.x, y, lerp(1.0, SURGE_H, smooth(lift)));
     const total = this.surgeCounts.reduce((a, b) => a + b, 0);
-    let idx = 0;
+    const r = (0.3 + 0.035 * total) * size;
+    // The braid: one strand per kind of power, twisting round each other as they climb.
+    const kinds = this.surgeKinds.length;
     this.surgeKinds.forEach((kind, ki) => {
-      for (let j = 0; j < this.surgeCounts[ki]; j++, idx++) {
+      const ph0 = t * 8 + (ki / kinds) * Math.PI * 2;
+      // A glowing strand left behind (the braid you see climbing the line).
+      const sx = head.x + Math.cos(ph0) * r, sy = head.y + Math.sin(ph0) * r * 0.7;
+      this.fx.burst({ x: sx, y: sy, z: head.z + 0.15, n: 1, color: POWER_HEX[kind], speed: 0, size: 0.55 * size, life: 0.5, grow: -1.2 });
+      for (let j = 0; j < this.surgeCounts[ki]; j++) {
         const b = this.take(kind);
-        const ph = t * 9 + (idx / total) * Math.PI * 2;
-        const r = (0.16 + 0.03 * total) * size;
-        const trail = (idx % 3) * 0.12;
-        const at = new THREE.Vector3(head.x + Math.cos(ph) * r, head.y + 0.1 + Math.sin(ph) * r * 0.6, head.z + trail);
+        const ph = ph0 - j * 0.55;
+        const trail = j * 0.16;
+        const at = new THREE.Vector3(head.x + Math.cos(ph) * r, head.y + Math.sin(ph) * r * 0.7, head.z + trail);
         b.root.position.lerpVectors(CORE_P.clone().add(new THREE.Vector3(Math.cos(ph) * 0.7, 0.6, Math.sin(ph) * 0.7)), at, lift);
-        b.mesh.rotation.set(t * 4, t * 5 + idx, 0);
-        b.root.scale.setScalar(0.8 + size * 0.35);
+        b.mesh.rotation.set(t * 4, t * 5 + j, 0);
+        b.root.scale.setScalar(1.5 + size * 0.55);
       }
     });
     const hm = this.head.material as THREE.SpriteMaterial;
-    hm.opacity = 0.85;
-    this.head.position.copy(head).add(new THREE.Vector3(0, 0.15, 0));
-    this.head.scale.setScalar(1.1 + size * 1.1 + Math.sin(t * 30) * 0.08);
-    this.headLight.position.copy(head).add(new THREE.Vector3(0, 0.9, 0));
-    this.headLight.intensity = 2 + size * 3;
-    if (Math.random() < 0.5) this.fx.burst({ x: head.x, y: head.y + 0.1, z: head.z + 0.1, n: 1, color: 0xb8fbff, speed: 0.6, size: 0.25 * size, life: 0.5, drag: 3 });
+    hm.opacity = 1;
+    this.head.position.copy(head).add(new THREE.Vector3(0, 0.1, 0));
+    this.head.scale.setScalar(2.2 + size * 2.4 + Math.sin(t * 30) * 0.15);
+    this.headLight.position.copy(head).add(new THREE.Vector3(0, 0.6, 0));
+    this.headLight.intensity = 6 + size * 8;
+    this.fx.burst({ x: head.x, y: head.y, z: head.z + 0.1, n: 2, color: 0xe8ffff, speed: 1.4, size: 0.3 * size, life: 0.45, drag: 3 });
   }
 
   /** Where the surge lands (the jump drive under the cockpit console). */

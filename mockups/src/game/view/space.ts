@@ -26,6 +26,8 @@ export class SpaceView {
   warp = 0;
   rush = 0;
   private planetZ = 10;
+  /** The fork: the lane the nose points at now (world, its icon), or null. */
+  forkBest: THREE.Vector3 | null = null;
 
   constructor(scene: THREE.Scene) {
     this.stars = space(scene);
@@ -69,7 +71,8 @@ export class SpaceView {
     }
     const arm = mesh(new THREE.BoxGeometry(4.6, 0.3, 0.6), toon(PAL.hazard), -4.9, -0.2, 0.4);
     st.add(arm);
-    st.position.set(X(1500), -1.2, Z(560));
+    st.position.set(X(440), -1.6, Z(960)); // off the stern, to the left (the shelf stands on the right)
+    st.scale.setScalar(0.85);
     st.visible = false;
     scene.add(st);
     this.lanes.position.set(0, 0, 0);
@@ -142,7 +145,7 @@ export class SpaceView {
       this.laneList = [];
       if (f) for (const lane of f.lanes) {
         const kind = s.map.nodes[lane.node].kind;
-        const len = 5.0;
+        const len = 4.0;
         const geo = new THREE.PlaneGeometry(1.4, len, 1, 8);
         geo.translate(0, len / 2, 0);
         geo.rotateX(-Math.PI / 2);
@@ -155,9 +158,13 @@ export class SpaceView {
       }
     }
     this.lanes.visible = !!f;
+    this.forkBest = null;
     if (!f) return;
-    // Lanes fan out ahead of the nose; the one the nose points at brightens and widens.
-    const nose = P(880, 160, 0.2);
+    // Lanes fan out ahead of the nose; the one the nose points at (straight on if the pulls cancel)
+    // brightens, widens and pulses; the others fade right back.
+    // From the nose as it turns (the ship swings about the middle of the frame).
+    const n0 = P(880, 160, 0.2), th = -f.nose;
+    const nose = new THREE.Vector3(n0.x * Math.cos(th) + n0.z * Math.sin(th), n0.y, -n0.x * Math.sin(th) + n0.z * Math.cos(th));
     let best = this.laneList[0];
     for (const l of this.laneList) if (Math.abs(l.angle - f.nose) < Math.abs(best.angle - f.nose)) best = l;
     for (const l of this.laneList) {
@@ -166,14 +173,15 @@ export class SpaceView {
       l.ribbon.position.copy(nose);
       l.ribbon.rotation.y = -a;
       const m = l.ribbon.material as THREE.MeshBasicMaterial;
-      m.opacity = on ? 0.42 + Math.sin(t * 6) * 0.08 : 0.14;
-      l.ribbon.scale.x = on ? 1.4 : 0.8;
-      const end = nose.clone().add(new THREE.Vector3(Math.sin(a) * 5.4, 1.2, -Math.cos(a) * 5.4));
+      m.opacity = on ? 0.5 + Math.sin(t * 6) * 0.1 : 0.08;
+      l.ribbon.scale.x = on ? 1.6 : 0.6;
+      const end = nose.clone().add(new THREE.Vector3(Math.sin(a) * 3.6, 1.0, -Math.cos(a) * 3.6));
       l.icon.position.copy(end);
-      l.icon.scale.setScalar(on ? 3.4 + Math.sin(t * 5) * 0.12 : 2.5);
-      (l.icon.material as THREE.SpriteMaterial).opacity = on ? 1 : 0.6;
+      l.icon.scale.setScalar(on ? 2.9 + Math.sin(t * 5) * 0.1 : 1.9);
+      (l.icon.material as THREE.SpriteMaterial).opacity = on ? 1 : 0.45;
       l.ring.position.copy(end);
-      (l.ring.material as THREE.SpriteMaterial).opacity = on ? 0.65 : 0.2;
+      (l.ring.material as THREE.SpriteMaterial).opacity = on ? 0.75 : 0.08;
+      if (on) this.forkBest = end.clone();
     }
   }
 }

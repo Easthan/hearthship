@@ -89,3 +89,15 @@ Each helper adds a dated line here when it finishes a chunk.
   `hs.state` / `hs.crop(x, y, w)`. Sim changes: part slots moved onto pedestals out of the
   walkways, raider aim tell 1.5 s, the Moth grabs the nose, phones toggle Ready; bots no longer
   shuffle power cells (they win more now, so `docs/sim-report.md` wants a re-run).
+- 17 Dec 2026: Critic slice-1 picture fixes (TV + phone). The Moth lunges and grabs out in the
+  ring around the ship (never under the stern or inside the hull), head toward the camera, big
+  glowing gold eyes, soft plume antennae, wings folded or spread flat (no leg-like shapes);
+  `sim/boss.ts` now owns her spots (`lungeSpot`, `GRAB_SPOT`). Surges braid up above the crew,
+  parts pop, a Lance beam hits the boss, the gauge springs; gauge length shows the power each
+  stop needs. Shop shelf on the right with the ship beside it; bought parts fly onto the line.
+  Wreck sequence (`view/breakup.ts`): the ship splits along the power line, parts spin off,
+  escape pods tumble out, then a wordless logbook card (wreck + why). The Moth spirals away
+  when beaten. Taller inked lightning for shorts; fork lanes ringed by the timer with each
+  player's pull shown; pirate-flag raider icon; mini map strip top-left; 8 distinct crew
+  colors, robots wear accessories; 2-3 crew get a closer camera; phone shows no ms or
+  instructions unless `?debug=1`; join address 28px, never broken mid-word.

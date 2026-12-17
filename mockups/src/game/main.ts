@@ -32,6 +32,11 @@ import { GameView } from "./view/index";
 const W = 1920, H = 1080;
 const params = new URLSearchParams(location.search);
 const LEVELS: BotLevel[] = ["easy", "normal", "hard"];
+/** The crew's suit colors, in joining order: eight that are easy to tell apart from the couch and
+ *  kept clear of the power colors (yellow, sky, orange, green, teal, white, pink) and the Devourer's
+ *  purple (design §9.7). Most distinct first, so small crews get the clearest pairs. */
+const CREW_PALETTE = [0xd8343c, 0x2f55e0, 0xc08a10, 0x2f7d34, 0xb0308a, 0x3a3c46, 0x7a4a28, 0x8c1d4a];
+const add = (spec: Partial<CrewSpec>) => addCrew(s, { color: CREW_PALETTE[s.crew.length], ...spec });
 const num = (k: string, d: number) => { const v = Number(params.get(k)); return Number.isFinite(v) && params.has(k) ? v : d; };
 
 let seed = num("seed", Math.floor(Math.random() * 1e6));
@@ -65,7 +70,7 @@ function newRun(specs?: CrewSpec[]) {
     robots.clear();
     // ?bots=N: stand-ins that play like people (they shop and steer the fork) but look like robots.
     for (let i = 0; i < autoBots; i++) {
-      const id = addCrew(s, { control: "human", botLevel });
+      const id = add({ control: "human", botLevel });
       robots.add(id);
     }
   }
@@ -92,7 +97,7 @@ const host = new Host({
 /** A person wants to play: a new crew member in the lobby, or take over a bot's spot mid-run. */
 function joinCrew(_who: string): number {
   if (s.phase === "lobby" && s.crew.length < 8) {
-    const id = addCrew(s, { control: "human" });
+    const id = add({ control: "human" });
     people.add(id);
     return id;
   }
@@ -129,7 +134,7 @@ let kbShout = false, kbReady = false;
 addEventListener("keydown", (e) => {
   if (e.repeat) return;
   keys.add(e.code);
-  if (s.phase === "lobby" && e.code === "KeyB" && s.crew.length < 8) { const id = addCrew(s, { control: "bot", botLevel }); robots.add(id); brainFor(id); return; }
+  if (s.phase === "lobby" && e.code === "KeyB" && s.crew.length < 8) { const id = add({ control: "bot", botLevel }); robots.add(id); brainFor(id); return; }
   if (s.phase === "lobby" && e.code === "Backspace") { removeLastBot(); return; }
   const play = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD", "Space"].includes(e.code);
   if (play && kbCrew < 0) kbCrew = joinCrew("keyboard");
@@ -224,7 +229,7 @@ function jumpTo(at: string) {
       break;
   }
   fastForward = false;
-  if (s.phase === "stop" && s.stop) view.onEvents(s, [{ type: "arrive", kind: s.stop.kind }]);
+  view.settle(); // (no map flash: that belongs to a real arrival)
 }
 
 // ------------------------------------------------------------------ the page
@@ -241,6 +246,7 @@ async function start() {
   const stage = document.getElementById("stage")!;
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
+  renderer.localClippingEnabled = true; // the wreck's halves (view/breakup.ts)
   renderer.shadowMap.type = THREE.PCFShadowMap;
   stage.appendChild(renderer.domElement);
   const ink = new InkPipeline(renderer);
@@ -254,7 +260,7 @@ async function start() {
   view.hud.onSlot = (slot, act) => {
     if (s.phase !== "lobby") return;
     const c = s.crew[slot];
-    if (act === "add" && s.crew.length < 8) { const id = addCrew(s, { control: "bot", botLevel }); robots.add(id); brainFor(id); }
+    if (act === "add" && s.crew.length < 8) { const id = add({ control: "bot", botLevel }); robots.add(id); brainFor(id); }
     else if (act === "cycle" && c && robots.has(c.id)) {
       const next = LEVELS[(LEVELS.indexOf(c.botLevel ?? "normal") + 1) % 3];
       c.botLevel = next; brainFor(c.id, next);
@@ -287,9 +293,11 @@ async function start() {
     ink.render(view.scene, view.camera, performance.now() / 1000);
   };
   let acc = 0;
-  const clock = new THREE.Clock();
+  let last = performance.now();
   renderer.setAnimationLoop(() => {
-    const dt = Math.min(0.1, clock.getDelta());
+    const now = performance.now();
+    const dt = Math.min(0.1, (now - last) / 1000);
+    last = now;
     acc += dt * speed;
     let n = 0;
     while (acc >= T.dt && n < 30) { tick(); acc -= T.dt; n++; }

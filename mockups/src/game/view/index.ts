@@ -1,9 +1,11 @@
 // The TV picture, drawn from the game state every frame. Owns the scene, the camera and all the
 // views; turns each tick's events into effects (sparks, pops, flashes, camera beats).
 import * as THREE from "three";
-import { SHIP_CENTER, GUN, PART_SLOTS } from "../sim/layout.ts";
+import { GUN, SHIP_CENTER, JUMP_DRIVE, PART_SLOTS } from "../sim/layout.ts";
 import type { BotLevel, Crew, GameEvent, GameState } from "../sim/types.ts";
+import type { PartId } from "../sim/parts.ts";
 import { P, POWER_HEX, X, Z, clamp, damp, smooth } from "./common";
+import { BreakUp, NO_BREAK } from "./breakup";
 import { CrewView } from "./crew";
 import { DamageView } from "./damage";
 import { FerryView } from "./ferry";
@@ -40,6 +42,7 @@ export class GameView {
   ferry = new FerryView();
   space: SpaceView;
   hud: Hud;
+  breakup: BreakUp;
   /** The Devourer's edge for the ink pass (0 = none). */
   devour = 0.2;
   private camTarget = BASE_TARGET.clone();
@@ -48,10 +51,14 @@ export class GameView {
   private shakeAmt = 0;
   private time = 0;
   private flash = 0;
+  private lastPartShake = 0;
+  private lens = 0;
+  private canvas: HTMLCanvasElement | null;
   private dmgAt = new Map<number, { x: number; y: number }>();
 
   constructor(stage: HTMLElement, private o: ViewOpts) {
     const s = this.scene;
+    this.canvas = stage.querySelector("canvas");
     this.space = new SpaceView(s);
     s.add(new THREE.HemisphereLight(0x5a5478, 0x0c0b14, 0.35));
     const moonLight = new THREE.DirectionalLight(0xb8c4ff, 0.4);
@@ -65,9 +72,12 @@ export class GameView {
     s.add(this.ship.root);
     // Everything that rides the ship turns with it at the fork.
     this.ship.inner.add(this.crew.group, this.power.group, this.damage.group, this.ferry.group);
+    for (const g of [this.crew.group, this.power.group, this.damage.group, this.ferry.group]) g.userData[NO_BREAK] = true;
+    this.breakup = new BreakUp(this.ship.root, this.ship.inner, this.fx);
     s.add(this.outside.group, this.moth.root, this.ferry.outside, this.fx.group);
     this.moth.root.visible = false;
     this.hud = new Hud(stage);
+    this.ship.onLand = (p) => { this.fx.pop(p, 0xffffff, 2.6); this.fx.sparks(p, 0xffd27a, 30, 5); this.shake(0.12); };
     this.placeCamera(0, true);
   }
 
@@ -86,20 +96,38 @@ export class GameView {
         case "bead": fx.pop(P(e.x, e.y, 0.9), POWER_HEX[e.kind], 0.6); break;
         case "partFired": {
           const st = s.surge?.steps.find((x) => x.slot === e.slot);
-          this.ship.firePart(e.slot, st?.active ?? true);
-          if (st?.active ?? true) fx.pop(this.ship.partWorld(e.slot), 0xb8fbff, 1.3);
+          const act = st?.active ?? true;
+          this.ship.firePart(e.slot, act);
+          const pw = this.ship.partWorld(e.slot);
+          if (act) {
+            // Each part pops as the surge passes: a flash, a ring of sparks, and a bolt up into the surge.
+            fx.pop(pw, 0xffffff, 2.4);
+            fx.sparks(pw.clone().add(new THREE.Vector3(0, 0.3, 0)), 0xb8fbff, 26, 5);
+            for (let i = 0; i < 8; i++) fx.burst({ x: pw.x, y: pw.y + i * 0.2, z: pw.z, n: 1, color: 0xb8fbff, speed: 0, size: 0.5, life: 0.35, grow: -1 });
+            if (this.time - this.lastPartShake > 0.15) { this.shake(0.06); this.lastPartShake = this.time; }
+          } else fx.pop(pw, 0x86b8c0, 0.9);
           break;
         }
         case "surgeLanded": {
           this.ship.flare = 1;
-          fx.pop(P(880, 300, 1.0), 0xb8fbff, 2.2);
-          const big = e.total >= Math.max(40, s.jump.target * 0.3);
+          fx.pop(P(JUMP_DRIVE.x, JUMP_DRIVE.y, 1.6), 0xffffff, 3.2);
+          fx.sparks(P(JUMP_DRIVE.x, JUMP_DRIVE.y, 1.8), 0xb8fbff, 30, 6);
+          this.hud.leap(e.total / Math.max(1, s.jump.target));
           if (e.lance && s.moth) {
-            this.power.fireLance(P(GUN.x, GUN.y, 1.6), this.moth.eyesWorld(), e.eyes);
-            fx.explosion(this.moth.eyesWorld(), e.eyes ? 1.4 : 0.8);
+            const eyes = this.moth.eyesWorld();
+            this.power.fireLance(P(JUMP_DRIVE.x, JUMP_DRIVE.y, 2.0), eyes, e.eyes);
+            fx.explosion(eyes, e.eyes ? 1.8 : 1.0);
+            fx.sparks(eyes, e.eyes ? 0xffd070 : 0xb8fbff, 30, 7);
             this.moth.hit();
-            if (e.eyes) { this.camPush(this.moth.eyesWorld(), 0.8, 1.2); this.shake(0.15); }
-          } else if (big) this.camPush(P(880, 330), 0.7, 1.2);
+            this.shake(e.eyes ? 0.22 : 0.1);
+            if (e.eyes) this.camPush(eyes, 0.8, 1.2);
+          }
+          break;
+        }
+        case "surge": {
+          // A big surge gets a short camera push onto the power line (1.5 s at most, never in a tell).
+          const big = e.total >= Math.max(40, s.jump.target * 0.25);
+          if (big && !s.moth) this.camPush(P(880, 520), 0.9, 1.4);
           break;
         }
         case "gaugeFull": fx.pop(P(806, 742, 1.4), 0xff9a6a, 2); fx.sparks(P(806, 742, 1.3), 0xffd27a, 24, 5); break;
@@ -150,6 +178,7 @@ export class GameView {
         case "eyesOpen": if (s.moth) fx.pop(this.moth.eyesWorld(), 0xffd070, 2.5); break;
         case "grabFree": this.shake(0.2); fx.pop(P(880, 160, 1), 0xff6f9a, 3); break;
         case "bite": this.shake(0.5); fx.explosion(P(880, 880, 0.5), 2.2); fx.burst({ x: X(880), y: 0.6, z: Z(900), n: 40, color: 0xb07cff, speed: 7, size: 0.4, life: 1.0 }); break;
+        case "buy": if (e.item === "part" && e.part) this.partBought(s, e.part); break;
         case "jump": this.ship.boost = 1; this.camPush(P(880, 400), 0.5, 1.0); break;
         case "arrive":
           this.hud.showMap(this.time);
@@ -157,13 +186,31 @@ export class GameView {
           this.outside.clear();
           if (e.kind === "boss") this.camPush(P(400, 300), 0.6, 1.5);
           break;
-        case "won": case "lost": this.camPush(P(880, 560), 1, 99); break;
+        case "won": this.camPush(P(880, 560), 1, 99); break;
+        case "lost": this.shake(0.4); break;
         default: break;
       }
     }
     for (const d of s.damage) this.dmgAt.set(d.id, { x: d.x, y: d.y });
     if (this.dmgAt.size > 200) this.dmgAt.clear();
   }
+
+  /** A part was bought: it flies from its spot on the shelf onto its slot on the power line. */
+  private partBought(s: GameState, part: PartId) {
+    const slot = s.parts.lastIndexOf(part);
+    const k = s.shop?.items.findIndex((it) => it.kind === "part" && it.part === part && it.sold) ?? -1;
+    const at = this.hud.itemScreen(k);
+    if (slot < 0 || !at) return;
+    // From the shelf's spot on screen, out along the camera ray to a point well above the deck.
+    const ndc = new THREE.Vector3((at.x + this.lens) / 960 - 1, 1 - at.y / 540, 0.5).unproject(this.camera);
+    const dir = ndc.sub(this.camera.position).normalize();
+    const h = 4;
+    const from = this.camera.position.clone().addScaledVector(dir, (this.camera.position.y - h) / -dir.y);
+    this.ship.flyIn(slot, from);
+  }
+
+  /** Jumped straight into a phase (reviews): tidy up like an arrival, without the map flash. */
+  settle() { this.fx.clear(); this.outside.clear(); }
 
   // ------------------------------------------------------------------ frame
 
@@ -177,8 +224,23 @@ export class GameView {
     this.crew.update(s, t, dt, this.o.robot, this.o.minded);
     this.power.update(s, t, dt);
     this.outside.update(s, t, dt);
-    this.moth.root.visible = !!s.moth && s.phase === "stop";
-    if (s.moth) this.moth.update(s.moth, t, dt);
+    const mothDead = s.phase === "won" && !!s.moth;
+    this.moth.root.visible = !!s.moth && (s.phase === "stop" || (mothDead && s.phaseTime < 3.4));
+    if (s.moth) this.moth.update(s.moth, t, dt, mothDead ? s.phaseTime : -1);
+    // The wreck: the ship breaks along the power line, parts spin off, pods tumble away.
+    if (s.phase === "lost") {
+      if (!this.breakup.active) {
+        this.ship.frozen = true;
+        this.breakup.start(this.ship.movers(), this.crew.positions(s));
+        this.power.group.visible = this.damage.group.visible = this.ferry.group.visible = false;
+      }
+      this.crew.podded = this.breakup.update(s.phaseTime, dt);
+    } else if (this.breakup.active) {
+      this.breakup.reset();
+      this.ship.frozen = false;
+      this.crew.podded = 0;
+      this.power.group.visible = this.damage.group.visible = this.ferry.group.visible = true;
+    }
     this.damage.update(s, t, dt);
     this.ferry.update(s, t);
     this.fx.update(dt);
@@ -200,6 +262,7 @@ export class GameView {
     this.hud.update(s, {
       robot: this.o.robot, joinUrl: this.o.joinUrl(), online: this.o.online(), botLevel: this.o.botLevel(), camera: cam,
       incoming: this.outside.incoming, flash: this.flash, again: this.o.again(),
+      fork: s.fork && this.space.forkBest ? { icon: this.stagePx(this.space.forkBest), nose: this.stagePx(this.ship.inner.localToWorld(P(880, 190, 1.2))) } : null,
       toScreen: (x, y) => {
         const v = P(x, y, 0.4).project(cam);
         const sx = (v.x + 1) / 2 * 1920, sy = (1 - v.y) / 2 * 1080;
@@ -208,11 +271,31 @@ export class GameView {
     }, t, dt);
   }
 
+  /** A world point in stage px (the 1920x1080 frame). */
+  private stagePx(p: THREE.Vector3) {
+    const v = p.clone().project(this.camera);
+    return { x: (v.x + 1) / 2 * 1920 - this.lens, y: (1 - v.y) / 2 * 1080 };
+  }
+
   private placeCamera(dt: number, snap = false, s?: GameState) {
     let target = BASE_TARGET.clone(), dist = 31;
-    if (s?.phase === "fork") { target = new THREE.Vector3(0.6, 0, -1.4); dist = 36; }
-    else if (s?.stop?.kind === "boss" && s.phase === "stop") { target = new THREE.Vector3(0.6, 0, 1.2); dist = 34; }
-    else if (s?.phase === "lost") { target = P(880, 560); dist = 27; }
+    if (s?.phase === "fork") { target = new THREE.Vector3(0.6, 0, -0.9); dist = 41; } // lanes ahead and the stern both in frame
+    // Shopping: the shelf stands on the right, so the ship slides left and stays in view.
+    else if (s?.phase === "shop" || s?.phase === "port") { target = new THREE.Vector3(0.6, 0, 1.6); dist = 33; }
+    else if (s?.stop?.kind === "boss" && (s.phase === "stop" || s.phase === "won")) {
+      // Up the frame a little while she is out past the nose (clutching it), so all of her stays in shot.
+      target = new THREE.Vector3(0.6, 0, s.moth && s.moth.y < 40 ? -1.4 : 0.2); dist = 39;
+    }
+    else if (s?.phase === "lost") { target = P(880, 600); dist = 36; }
+    // A small crew on an ordinary stop: closer in, leaning toward where they are (design §3.1).
+    else if (s && (s.phase === "stop" || s.phase === "launch") && s.crew.length <= 3) {
+      dist = s.crew.length <= 2 ? 27 : 29;
+      let cx = 0, cz = 0;
+      for (const c of s.crew) { cx += X(c.x); cz += Z(c.y); }
+      cx /= s.crew.length; cz /= s.crew.length;
+      target.x += THREE.MathUtils.clamp((cx - target.x) * 0.35, -1.2, 1.2);
+      target.z += THREE.MathUtils.clamp((cz - target.z) * 0.35, -1.6, 1.2);
+    }
     // A short push-in for big moments (never during a tell).
     const tell = !!s?.moth?.attack && s.moth.attack.stage === "tell";
     const want = this.push.until > this.time && !tell ? 1 : 0;
@@ -232,6 +315,12 @@ export class GameView {
       c.position.z += (Math.random() - 0.5) * a * 1.2;
     }
     c.lookAt(tg);
+    // Shopping: the whole picture slides left (the ship keeps its straight-on look) so the shelf on
+    // the right never covers the ship.
+    const shift = s?.phase === "shop" || s?.phase === "port" ? 470 : 0;
+    this.lens = snap ? shift : damp(this.lens, shift, 3, dt);
+    if (Math.abs(this.lens - shift) < 0.5) this.lens = shift;
+    if (this.canvas) this.canvas.style.transform = this.lens ? `translateX(${-this.lens.toFixed(1)}px)` : "";
   }
 }
 

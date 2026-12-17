@@ -9,6 +9,33 @@ import type { Fx } from "./fx";
 
 const FIRE_LIGHTS = 3;
 
+/** A few jagged lightning bolts (white core, blue glow), drawn once. */
+const BOLTS = 4;
+const boltTex: THREE.CanvasTexture[] = [];
+function boltTexture(i: number) {
+  if (!boltTex[i]) {
+    const c = document.createElement("canvas");
+    c.width = 64; c.height = 192;
+    const g = c.getContext("2d")!;
+    let seed = 7 + i * 31;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    const pts: [number, number][] = [[32, 190]];
+    for (let y = 170; y > 6; y -= 16 + rnd() * 10) pts.push([32 + (rnd() - 0.5) * 34, y]);
+    pts.push([32 + (rnd() - 0.5) * 20, 2]);
+    const path = () => { g.beginPath(); pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y))); };
+    g.lineJoin = "round"; g.lineCap = "round";
+    // Inked like everything else (so it reads on the bright deck): ink edge, electric blue, white core.
+    g.strokeStyle = "rgba(90,160,255,0.35)"; g.lineWidth = 20; path(); g.stroke();
+    g.strokeStyle = "#16120e"; g.lineWidth = 12; path(); g.stroke();
+    g.strokeStyle = "#5fb4ff"; g.lineWidth = 8; path(); g.stroke();
+    g.strokeStyle = "#ffffff"; g.lineWidth = 3.5; path(); g.stroke();
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    boltTex[i] = tex;
+  }
+  return boltTex[i];
+}
+
 class DamageMesh {
   root = new THREE.Group();
   ring: THREE.Mesh;
@@ -17,7 +44,8 @@ class DamageMesh {
   private halo?: THREE.Sprite;
   private plate?: THREE.Group;
   private seam?: THREE.Mesh;
-  private arcs?: THREE.LineSegments;
+  private bolts: THREE.Sprite[] = [];
+  private floorRing?: THREE.Mesh;
   private lastP = -1;
   constructor(public d: Damage) {
     const r = this.root;
@@ -81,15 +109,29 @@ class DamageMesh {
       this.seam.position.y = 0.17;
       r.add(this.seam);
     } else {
-      // A blown panel standing by the station it knocked out.
-      r.add(mesh(new THREE.BoxGeometry(0.42, 0.62, 0.16), toon(0x4a5058), 0, 0.31, 0));
-      r.add(mesh(new THREE.BoxGeometry(0.3, 0.3, 0.02), new THREE.MeshBasicMaterial({ color: 0x1a1d24 }), 0, 0.38, 0.09));
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(16 * 2 * 3), 3));
-      this.arcs = onLayer1(new THREE.LineSegments(geo, new THREE.LineBasicMaterial({ color: 0xcfe8ff, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })));
-      r.add(this.arcs);
-      this.halo = glow(0x9fd0ff, 1.6, 0.7);
-      this.halo.position.y = 0.5;
+      // A blown floor panel: its lid flipped up, a dark box of wiring, and tall crackling bolts of
+      // lightning rising out of it (well above anyone's head, so it reads even with someone beside
+      // it), a flashing blue-white warning glow, and a crackling ring on the deck.
+      r.add(mesh(new THREE.BoxGeometry(0.7, 0.1, 0.56), toon(0x3d424b), 0, 0.05, 0));
+      r.add(mesh(new THREE.BoxGeometry(0.56, 0.02, 0.42), new THREE.MeshBasicMaterial({ color: 0x0c0e14 }), 0, 0.105, 0));
+      const lid = mesh(new THREE.BoxGeometry(0.66, 0.05, 0.5), toon(0xffc94d), 0, 0.3, -0.36);
+      lid.rotation.x = -1.15;
+      r.add(lid);
+      for (let i = 0; i < 3; i++) r.add(mesh(new THREE.BoxGeometry(0.66, 0.055, 0.07), toon(0x16120e), 0, 0.3 + (i - 1) * 0.0, -0.36 + (i - 1) * 0.14).rotateX(-1.15));
+      this.floorRing = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.62, 0.82, 36), additive(0x9fd0ff, 0.6)));
+      this.floorRing.rotation.x = -Math.PI / 2;
+      this.floorRing.position.y = 0.09;
+      r.add(this.floorRing);
+      for (let i = 0; i < 4; i++) {
+        const b = new THREE.Sprite(new THREE.SpriteMaterial({ map: boltTexture(i % BOLTS), transparent: true, depthWrite: false }));
+        b.center.set(0.5, 0);
+        b.layers.set(1);
+        b.renderOrder = 4;
+        this.bolts.push(b);
+        r.add(b);
+      }
+      this.halo = glow(0x5fb4ff, 2.6, 0.8);
+      this.halo.position.y = 0.9;
       r.add(this.halo);
     }
   }
@@ -133,20 +175,27 @@ class DamageMesh {
         if (Math.random() < dt * 4) fx.sparks(new THREE.Vector3(w.x, 0.12, w.z), 0xffd27a, 4, 3);
       }
     } else {
-      // Crackling arcs, redrawn every frame.
-      const pos = this.arcs!.geometry.attributes.position as THREE.BufferAttribute;
-      let p = new THREE.Vector3(0, 0.55, 0.1);
-      for (let i = 0; i < 16; i++) {
-        const q = i % 4 === 0 ? new THREE.Vector3(0, 0.5, 0.1) : p;
-        const n = new THREE.Vector3(q.x + (Math.random() - 0.5) * 0.35, q.y + (Math.random() - 0.3) * 0.3, q.z + (Math.random() - 0.2) * 0.25);
-        pos.setXYZ(i * 2, q.x, q.y, q.z); pos.setXYZ(i * 2 + 1, n.x, n.y, n.z);
-        p = n;
-      }
-      pos.needsUpdate = true;
-      const on = Math.sin(t * 23 + d.id) > -0.3;
-      (this.arcs!.material as THREE.LineBasicMaterial).opacity = on ? 1 : 0.15;
-      (this.halo!.material as THREE.SpriteMaterial).opacity = on ? 0.7 : 0.2;
-      if (Math.random() < dt * 5) fx.sparks(new THREE.Vector3(w.x, 0.55, w.z + 0.1), 0xcfe8ff, 5, 2.5);
+      // Bolts flicker and jump about; the glow flashes; sparks shower out of the box.
+      const on = Math.sin(t * 23 + d.id) > -0.35;
+      const k = 1 - d.progress * 0.6;
+      this.bolts.forEach((b, i) => {
+        const m = b.material as THREE.SpriteMaterial;
+        const live = on && Math.random() < 0.85;
+        m.opacity = live ? 1 : 0;
+        if (Math.random() < 0.5) {
+          m.map = boltTexture(Math.floor(Math.random() * BOLTS));
+          m.rotation = (Math.random() - 0.5) * 0.9;
+          b.position.set((Math.random() - 0.5) * 0.4, 0.1, (Math.random() - 0.5) * 0.3);
+          const h = (1.6 + Math.random() * 0.9) * k * (i === 0 ? 1.15 : 1);
+          b.scale.set(h * 0.5, h, 1);
+        }
+      });
+      (this.halo!.material as THREE.SpriteMaterial).opacity = on ? 0.6 : 0.15;
+      this.halo!.scale.setScalar(on ? 2.4 + Math.random() * 0.5 : 1.8);
+      const fr = this.floorRing!.material as THREE.MeshBasicMaterial;
+      fr.opacity = on ? 0.55 + Math.random() * 0.3 : 0.2;
+      this.floorRing!.scale.setScalar(1 + Math.sin(t * 9) * 0.06);
+      if (Math.random() < dt * 9) fx.sparks(new THREE.Vector3(w.x, 0.4, w.z), 0xcfe8ff, 8, 3.5);
     }
   }
 }

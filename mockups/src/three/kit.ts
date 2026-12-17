@@ -125,9 +125,9 @@ export class Bean {
     this.body.add(mesh(new THREE.LatheGeometry(curve.getPoints(24), 32), suit));
     // Face: two dot eyes with a glint. That's all. (Robots: two glowing screen eyes and rivets.)
     if (robot) {
-      // A metal dome over the top half (reads as "robot" from above), a dark visor band with two
+      // A dome in their own color over the top half (as in the portraits; the rim and visor say "robot"), a dark visor band with two
       // glowing screen eyes, rivets, and an antenna with a red bulb on top.
-      const dome = mesh(new THREE.SphereGeometry(0.4, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), toon(new THREE.Color(color).lerp(new THREE.Color(0xc3ccd6), 0.45).getHex()), 0, 0.64, 0);
+      const dome = mesh(new THREE.SphereGeometry(0.4, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), toon(new THREE.Color(color).lerp(new THREE.Color(0xffffff), 0.12).getHex()), 0, 0.64, 0);
       dome.scale.set(1.04, 1.06, 1.04);
       this.body.add(dome);
       const rim = mesh(new THREE.TorusGeometry(0.41, 0.03, 8, 32), toon(PAL.metalDark), 0, 0.64, 0);
@@ -137,37 +137,62 @@ export class Bean {
       (visor.material as THREE.Material).side = THREE.DoubleSide;
       this.body.add(visor);
       for (const s of [-1, 1]) {
-        const eye = mesh(new THREE.BoxGeometry(0.1, 0.08, 0.03), lit(0xb8fbff), s * 0.13, 0.76, 0.41);
-        eye.rotation.y = s * 0.3;
+        const eye = mesh(new THREE.BoxGeometry(0.15, 0.12, 0.03), lit(0xb8fbff), s * 0.14, 0.77, 0.41);
+        eye.rotation.y = s * 0.33;
         eye.castShadow = false;
         this.body.add(eye);
         const rivet = mesh(new THREE.SphereGeometry(0.035, 8, 6), toon(PAL.metal), s * 0.3, 0.42, 0.33);
         rivet.castShadow = false;
         this.body.add(rivet);
       }
-      const cap = mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.06, 20), toon(0xc3ccd6), 0, 1.05, 0);
-      this.body.add(cap);
-      this.body.add(mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.3, 6), toon(PAL.metalDark), 0, 1.18, 0));
-      this.body.add(mesh(new THREE.SphereGeometry(0.075, 10, 8), lit(0xff5a4a), 0, 1.36, 0));
-      const g = glow(0xff5a4a, 0.45, 0.8);
-      g.position.set(0, 1.36, 0);
-      this.body.add(g);
+      // A little grille mouth under the eyes.
+      const grille = mesh(new THREE.BoxGeometry(0.16, 0.035, 0.03), lit(0x6fd8e8), 0, 0.6, 0.43);
+      grille.castShadow = false;
+      this.body.add(grille);
+      // The bulb antenna: on top, or out of the side when a hat or a plant is up there (as in the portraits).
+      const side = acc === "beanie" || acc === "propeller" || acc === "sprout";
+      if (acc !== "antenna") {
+        const ant = new THREE.Group();
+        if (side) { ant.position.set(-0.28, 0.86, 0); ant.rotation.z = 0.6; } else ant.position.set(0, 1.0, 0);
+        ant.add(mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.06, 20), toon(0xc3ccd6), 0, side ? 0 : 0.05, 0));
+        ant.add(mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.3, 6), toon(PAL.metalDark), 0, 0.18, 0));
+        ant.add(mesh(new THREE.SphereGeometry(0.075, 10, 8), lit(0xff5a4a), 0, 0.36, 0));
+        const g = glow(0xff5a4a, 0.45, 0.8);
+        g.position.set(0, 0.36, 0);
+        ant.add(g);
+        if (side) ant.children[0].visible = false;
+        this.body.add(ant);
+      }
     }
+    // Big dot eyes set high on the face (so they read from the couch, looking down) and a small smile.
     for (const s of robot ? [] : [-1, 1]) {
-      const eye = mesh(new THREE.SphereGeometry(1, 12, 10), toon(0x16120e), s * 0.12, 0.66, 0.385);
-      eye.scale.set(0.055, 0.08, 0.035);
+      const eye = mesh(new THREE.SphereGeometry(1, 12, 10), toon(0x16120e), s * 0.13, 0.71, 0.36);
+      eye.scale.set(0.075, 0.105, 0.045);
+      eye.rotation.x = -0.35;
       eye.castShadow = false;
       this.body.add(eye);
-      const glint = mesh(new THREE.SphereGeometry(0.018, 8, 6), lit(0xfff8e8), s * 0.12 - 0.015, 0.69, 0.415);
+      const glint = mesh(new THREE.SphereGeometry(0.026, 8, 6), lit(0xfff8e8), s * 0.13 - 0.02, 0.75, 0.395);
       glint.castShadow = false;
       this.body.add(glint);
+    }
+    if (!robot) {
+      const smile = mesh(new THREE.TorusGeometry(0.06, 0.016, 6, 14, Math.PI), toon(0x16120e), 0, 0.6, 0.405);
+      smile.rotation.set(-0.25, 0, Math.PI);
+      smile.castShadow = false;
+      this.body.add(smile);
     }
     for (const s of [-1, 1]) {
       const h = mesh(new THREE.SphereGeometry(0.09, 12, 10), dark, s * 0.42, 0.36, 0.06);
       this.hands.push(h);
       this.body.add(h);
     }
-    this.addAccessory(acc, accColor);
+    // The accessory, a little larger than life so it reads on the TV; robots wear theirs on top of the dome.
+    const accG = new THREE.Group();
+    this.addAccessory(acc, accColor, accG);
+    const k = robot ? 1.15 : 1.12;
+    accG.scale.setScalar(k);
+    accG.position.y = (robot ? 0.08 : 0) - 0.8 * (k - 1); // grown about the head, so it stays seated
+    this.body.add(accG);
     this.root.add(this.body);
 
     this.ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.6, 40), new THREE.MeshBasicMaterial({ color: ringColor, transparent: true, opacity: 0.9, depthWrite: false }));
@@ -177,8 +202,7 @@ export class Bean {
     this.root.add(this.ring);
   }
 
-  private addAccessory(acc: Accessory, c: number) {
-    const b = this.body;
+  private addAccessory(acc: Accessory, c: number, b: THREE.Group) {
     const m = toon(c);
     const top = 1.06;
     if (acc === "antenna") {

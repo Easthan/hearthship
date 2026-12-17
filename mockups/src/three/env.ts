@@ -47,7 +47,7 @@ export function moon() {
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.Mesh(new THREE.SphereGeometry(34, 64, 40), new THREE.MeshToonMaterial({ map: tex, gradientMap: undefined, bumpMap: tex, bumpScale: 3 }));
+  const m = new THREE.Mesh(new THREE.SphereGeometry(34, 64, 40), new THREE.MeshToonMaterial({ map: tex, bumpMap: tex, bumpScale: 3 }));
   return m;
 }
 

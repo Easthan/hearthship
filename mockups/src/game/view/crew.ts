@@ -9,7 +9,9 @@ import { P, hexStr, picture, svgTexture, yawOf } from "./common";
 import { carriedItem } from "./props";
 
 export const ACCESSORIES: Exclude<Accessory, "none">[] = ["scarf", "antenna", "beanie", "propeller", "sprout", "bow", "headphones", "goggles"];
-export const ACC_COLORS = [0xf6ecd2, 0xffd27a, 0xf6ecd2, 0x2f4fd8, 0, 0xff6fae, 0x2c2a33, 0xf6ecd2];
+/** Accessory colors, the same as the portraits (icons.ts): cream scarf, gold antenna bulb, cream
+ *  beanie, red propeller cap, green sprout, pink bow, pink headphones, brass goggles. */
+export const ACC_COLORS = [0xf6ecd2, 0xffd27a, 0xf6ecd2, 0xe2483c, 0, 0xff6f9a, 0xff6f9a, 0xeab24c];
 export const BEAN_SCALE = 1.0;
 const JOB_AT: Partial<Record<string, { x: number; y: number }>> = {
   crank: { x: 744, y: 802 }, core: { x: 880, y: 772 }, lever: { x: 806, y: 742 }, crack: { x: 1020, y: 652 }, hatch: { x: 690, y: 652 },
@@ -43,7 +45,7 @@ export class CrewView {
       if (cur && cur.robot === robot && cur.color === c.color) return;
       if (cur) this.group.remove(cur.root);
       const acc = ACCESSORIES[i % ACCESSORIES.length];
-      const bean = new Bean(c.color, robot ? "none" : acc, ACC_COLORS[i] || c.color, c.color, robot);
+      const bean = new Bean(c.color, acc, ACC_COLORS[i] || c.color, c.color, robot);
       const root = new THREE.Group();
       bean.root.scale.setScalar(BEAN_SCALE);
       root.add(bean.root);
@@ -95,8 +97,14 @@ export class CrewView {
       // A person's character that a bot is minding (phone dropped).
       (m.badge.material as THREE.SpriteMaterial).opacity = minded(c) ? 0.95 : 0;
       b.ring.visible = s.phase !== "won" && s.phase !== "lost";
+      m.root.visible = !(s.phase === "lost" && i < this.podded);
     });
   }
+
+  /** Where everyone is (world) and their colors: for the escape pods. */
+  positions(s: GameState) { return s.crew.map((c, i) => ({ at: this.list[i]?.root.position.clone() ?? P(c.x, c.y), color: c.color })); }
+  /** In their escape pods (the wreck): the first n crew aren't drawn. */
+  podded = 0;
 
   /** World position of a crew member's head (for effects). */
   head(i: number) {

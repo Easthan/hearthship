@@ -61,6 +61,8 @@ export interface HudCtx {
   flash: number;
   /** End card: how far someone has held the button to fly again (0..1). */
   again: number;
+  /** The fork: where the chosen lane's icon is and where the nose is (stage px). */
+  fork: { icon: { x: number; y: number }; nose: { x: number; y: number } } | null;
   /** World -> stage px. */
   toScreen: (x: number, y: number) => { x: number; y: number; on: boolean };
 }
@@ -78,8 +80,13 @@ export class Hud {
   private map: HTMLDivElement;
   private end: HTMLDivElement;
   private fade: HTMLDivElement;
+  private forkUi: HTMLDivElement;
   private lastKey = new Map<string, string>();
   private gauge = 0;
+  private gaugeVel = 0;
+  private leapK = 0;
+  private trackLen = 400;
+  private plateFor = -1;
   private mapUntil = -1;
   private mapShownFor = -1;
   /** Lobby clicks: add a bot / cycle a bot's level / remove it. */
@@ -93,12 +100,12 @@ export class Hud {
       <div class="fade"></div><div class="markers"></div>
       <div class="join"><div class="qr"></div><div class="addr"></div></div>
       <div class="lobby"></div><div class="shop"></div><div class="map"></div><div class="end"></div>
-      <div class="jflash"></div>`;
+      <div class="forkui"></div><div class="jflash"></div>`;
     parent.appendChild(el);
     const q = (s: string) => el.querySelector(s) as HTMLDivElement;
     this.plate = q(".plate"); this.ringEl = q(".timer"); this.fill = q(".fill");
     this.join = q(".join"); this.markers = q(".markers"); this.jflash = q(".jflash");
-    this.lobby = q(".lobby"); this.shop = q(".shop"); this.map = q(".map"); this.end = q(".end"); this.fade = q(".fade");
+    this.lobby = q(".lobby"); this.shop = q(".shop"); this.map = q(".map"); this.end = q(".end"); this.fade = q(".fade"); this.forkUi = q(".forkui");
     this.lobby.addEventListener("click", (e) => this.lobbyClick(e));
     this.lobby.addEventListener("contextmenu", (e) => { e.preventDefault(); const s = (e.target as HTMLElement).closest("[data-slot]") as HTMLElement | null; if (s) this.onSlot(+s.dataset.slot!, "remove"); });
   }
@@ -110,31 +117,71 @@ export class Hud {
     el.innerHTML = html;
   }
 
+  /** Where shop item k is drawn, in stage px (for the bought part's flight), or null. */
+  itemScreen(k: number) {
+    const el = this.shop.querySelectorAll(".item")[k] as HTMLElement | undefined;
+    if (!el) return null;
+    const st = this.el.getBoundingClientRect(), r = el.getBoundingClientRect();
+    const sc = st.width / W;
+    return { x: (r.left + r.width / 2 - st.left) / sc, y: (r.top + r.height / 2 - st.top) / sc };
+  }
+
+  /** A surge landed: the gauge leaps (a spring with a little overshoot, a flash and a bump). */
+  leap(size: number) { this.leapK = Math.min(1, 0.45 + size * 2); this.gaugeVel += 1.2 + size * 6; }
+
   /** The sector map flashes up on arrival. */
-  showMap(time: number, secs = 2.6) { this.mapUntil = time + secs; }
+  showMap(time: number, secs = 1.8) { this.mapUntil = time + secs; }
 
   update(s: GameState, ctx: HudCtx, time: number, dt: number) {
     const ph = s.phase;
     const stop = ph === "stop";
     // ---- timer + gauge plate
-    this.plate.classList.toggle("on", stop || ph === "fork");
-    this.plate.classList.toggle("forking", ph === "fork");
+    this.plate.classList.toggle("on", stop);
     if (stop) {
       const d = s.devourer;
       const frac = d.total ? d.timeLeft / d.total : 0;
       this.ringEl.style.background = `conic-gradient(#b07cff 0 ${frac * 360}deg, rgba(0,0,0,.45) 0)`;
       this.ringEl.classList.toggle("low", frac < 0.2);
-      const want = clamp(s.jump.gauge / Math.max(1, s.jump.target));
-      if (want < this.gauge - 0.2) this.gauge = want; // a new stop
-      this.gauge = want;
-      this.fill.style.width = `${this.gauge * 100}%`;
+      const want = clamp(s.jump.gauge / Math.max(1, s.jump.target), 0, 1.06);
+      if (this.plateFor !== s.stop!.node) { this.plateFor = s.stop!.node; this.gauge = want; this.gaugeVel = 0; } // a new stop
+      // The leap: a stiff spring toward the new value, so a surge visibly throws the fill forward.
+      const acc = (want - this.gauge) * 170 - this.gaugeVel * 15;
+      this.gaugeVel += acc * dt;
+      this.gauge += this.gaugeVel * dt;
+      if (Math.abs(want - this.gauge) < 0.0005 && Math.abs(this.gaugeVel) < 0.01) { this.gauge = want; this.gaugeVel = 0; }
+      this.leapK = Math.max(0, this.leapK - dt * 2.2);
+      this.fill.style.width = `${clamp(this.gauge, 0, 1.06) * 100}%`;
+      this.fill.style.filter = this.leapK > 0 ? `brightness(${1 + this.leapK * 1.4})` : "";
+      this.plate.style.transform = this.leapK > 0 ? `scale(${1 + this.leapK * 0.07})` : "";
+      // The gauge's length is how much power the stop needs (design §6.5): a short bar for an easy
+      // stop, a long one for a hard one. The boss's bar (her life) is always the full length.
+      const nodes = s.map.nodes.filter((n) => n.kind !== "boss" && n.kind !== "port" && n.target > 0);
+      const most = Math.max(1, ...nodes.map((n) => n.target));
+      const here = s.map.nodes[s.stop!.node];
+      const len = s.stop!.kind === "boss" ? 640 : 150 + 450 * clamp((here?.target ?? most) / most);
+      this.trackLen += (len - this.trackLen) * Math.min(1, dt * 4);
+      const width = this.trackLen + 160;
+      this.plate.style.width = `${width}px`;
+      this.plate.style.left = `${960 - width / 2}px`;
       const over = s.jump.gauge > s.jump.target;
       this.plate.classList.toggle("ready", s.jump.full && s.stop?.kind !== "boss");
       this.plate.classList.toggle("over", over && s.stop?.kind !== "boss");
       this.plate.classList.toggle("boss", s.stop?.kind === "boss");
-    } else if (ph === "fork" && s.fork) {
-      this.ringEl.style.background = `conic-gradient(#86f4ff 0 ${(s.fork.timeLeft / T.forkTime) * 360}deg, rgba(0,0,0,.45) 0)`;
     }
+    // ---- the fork: the timer rings the lane the nose points at, and everyone's pull shows as
+    // their mitten tugging left or right at the nose (so a tie reads as a tie, and straight on wins).
+    if (ph === "fork" && s.fork && ctx.fork) {
+      const f = ctx.fork, k = clamp(s.fork.timeLeft / T.forkTime);
+      const pullers = s.crew.filter((c) => c.control === "human");
+      const mitts = pullers.map((c, i) => {
+        const pull = clamp(c.pointer.x, -1, 1);
+        const x = f.nose.x + pull * 190, y = f.nose.y + 30 + (i % 4) * 34 - Math.floor(i / 4) * 0;
+        const flip = pull < -0.05 ? -1 : 1;
+        return `<i class="tug" style="left:${x}px;top:${y}px;--pc:${hexStr(c.color)};transform:translate(-50%,-50%) scaleX(${flip}) rotate(${Math.abs(pull) > 0.05 ? 90 : 0}deg)">${MITT}</i>`;
+      }).join("");
+      this.forkUi.innerHTML = `<svg class="fring" style="left:${f.icon.x}px;top:${f.icon.y}px" viewBox="-120 -120 240 240">
+        <circle r="104" fill="none" stroke="rgba(0,0,0,.45)" stroke-width="16"/>${ring(104, k, "#86f4ff", 12)}</svg>${mitts}`;
+    } else if (this.forkUi.innerHTML) this.forkUi.innerHTML = "";
 
     // ---- markers for threats on their way, at the screen edge
     let mk = "";
@@ -150,7 +197,7 @@ export class Hud {
     // ---- join corner (between stops, while there's room aboard)
     const between = ph === "shop" || ph === "fork" || ph === "port";
     this.join.classList.toggle("on", between && ctx.online && s.crew.length < 8);
-    this.set("joinqr", this.join, `<div class="qr">${ctx.online ? qrSvg(ctx.joinUrl) : ""}</div><div class="addr">${ctx.joinUrl.replace(/^https?:\/\//, "")}</div>`);
+    this.set("joinqr", this.join, `<div class="qr">${ctx.online ? qrSvg(ctx.joinUrl) : ""}</div><div class="addr">${addrLines(ctx.joinUrl)}</div>`);
 
     this.jflash.style.opacity = String(ctx.flash * 0.85);
 
@@ -167,15 +214,17 @@ export class Hud {
     // ---- sector map flash
     const showMap = (time < this.mapUntil && ph === "stop") || ph === "launch";
     this.map.classList.toggle("on", showMap);
+    this.map.classList.toggle("mini", ph !== "launch");
     if (showMap && this.mapShownFor !== s.map.current + 100 * s.map.visited.length) { this.mapShownFor = s.map.current + 100 * s.map.visited.length; this.drawMap(s); }
     if (showMap) this.drawMap(s);
 
     // ---- end cards
     const over = ph === "won" || ph === "lost";
-    this.end.classList.toggle("on", over && s.phaseTime > 1.6);
+    // The card waits for the ending to play out (the ship breaking up, or the Moth spiralling away).
+    this.end.classList.toggle("on", over && s.phaseTime > (ph === "lost" ? 4.2 : 3.0));
     this.end.classList.toggle("won", ph === "won");
     if (over) this.drawEnd(s, ctx);
-    this.fade.style.opacity = ph === "lost" ? String(clamp((s.phaseTime - 0.4) / 2) * 0.55) : "0";
+    this.fade.style.opacity = ph === "lost" ? String(clamp((s.phaseTime - 2.6) / 1.6) * 0.55) : "0";
     void dt;
   }
 
@@ -197,7 +246,7 @@ export class Hud {
     const hold = clamp(s.startHold / 1.5);
     const html = `
       <div class="title">Hearthship</div>
-      <div class="joinbig">${ctx.online ? `<div class="qr">${qrSvg(ctx.joinUrl)}</div>` : ""}<div class="addr">${ctx.online ? ctx.joinUrl.replace(/^https?:\/\//, "") : "npm run dev"}</div></div>
+      <div class="joinbig">${ctx.online ? `<div class="qr">${qrSvg(ctx.joinUrl)}</div>` : ""}<div class="addr">${ctx.online ? addrLines(ctx.joinUrl) : "npm run dev"}</div></div>
       <div class="slots">${slots.join("")}</div>
       <div class="levels">${(["easy", "normal", "hard"] as BotLevel[]).map((l, i) => `<div class="lvl${ctx.botLevel === l ? " on" : ""}" data-level="${l}">${svg(MISC.bot)}<div class="pips">${"<i></i>".repeat(i + 1)}</div></div>`).join("")}</div>
       <div class="start${s.crew.length ? " on" : ""}"><svg viewBox="-60 -60 120 120"><circle r="50" class="bg"/>${ring(50, hold, "#f6ecd2", 10)}<g class="cicon" transform="scale(.9)">${BUTTON_ICONS.ready}</g></svg></div>`;
@@ -301,9 +350,14 @@ export class Hud {
     ].join("");
     const crew = s.crew.map((c) => `<i class="who" style="--pc:${hexStr(c.color)}">${portrait(c, ctx.robot(c))}</i>`).join("");
     const hold = ctx.again;
+    // No words: one big pictogram. Won: the Moth with a gold star. Lost: the wreck, and why (the hull
+    // at zero, or the Devourer's maw when its time ran out).
+    const why = L.endReason === "devourer" ? MISC.devourer : MISC.hullZero;
+    const hero = won
+      ? `<div class="hero won">${svg(`<defs><radialGradient id="wonglow"><stop offset="0" stop-color="#ffd27a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient></defs><circle r="50" fill="url(#wonglow)"/>` + STOP_ICONS.boss)}</div>`
+      : `<div class="hero">${svg(MISC.wreck)}<i class="why">${svg(why)}</i></div>`;
     const html = `<div class="card">
-      <div class="big">${won ? "Sector cleared!" : "Wrecked"}</div>
-      <div class="hero">${svg(won ? STOP_ICONS.boss : MISC.wreck)}</div>
+      ${hero}
       <div class="path">${path}</div>
       <div class="rows">${rows}</div>
       <div class="crew">${crew}</div>
@@ -313,6 +367,14 @@ export class Hud {
 }
 
 const MITT = `<svg viewBox="-40 -40 80 80"><path d="M-14 26 C-30 14 -30 -4 -22 -9 C-17 -12 -12 -9 -11 -5 L-11 -24 C-11 -31 -2 -31 -2 -24 L-2 -10 L-2 -28 C-2 -35 7 -35 7 -28 L7 -10 L7 -24 C7 -31 16 -31 16 -24 L16 6 C16 18 8 28 -3 28 Z" fill="var(--pc)" stroke="#16120e" stroke-width="5" stroke-linejoin="round"/></svg>`;
+
+/** The join address as whole pieces that never break mid-word: the host, then the page. */
+function addrLines(url: string) {
+  const u = url.replace(/^https?:\/\//, "");
+  const cut = u.indexOf("/");
+  const host = cut < 0 ? u : u.slice(0, cut), path = cut < 0 ? "" : u.slice(cut);
+  return `<span>${host}</span>${path ? `<span>${path}</span>` : ""}`;
+}
 
 function hullBar(hull: number, max: number) {
   const n = 10, k = Math.round((hull / max) * n);

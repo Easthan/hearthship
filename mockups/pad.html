@@ -51,7 +51,7 @@
     #ready.ok path { stroke: #16120e; }
     body.game #name { display: none; }
     body.game #holding { top: calc(14% + 26vh + 6px); }
-    body.game #lag { font-size: 12px; opacity: .45; }
+    body.game #lag { font-size: 12px; opacity: .6; }
     /* Middle: you, and what you're holding. */
     #me { position: absolute; left: 50%; top: 14%; width: 22vh; height: 26vh; transform: translateX(-50%); pointer-events: none;
       filter: drop-shadow(0 0 18px color-mix(in srgb, var(--pc) 45%, transparent)); }
@@ -74,6 +74,10 @@
     .over h1 { font: 400 34px "IM Fell English SC", Georgia, serif; margin: 0 0 8px; }
     .over p { margin: 6px 0; opacity: .8; }
     .over .go { display: inline-block; margin-top: 16px; padding: 14px 34px; border-radius: 999px; background: #ff6fae; color: #16120e; border: 3px solid #16120e; font-size: 22px; }
+    .over .pict { display: block; width: 220px; margin: 8px auto 0; }
+    .over .go svg { width: 40px; height: 40px; display: block; }
+    #lag .nosig { width: 34px; height: 34px; animation: blink 1.2s ease-in-out infinite; }
+    @keyframes blink { 50% { opacity: .3; } }
     #turn svg { width: 120px; height: 120px; animation: tilt 2.2s ease-in-out infinite; }
     @keyframes tilt { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
     @media (orientation: portrait) { #turn { display: grid; } }
@@ -85,15 +89,16 @@
     <div id="me"></div><div id="name"></div><div id="holding"></div>
     <div id="btn"></div>
     <div id="shout"><svg viewBox="-20 -20 40 40"><path d="M-14 -10 H14 A4 4 0 0 1 18 -6 V6 A4 4 0 0 1 14 10 H-2 L-10 17 V10 H-14 A4 4 0 0 1 -18 6 V-6 A4 4 0 0 1 -14 -10 Z" fill="none" stroke="#f6ecd2" stroke-width="3" stroke-linejoin="round"/></svg></div>
-    <div id="lag">connecting…</div>
+    <div id="lag"></div>
     <div id="mini"><i id="mtimer"></i><div id="mgauge"><b></b></div></div>
     <div id="ready"><svg viewBox="-60 -60 120 120"><path d="M-34 2 L-10 26 L36 -24"/></svg></div>
   </div>
-  <div class="over on" id="join"><div><h1>Hearthship</h1><p>Hold your phone sideways, thumbs on both sides.</p><div class="go" id="go">Join</div></div></div>
-  <div class="over" id="full"><div><h1>Ship's full</h1><p id="fulltext">Three crew are already aboard. Try again when someone leaves.</p></div></div>
+  <div class="over on" id="join"><div><h1>Hearthship</h1><svg class="pict" viewBox="-80 -50 160 100"><rect x="-46" y="-26" width="92" height="52" rx="9" fill="none" stroke="#f6ecd2" stroke-width="5"/><circle cx="36" r="4" fill="#f6ecd2"/>
+      <path d="M-62 30 Q-56 4 -40 -2 Q-30 -4 -32 8 L-36 22" fill="#e8b48c" stroke="#16120e" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M62 30 Q56 4 40 -2 Q30 -4 32 8 L36 22" fill="#e8b48c" stroke="#16120e" stroke-width="3" stroke-linejoin="round"/></svg><div class="go" id="go"><svg viewBox="-60 -60 120 120"><path d="M-34 2 L-10 26 L36 -24" fill="none" stroke="#16120e" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/></svg></div></div></div>
+  <div class="over" id="full"><div><h1>Ship's full</h1><p>Three crew are already aboard. Try again when someone leaves.</p></div></div>
   <div class="over" id="turn"><div>
-    <svg viewBox="-60 -60 120 120"><rect x="-26" y="-46" width="52" height="92" rx="9" fill="none" stroke="#f6ecd2" stroke-width="5"/><circle cy="36" r="4" fill="#f6ecd2"/></svg>
-    <h1>Turn your phone sideways</h1><p>Hearthship is played with two thumbs.</p></div></div>
+    <svg viewBox="-60 -60 120 120"><rect x="-26" y="-46" width="52" height="92" rx="9" fill="none" stroke="#f6ecd2" stroke-width="5"/><circle cy="36" r="4" fill="#f6ecd2"/></svg></div></div>
   <script type="module" src="/src/pad.ts"></script>
 </body>
 </html>

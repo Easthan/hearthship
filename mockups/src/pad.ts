@@ -18,9 +18,18 @@ const $ = (id: string) => document.getElementById(id)!;
 const hot = import.meta.hot;
 const params = new URLSearchParams(location.search);
 const LAG = params.has("lag");
+/** The delay readout shows on the game pad only with ?debug=1 (players never need it). */
+const DEBUG = params.has("debug");
 const id = sessionStorage.getItem("hs-id") ?? Math.random().toString(36).slice(2, 10);
 sessionStorage.setItem("hs-id", id);
 document.body.classList.toggle("game", !LAG);
+if (LAG) $("lag").textContent = "connecting…";
+
+/** "The ship's full": eight crew in a row and a crossed-out ninth. */
+const FULL_ICON = `<svg class="pict" viewBox="-130 -40 260 80">${Array.from({ length: 8 }, (_, i) =>
+  `<g transform="translate(${-112 + i * 26} 6)"><path d="M-9 14 V-4 A9 10 0 0 1 9 -4 V14 Z" fill="#f6ecd2" opacity=".85"/></g>`).join("")}
+  <g transform="translate(112 6)"><path d="M-9 14 V-4 A9 10 0 0 1 9 -4 V14 Z" fill="none" stroke="#f6ecd2" stroke-width="3" stroke-dasharray="4 3"/>
+  <path d="M-15 -14 L15 20 M15 -14 L-15 20" stroke="#e2483c" stroke-width="5" stroke-linecap="round"/></g></svg>`;
 
 // ------------------------------------------------------------------ haptics
 // Android: the vibration API. iPhone (iOS 18+): Safari has no vibration API, but toggling a
@@ -57,19 +66,21 @@ function sendIn() {
 setInterval(() => { if (joined && performance.now() - lastSend > (sx || sy || btn ? 100 : 1000)) sendIn(); }, 50);
 
 // ------------------------------------------------------------------ delay readout
+const NO_SIGNAL = `<svg class="nosig" viewBox="-20 -20 40 40"><path d="M-14 -2 A20 20 0 0 1 14 -2 M-8 5 A11 11 0 0 1 8 5" fill="none" stroke="#f6ecd2" stroke-width="3.5" stroke-linecap="round"/><circle cy="12" r="3" fill="#f6ecd2"/><path d="M-16 -16 L16 16" stroke="#e2483c" stroke-width="4" stroke-linecap="round"/></svg>`;
 let n = 0, lastPong = 0;
 const rtts: number[] = [];
 const median = () => { const s = [...rtts].sort((a, b) => a - b); return s.length ? s[s.length >> 1] : 0; };
 setInterval(() => {
   if (!joined) return;
   send({ k: "ping", id, n: n++, t0: performance.now(), rtt: median() });
-  if (performance.now() - lastPong > 3000) $("lag").innerHTML = hot ? "looking for the TV…" : "needs the dev server";
+  // Lost the TV: a pulsing "no signal" mark (the lag test still says it in words).
+  if (performance.now() - lastPong > 3000) $("lag").innerHTML = LAG ? (hot ? "looking for the TV…" : "needs the dev server") : NO_SIGNAL;
 }, 500);
 function pong(t0: number) {
   lastPong = performance.now();
   rtts.push(lastPong - t0);
   if (rtts.length > 15) rtts.shift();
-  $("lag").innerHTML = LAG ? `delay <b>${Math.round(median())} ms</b> round trip` : `<b>${Math.round(median())}</b> ms`;
+  $("lag").innerHTML = LAG ? `delay <b>${Math.round(median())} ms</b> round trip` : DEBUG ? `<b>${Math.round(median())}</b> ms` : "";
 }
 
 // ------------------------------------------------------------------ drawing the button
@@ -230,7 +241,7 @@ document.addEventListener("contextmenu", (e) => e.preventDefault());
 
 // ------------------------------------------------------------------ joining
 let joined = false;
-if (!LAG) $("fulltext").textContent = "All eight crew spots are taken. Try again when someone leaves.";
+if (!LAG) $("full").innerHTML = `<div>${FULL_ICON}</div>`;
 $("go").addEventListener("click", async () => {
   tick(); // the first tick from a real tap also wakes up iPhone haptics
   joined = true;
