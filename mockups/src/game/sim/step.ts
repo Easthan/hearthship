@@ -11,9 +11,11 @@ import { updateDirector, updateHeat, updateHelpers } from "./director.ts";
 import { updateFlotsam, updatePassengers } from "./ferry.ts";
 import { updateFlight, updateFront } from "./flight.ts";
 import { endBuild, updateFork, updateJump, updateLaunch, updateLobby, updateSystem } from "./flow.ts";
+import { useHull } from "./grid.ts";
 import { updateGoal, updatePlaces } from "./places.ts";
 import { updatePower } from "./power.ts";
 import { updateEnemies, updateGuns, updateShots } from "./threats.ts";
+import { updateHazards } from "./hazards.ts";
 import { T } from "./tuning.ts";
 import type { GameState, Input } from "./types.ts";
 
@@ -23,6 +25,7 @@ import type { GameState, Input } from "./types.ts";
  */
 export function step(s: GameState, inputs: readonly Input[], dt: number = T.dt) {
   s.events = [];
+  useHull(s); // this game's floor plan (grid.ts is shared by every game in the process)
   s.tick++;
   s.time += dt;
   s.phaseTime += dt;
@@ -51,6 +54,7 @@ export function step(s: GameState, inputs: readonly Input[], dt: number = T.dt) 
       updateGuns(s, dt);
       updateShots(s, dt);
       updateEnemies(s, dt);
+      updateHazards(s, dt);
       updateFlotsam(s, dt);
       updatePassengers(s, dt);
       updateBoss(s, dt);

@@ -13,7 +13,7 @@ import { startDirector } from "./director.ts";
 import { clearFerry } from "./ferry.ts";
 import { SHIP_CENTER } from "./grid.ts";
 import { stopIndexOf } from "./map.ts";
-import { biteLands } from "./flight.ts";
+import { biteLands, sweepLeft } from "./flight.ts";
 import { makeSystem } from "./places.ts";
 import { resetPower } from "./power.ts";
 import { clearOutside } from "./threats.ts";
@@ -80,7 +80,7 @@ export function enterNode(s: GameState, node: number) {
   s.system = sys;
   s.stop = { node, kind: n.kind, system: n.system, index, t: 0, fumes: false };
   s.ship.pos = { ...sys.start };
-  s.ship.vel = { x: 60, y: 0 };
+  s.ship.vel = { x: 0, y: -T.cruiseSpeed };
   s.ship.needle = Math.min(s.ship.needle, 0.2);
   s.ship.needleHot = 0;
   const boss = n.system === "boss";
@@ -88,10 +88,12 @@ export function enterNode(s: GameState, node: number) {
   sys.front.speed = boss ? T.bossFrontSpeed : T.frontSpeed[index];
   const lead = (boss ? T.bossFrontLead : T.frontLead[index]) * (s.opts.cozy ? 1.4 : 1);
   sys.front.edge = proj - lead * sys.front.speed;
-  s.devourer = { dist: lead * sys.front.speed, timeLeft: lead, total: lead, warning: false, warn: 0 };
+  s.devourer = { dist: lead * sys.front.speed, timeLeft: lead, total: lead, warning: false, warn: 0, clock: 0, clockTotal: 0 };
+  s.devourer.clock = s.devourer.clockTotal = sweepLeft(sys) + T.arrival;
   const factor = targetFactor(s);
   if (boss) {
-    const hp = Math.round(n.target * factor * T.bossCrewTrim(s.crew.length));
+    // Her HP grows gently with the crew (a big crew makes more power, but she shouldn't be a slog).
+    const hp = Math.round(n.target * (1 + (factor - 1) * T.bossCrewScale));
     resetPower(s, hp);
     startBoss(s, hp);
   } else {
@@ -133,13 +135,26 @@ export function updateSystem(s: GameState, dt: number) {
       s.ship.scrap += T.bossScrap; s.log.scrapEarned += T.bossScrap;
       return end(s, "won", "boss beaten");
     }
-    if (biteLands(s)) { s.log.bites++; if (sl) sl.bitten = true; return end(s, "lost", "devourer"); }
+    // Caught by the dark in her system: it bites like anywhere else (no jump: the fight goes on),
+    // and keeps biting every T.bossBiteEvery seconds while you stay in it.
+    if (biteLands(s)) {
+      const dmg = biteDamage(s);
+      hurt(s, dmg, SHIP_CENTER.x, SHIP_CENTER.y + 300, "bite", true);
+      s.log.bites++; s.log.biteDamage += dmg;
+      if (sl) sl.bitten = true;
+      s.events.push({ type: "bite", damage: dmg });
+      s.devourer.warn = T.bossBiteEvery;
+      if (s.ship.hull <= 0) return end(s, "lost", "devourer");
+    }
     return;
   }
   const lever = s.things.find((t) => t.kind === "lever");
   if (lever && lever.progress >= 1) return jump(s, false);
   if (biteLands(s)) return jump(s, true);
 }
+
+/** A bite: a little, plus more the further short of the target you are. */
+const biteDamage = (s: GameState) => Math.ceil(T.biteBase + T.biteShort * Math.max(0, 1 - s.jump.gauge / Math.max(1, s.jump.target)));
 
 /** Jump away: scrap for a full gauge (more the further ahead of the Devourer), a bite if it caught you. */
 export function jump(s: GameState, caught: boolean) {
@@ -156,8 +171,7 @@ export function jump(s: GameState, caught: boolean) {
     if (s.parts.includes("furnace")) s.ship.furnace = Math.round((j.gauge - j.target) * 0.25);
   }
   if (caught) {
-    const short = Math.max(0, 1 - j.gauge / j.target);
-    const dmg = Math.ceil(T.biteBase + T.biteShort * short);
+    const dmg = biteDamage(s);
     hurt(s, dmg, SHIP_CENTER.x, SHIP_CENTER.y + 300, "bite", true);
     s.log.bites++;
     s.log.biteDamage += dmg;

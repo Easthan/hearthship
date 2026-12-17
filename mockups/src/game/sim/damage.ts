@@ -98,7 +98,7 @@ export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number
     px = p.x + range(s, -8, 8); py = p.y + range(s, -8, 8);
   }
   const d: Damage = {
-    id: s.nextId++, kind, x: px, y: py, room: py < tileCenter(0, 6).y ? "cockpit" : "hold", progress: 0, plated: false,
+    id: s.nextId++, kind, x: px, y: py, room: py < tileCenter(0, CORE_TILE.ty - 2).y ? "cockpit" : "hold", progress: 0, plated: false,
     thing: thing?.id ?? -1, station: thing ? STATION_OF[thing.kind] ?? null : null,
     spreadIn: T.fireSpread, age: 0, hands: 1, holders: 0, needsYou: true, chore: spare,
   };

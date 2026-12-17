@@ -1,16 +1,19 @@
-// Star systems and the places in them (redesign §2), WORLD FRAME. Each system is generated from
-// the seed: a star, some planets, and a mix of places by the system's kind. Every place has simple
-// mechanical rules, gives power and/or scrap, and has a clear "done" (see Place in types.ts).
-// The Devourer's front sweeps across from one side and eats what it reaches.
+// Star systems and the places in them (redesign §2), WORLD FRAME. Each system is a stretch of the
+// journey generated from the seed: a winding route up the screen to the jump beacon, places beside
+// it (detours you take or skip), planets, scenery. Every place has simple mechanical rules, gives
+// power and/or scrap, and has a clear "done" (see Place in types.ts). The Devourer's front sweeps
+// up the route from behind at a steady pace and eats what it reaches.
 
 import { onTraderSale, thingsOf } from "./build.ts";
 import { spawnPiece } from "./ferry.ts";
 import { addBead } from "./power.ts";
 import { clearOfHull, toShip, toWorld } from "./grid.ts";
-import { chance, int, pick, range } from "./rng.ts";
+import { chance, int, pick, range, seedRng, shuffle } from "./rng.ts";
+import { besideRoute, makeRoute, onRoute, routeAt } from "./route.ts";
+import { salvageModule } from "./hull.ts";
 import { spawnRaider } from "./threats.ts";
 import { T } from "./tuning.ts";
-import type { GameState, MapNode, Place, PlaceKind, PowerKind, StarSystem, SystemKind } from "./types.ts";
+import type { Biome, GameState, MapNode, ModuleKind, Place, PlaceKind, PowerKind, Scenery, StarSystem, SystemKind } from "./types.ts";
 
 /**
  * Which places a system holds, by its kind and number (1-based): 4-5 places to visit, well
@@ -26,7 +29,7 @@ function placeList(s: GameState, kind: SystemKind, index: number): PlaceKind[] {
   switch (kind) {
     case "calm":
       L.push("pod", "whale", odd);
-      if (chance(s, 0.5)) L.push(chance(s, 0.4) ? "nebula" : other);
+      if (chance(s, 0.5)) L.push(index >= 2 && chance(s, 0.4) ? "nebula" : other);
       break;
     case "pirate":
       L.push("pod", "pirates", odd);
@@ -34,7 +37,7 @@ function placeList(s: GameState, kind: SystemKind, index: number): PlaceKind[] {
       break;
     case "nebula":
       L.push("nebula", "whale", "pod");
-      if (chance(s, 0.5)) L.push(index >= 2 && chance(s, 0.4) ? "pirates" : either("trader", odd));
+      if (chance(s, 0.5)) L.push(either("trader", odd));
       break;
     case "boss":
       L.push("whale", "pod", odd);
@@ -42,46 +45,78 @@ function placeList(s: GameState, kind: SystemKind, index: number): PlaceKind[] {
     case "port":
       break;
   }
+  // System 2 always has one threat that comes at you: pirates who come out to meet you.
+  if (index === 2 && !L.includes("pirates")) L.push("pirates");
   return index === 1 ? L.filter((k) => k !== "pirates") : L;
 }
 
 const SIZE: Record<PlaceKind, () => number> = {
-  cloud: () => T.cloudR, rock: () => T.rockR, pod: () => T.podR, trader: () => T.traderR, comet: () => 55, whale: () => 190,
+  cloud: () => T.cloudR, rock: () => T.rockR, pod: () => T.podR, trader: () => T.traderR, comet: () => 55, whale: () => T.whaleR,
   pirates: () => 300, nebula: () => T.nebulaR, planet: () => 0,
 };
 
-/** Make the system for a map node. */
+export const BIOMES: readonly Biome[] = ["dustbelt", "icefield", "glowreef", "emberdrift"];
+
+/**
+ * Make the system for a map node: a STRETCH OF THE JOURNEY. A long route up the screen (you enter
+ * at the bottom, the jump beacon is at the top), places to the left and right of it as detours
+ * (the first an easy scrap cloud just ahead), planets (passengers' stops) further out, scenery
+ * sliding past beyond, and the Devourer coming up from behind.
+ */
 export function makeSystem(s: GameState, node: MapNode, index: number): StarSystem {
-  const w = T.sysW, h = T.sysH;
-  const ang = range(s, -0.3, 0.3);
-  const nx = Math.cos(ang), ny = Math.sin(ang);
-  const start = { x: T.startX, y: h / 2 + range(s, -h * 0.18, h * 0.18) };
-  const star = { x: w * range(s, 0.5, 0.6), y: h / 2 + range(s, -500, 500), r: T.starR };
+  const boss = node.system === "boss";
+  const L = boss ? T.bossRoute : T.routeLen[index] ?? T.routeLen[2];
+  const w = T.sysW, h = L + 2 * T.routeEnds;
+  const cx = w / 2;
+  const start = { x: cx, y: h - T.routeEnds };
+  const route = makeRoute(s, start, L, cx);
+  const R = { route };
+  const end = route.pts[route.pts.length - 1];
+  const nx = 0, ny = -1; // the front sweeps up the route
+  const side0 = chance(s, 0.5) ? 1 : -1;
+  // The star: far off to one side (scenery you pass; never in the way).
+  const star = { x: cx + side0 * (T.routeWidth / 2 + T.routeSway + T.starR + 1400), y: h * range(s, 0.35, 0.65), r: T.starR };
   const places: Place[] = [];
-  // The easy first place: a scrap cloud a short hop ahead of where you arrive.
+  // The easy first place: a scrap cloud a short hop ahead, just off the route.
   {
-    const d = range(s, T.firstPlace[0], T.firstPlace[1]), a = range(s, -0.35, 0.35);
-    const x = start.x + Math.cos(a) * d, y = Math.max(450 + T.cloudR, Math.min(h - 450 - T.cloudR, start.y + Math.sin(a) * d));
-    places.push(newPlace(s, "cloud", x, y, T.cloudR));
+    const p = besideRoute(R, range(s, T.firstPlace[0], T.firstPlace[1]), side0 * range(s, 250, 550));
+    places.push(newPlace(s, "cloud", p.x, p.y, T.cloudR));
   }
   const kinds = placeList(s, node.system, index);
-  // Planets first (they're big), then the nebula, then the rest.
-  kinds.sort((a, b) => order(a) - order(b));
-  for (const kind of kinds) {
-    const r = kind === "planet" ? range(s, T.planetR[0], T.planetR[1]) : SIZE[kind]();
-    let x = 0, y = 0, ok = false;
-    for (let tries = 0; tries < 120 && !ok; tries++) {
-      // Spread out; if it won't fit, ask for a little less room each try.
-      const room = T.placeGap * Math.max(0.35, 1 - tries / 120);
-      x = range(s, T.startX + 900, w - 500 - r * 0.5);
-      y = range(s, 450 + r * 0.4, h - 450 - r * 0.4);
-      const gap = (px: number, py: number, pr: number) => Math.hypot(px - x, py - y) - pr - r;
-      ok = gap(start.x, start.y, 0) > 900 && gap(star.x, star.y, star.r) > room * 0.6
-        && places.every((p) => gap(p.x, p.y, p.r) > (p.kind === "nebula" || kind === "nebula" ? 150 : p.kind === "planet" && kind === "planet" ? room * 0.6 : room));
+  const others = shuffle(s, kinds.filter((k) => k !== "planet"));
+  // The rest, spread along the route, alternating sides.
+  others.forEach((kind, i) => {
+    const r = SIZE[kind]();
+    const frac0 = T.placeSpan[0] + (T.placeSpan[1] - T.placeSpan[0]) * (i + 0.5) / others.length + range(s, -0.03, 0.03);
+    const side = (i % 2 === 0 ? -side0 : side0);
+    // (Pirates wait further along, out of reach of the start.)
+    const frac = kind === "pirates" ? Math.max(frac0, 0.5) : frac0;
+    const lat = kind === "nebula" ? range(s, 0, 500) : kind === "whale" ? range(s, T.whaleLane[0], T.whaleLane[1]) : kind === "comet" ? 0
+      : kind === "pirates" ? range(s, 1200, 1500) : range(s, T.sideOffset[0], T.sideOffset[1]);
+    const p = besideRoute(R, frac * L, side * lat);
+    const pl = newPlace(s, kind, p.x, p.y, r);
+    pl.orbit = frac * L; pl.orbitRx = side * lat;
+    places.push(pl);
+  });
+  // Planets (passengers' stops): out to the sides, clear of the places.
+  for (let n = kinds.filter((k) => k === "planet").length; n > 0; n--) {
+    const r = range(s, T.planetR[0], T.planetR[1]);
+    let x = 0, y = 0;
+    for (let tries = 0; tries < 80; tries++) {
+      const p = besideRoute(R, range(s, 0.3, 0.97) * L, (chance(s, 0.5) ? 1 : -1) * range(s, T.planetLane[0], T.planetLane[1]));
+      x = p.x; y = p.y;
+      const room = 350 * Math.max(0.3, 1 - tries / 80);
+      if (places.every((q) => Math.hypot(q.x - x, q.y - y) - q.r - r > (q.kind === "nebula" ? 0 : room)) && Math.hypot(x - start.x, y - start.y) > 1600) break;
     }
-    places.push(newPlace(s, kind, x, y, r));
+    places.push(newPlace(s, "planet", x, y, r));
   }
-  const sys: StarSystem = { w, h, kind: node.system, star, places, front: { nx, ny, edge: 0, speed: 0 }, start, nearSaid: false, goal: -1, goalFor: "none" };
+  const runBiome = seedRng(s.seed ^ 0xb10e) % BIOMES.length;
+  const sys: StarSystem = {
+    w, h, kind: node.system, star, places, front: { nx, ny, edge: 0, speed: 0 }, start, nearSaid: false, goal: -1, goalFor: "none",
+    route, beacon: { x: end.x, y: end.y, r: T.beaconR }, progress: 0, ahead: { x: 0, y: -1 }, atBeacon: false, leverOpen: false,
+    biome: BIOMES[(runBiome + index - 1) % BIOMES.length], look: int(s, 0, 0x7fffffff), scenery: makeScenery(s, R, L),
+    hazards: [], hazardNext: 0,
+  };
   // Pods point at a planet further on (away from the Devourer).
   const planets = places.filter((p) => p.kind === "planet");
   const proj = (p: { x: number; y: number }) => p.x * nx + p.y * ny;
@@ -90,25 +125,19 @@ export function makeSystem(s: GameState, node: MapNode, index: number): StarSyst
     const ahead = planets.filter((q) => proj(q) > proj(p) + 600);
     p.dest = (ahead.length ? pick(s, ahead) : planets.reduce((a, b) => (proj(a) > proj(b) ? a : b))).id;
   }
-  // Moving places loop: the comet round the star, the whale round its own patch.
+  // Moving places: the comet loops across the route; the whale swims up it.
   for (const p of places) {
     if (p.kind === "comet") {
-      p.home = { x: star.x, y: star.y };
-      p.orbitRx = w * 0.36; p.orbitRy = h * 0.34;
-      p.orbit = Math.atan2((p.y - star.y) / p.orbitRy, (p.x - star.x) / p.orbitRx);
+      p.home = { x: p.x, y: p.y };
+      p.orbitRx = T.cometLoop[0]; p.orbitRy = T.cometLoop[1];
+      p.orbit = range(s, 0, Math.PI * 2);
       p.count = p.hp = p.maxHp = Math.round(T.cometPieces * T.placeScale(s.crew.length));
     }
-    if (p.kind === "whale") {
-      // A wide, lazy loop (so flying alongside it is a steady cruise), starting where it was put.
-      p.orbitRx = T.whaleLoop[0]; p.orbitRy = T.whaleLoop[1];
-      p.orbit = range(s, 0, Math.PI * 2);
-      const hx = p.x - Math.cos(p.orbit) * p.orbitRx, hy = p.y - Math.sin(p.orbit) * p.orbitRy;
-      p.home = { x: Math.max(p.orbitRx + 400, Math.min(w - p.orbitRx - 400, hx)), y: Math.max(p.orbitRy + 400, Math.min(h - p.orbitRy - 400, hy)) };
-    }
-    if (p.kind === "comet" || p.kind === "whale") movePlace(p, 0);
+    if (MOVERS.includes(p.kind)) movePlace(sys, p, 0);
   }
   // Scrap clouds' pieces, ore rocks' HP, pirates' raiders.
   for (const p of places) {
+    p.seed = int(s, 0, 0x7fffffff);
     if (p.kind === "cloud") {
       p.count = Math.round(int(s, T.cloudPieces[0], T.cloudPieces[1]) * T.placeScale(s.crew.length));
       for (let i = 0; i < p.count; i++) {
@@ -128,13 +157,31 @@ export function makeSystem(s: GameState, node: MapNode, index: number): StarSyst
   return sys;
 }
 
-const order = (k: PlaceKind) => (k === "planet" ? 0 : k === "nebula" ? 1 : 2);
+/** Scenery along the route: planets, moons, belts, stations and wrecks sliding past, out of reach. */
+function makeScenery(s: GameState, R: Pick<StarSystem, "route">, L: number): Scenery[] {
+  const out: Scenery[] = [];
+  const kinds: Scenery["kind"][] = ["planet", "moon", "moon", "belt", "station", "wreck", "planet"];
+  for (let d = -800; d < L + 1200; d += T.sceneryEvery * range(s, 0.6, 1.4)) {
+    const kind = pick(s, kinds);
+    const side = chance(s, 0.5) ? 1 : -1;
+    const lat = side * range(s, T.routeWidth / 2 + 700, T.routeWidth / 2 + 3000);
+    const p = besideRoute(R, d, kind === "belt" ? side * range(s, 0, 1500) : lat);
+    const r = kind === "planet" ? range(s, 300, 800) : kind === "moon" ? range(s, 70, 200) : kind === "belt" ? range(s, 1400, 2600)
+      : kind === "station" ? range(s, 120, 240) : range(s, 80, 180);
+    out.push({
+      id: s.nextId++, kind, x: p.x, y: p.y, r, angle: kind === "belt" ? range(s, -0.35, 0.35) : range(s, 0, Math.PI * 2),
+      depth: kind === "belt" ? range(s, 0.5, 0.8) : kind === "planet" ? range(s, 0.6, 0.95) : range(s, 0.25, 0.7), look: int(s, 0, 0x7fffffff),
+    });
+  }
+  return out;
+}
+
 
 function newPlace(s: GameState, kind: PlaceKind, x: number, y: number, r: number): Place {
   return {
     id: s.nextId++, kind, x, y, r, vel: { x: 0, y: 0 }, state: "waiting", progress: 0, hp: 0, maxHp: 0, count: 0, caught: 0,
     dest: -1, passenger: -1, home: { x, y }, orbit: 0, orbitRx: 0, orbitRy: 0, pacing: false, timer: 0, look: 0,
-    goal: false, needsYou: false,
+    goal: false, needsYou: false, seed: 0,
   };
 }
 
@@ -151,9 +198,40 @@ function keepOffHull(s: GameState, p: Place) {
   p.x = w.x; p.y = w.y;
 }
 
-/** Comets and whales travel their loops (anticlockwise on screen), at their speed. */
-function movePlace(p: Place, dt: number) {
-  const speed = p.kind === "comet" ? T.cometSpeed : T.whaleSpeed;
+const MOVERS: PlaceKind[] = ["comet", "whale", "pod", "trader"];
+
+/**
+ * Comets loop across the route; whales swim up it (at their speed, keeping to their lane); pods
+ * drift slowly across it (side to side); traders sail on up it, a little slower than you cruise,
+ * so you catch them up and match their speed to dock.
+ */
+function movePlace(sys: Pick<StarSystem, "route">, p: Place, dt: number) {
+  if (p.kind === "pod" || p.kind === "trader") {
+    if (p.state === "done") { p.vel = { x: 0, y: 0 }; return; }
+    if (p.kind === "pod") {
+      if (p.orbitRy === 0) p.orbitRy = p.orbitRx > 0 ? -1 : 1;
+      p.orbitRx += T.podDrift * dt * p.orbitRy;
+      if (Math.abs(p.orbitRx) > T.podSwing) { p.orbitRx = Math.sign(p.orbitRx) * T.podSwing; p.orbitRy = -p.orbitRy; }
+    } else p.orbit = Math.min(sys.route.length - 500, p.orbit + T.traderSpeed * dt);
+    const at = besideRoute(sys, p.orbit, p.orbitRx), r = routeAt(sys, p.orbit);
+    p.vel = p.kind === "pod" ? { x: -r.ty * T.podDrift * p.orbitRy, y: r.tx * T.podDrift * p.orbitRy }
+      : { x: r.tx * T.traderSpeed, y: r.ty * T.traderSpeed };
+    if (dt > 0) { p.x = at.x; p.y = at.y; }
+    return;
+  }
+  if (p.kind === "whale") {
+    // Up the route; at its end it turns and swims back down (orbitRy: +1 up, -1 down).
+    if (p.orbitRy === 0) p.orbitRy = 1;
+    p.orbit += T.whaleSpeed * dt * p.orbitRy;
+    if (p.orbit >= sys.route.length - 200) { p.orbit = sys.route.length - 200; p.orbitRy = -1; }
+    if (p.orbit <= 0) { p.orbit = 0; p.orbitRy = 1; }
+    const at = besideRoute(sys, p.orbit, p.orbitRx);
+    const r = routeAt(sys, p.orbit);
+    p.vel = { x: r.tx * T.whaleSpeed * p.orbitRy, y: r.ty * T.whaleSpeed * p.orbitRy };
+    p.x = at.x; p.y = at.y;
+    return;
+  }
+  const speed = T.cometSpeed;
   const rAvg = (p.orbitRx + p.orbitRy) / 2;
   p.orbit += (speed / rAvg) * dt;
   const x = p.home.x + Math.cos(p.orbit) * p.orbitRx, y = p.home.y + Math.sin(p.orbit) * p.orbitRy;
@@ -190,6 +268,8 @@ export function finishPlace(s: GameState, p: Place) {
   s.events.push({ type: "placeDone", place: p.id, kind: p.kind, x: p.x, y: p.y, scrap });
   if (p.caught >= T.bigHaul) s.events.push({ type: "bigHaul", place: p.id, kind: p.kind, count: p.caught, x: p.x, y: p.y });
   if (p.kind === "trader") s.boxes = s.boxes.filter((b) => b.trader !== p.id || b.state === "owned");
+  // Pirates beaten: salvage from their ship, a module to bolt on at the next build break.
+  if (p.kind === "pirates") salvageModule(s, pick(s, ["gunBay", "engine", "deck", "hold"] as ModuleKind[]), int(s, 1, 0x7fffffff));
 }
 onTraderSale((s, id) => { const p = s.system?.places.find((x) => x.id === id); if (p) finishPlace(s, p); });
 
@@ -205,7 +285,7 @@ export function updatePlaces(s: GameState, dt: number) {
   const helm = s.things.find((t) => t.kind === "helm");
   const pilot = helm?.user ?? -1;
   for (const p of sys.places) {
-    if (p.kind === "comet" || p.kind === "whale") { movePlace(p, dt); keepOffHull(s, p); }
+    if (MOVERS.includes(p.kind) && p.state !== "eaten") { movePlace(sys, p, dt); keepOffHull(s, p); }
     if (p.state === "done" || p.state === "eaten") {
       if (p.kind === "nebula" && Math.hypot(p.x - ship.pos.x, p.y - ship.pos.y) < p.r) ship.inNebula = true;
       continue;
@@ -223,6 +303,14 @@ export function updatePlaces(s: GameState, dt: number) {
     const d = Math.hypot(p.x - ship.pos.x, p.y - ship.pos.y);
     p.timer += dt;
     switch (p.kind) {
+      case "cloud": {
+        // Half caught and the rest scattered away from it: done (stragglers drift on as junk).
+        if (p.progress >= 0.5 && !s.flotsam.some((f) => f.place === p.id && Math.hypot(f.x - p.x, f.y - p.y) < p.r + 450)) {
+          for (const f of s.flotsam) if (f.place === p.id) { f.place = -1; f.life = Math.min(f.life, T.junkLife); }
+          finishPlace(s, p);
+        }
+        break;
+      }
       case "comet": {
         // Near the ship it sheds sparks along its tail (they drift on with some of its speed).
         if (p.count > 0 && d < T.cometActiveRange && p.timer >= T.cometEmit) {
@@ -364,36 +452,41 @@ export function updateGoal(s: GameState) {
   const prev = sys.goal, prevFor = sys.goalFor;
   const cur = sys.places.find((p) => p.id === prev) ?? null;
   let goal = -1, why: StarSystem["goalFor"] = "none";
-  const drop = s.passengers.filter((p) => p.want === "dropoff" && p.mode === "seated")
-    .map((p) => sys.places.find((x) => x.id === p.dest)).filter((x): x is Place => !!x && x.state !== "eaten")
-    .sort((a, b) => travel(a) - travel(b) || a.id - b.id)[0];
+  const drops = new Set(s.passengers.filter((p) => p.want === "dropoff" && p.mode === "seated")
+    .map((p) => sys.places.find((x) => x.id === p.dest)).filter((x): x is Place => !!x && x.state !== "eaten"));
   const boss = s.stop?.system === "boss";
   const over = s.jump.gauge / Math.max(1, s.jump.target) - 1;
   // In the middle of something: at a place you've started, or a passenger's planet close by.
   const busyHere = !!cur && ((prevFor === "visit" && atPlace(s, cur) && cur.state === "active" && placeWorth(s, cur) > 0)
     || (prevFor === "dropoff" && cur.state !== "eaten" && travel(cur) < 10));
-  const chasers = s.enemies.filter((e) => e.kind === "raider" && e.mode === "chase");
-  if (s.jump.full && !boss && (over >= 0.3 || s.devourer.timeLeft < 35 || !busyHere)) why = "jump";
-  else if (drop) { goal = drop.id; why = "dropoff"; }
-  else if (chasers.length && s.things.some((t) => t.kind === "gun")) {
-    const pl = sys.places.find((x) => x.id === chasers[0].place);
-    if (pl && pl.state !== "done" && pl.state !== "eaten") { goal = pl.id; why = "visit"; }
-  }
+  // The jump: full, and either well over, or time to make for the beacon, or nothing more ahead.
+  const myD = onRoute(sys, ship.x, ship.y).d;
+  const ahead = (p: Place) => onRoute(sys, p.x, p.y).d >= myD - 300;
+  const beaconSlack = frontTime(sys, sys.beacon.x, sys.beacon.y) - Math.hypot(sys.beacon.x - ship.x, sys.beacon.y - ship.y) / (T.shipSpeed * 0.7);
+  const more = sys.places.some((p) => placeWorth(s, p) > 0 && ahead(p) && frontTime(sys, p.x, p.y) > travel(p) + T.goalSpare);
+  if (s.jump.full && !boss && (over >= 0.3 || beaconSlack < T.beaconSpare || (!busyHere && !more))) why = "jump";
   if (why === "none" && goal < 0) {
-    let bv = 0;
+    let bv = 0, isDrop = false;
     for (const p of sys.places) {
-      const v0 = placeWorth(s, p);
+      // A passenger's planet competes with the places (taken in order along the route).
+      const drop = drops.has(p);
+      const v0 = drop ? T.dropWorth : placeWorth(s, p);
       if (v0 <= 0) continue;
+      // Full already: only places on the way (extra charge, more scrap at the jump).
+      if (s.jump.full && !boss && !ahead(p)) continue;
       const t = travel(p);
       const here = atPlace(s, p);
       if (frontTime(sys, p.x, p.y) < (here ? 0 : t) + T.goalSpare) continue;
-      let v = v0 - t / T.goalTravel;
+      let v = v0 - t / T.goalTravel - (ahead(p) ? 0 : T.goalBehind);
       if (p.id === prev) v += T.goalStick;
-      if (p.state === "active") v += T.goalActive;
-      if (v > bv || (v === bv && goal >= 0 && p.id < goal)) { bv = v; goal = p.id; }
+      if (p.state === "active" && p.progress >= 0.15) v += T.goalActive; // well started (not just brushed past)
+      if (v > bv || (v === bv && goal >= 0 && p.id < goal)) { bv = v; goal = p.id; isDrop = drop; }
     }
-    if (goal >= 0) why = "visit";
-    else if (s.devourer.timeLeft < T.frontNear + (prevFor === "run" ? 5 : 0)) why = "run";
+    // Passengers aboard and nothing else worth it: their planet anyway.
+    if (goal < 0 && drops.size) { const d = [...drops].sort((a, b) => travel(a) - travel(b) || a.id - b.id)[0]; goal = d.id; isDrop = true; }
+    if (goal >= 0) why = isDrop ? "dropoff" : "visit";
+    else if (s.jump.full && !boss) why = "jump";
+    else why = "run"; // nothing left to visit: on along the route, ahead of the dark
   }
   sys.goal = goal; sys.goalFor = why;
   for (const p of sys.places) {

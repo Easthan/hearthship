@@ -17,8 +17,11 @@ import { contextOf } from "./sim/crew.ts";
 import type { Act } from "./sim/crew.ts";
 import { gunWork } from "./sim/director.ts";
 import { hatchPoint, hatchReach, hatchWork } from "./sim/ferry.ts";
-import { HULL_REACH, NEIGHBORS4, hullGap, tileAt, tileCenter, tileOpen, toShip, wallSpot } from "./sim/grid.ts";
+import { HULL_REACH, NEIGHBORS4, SHIP_CENTER, hullGap, tileAt, tileCenter, tileOpen, toShip, wallSpot } from "./sim/grid.ts";
+import { cruiseVel } from "./sim/flight.ts";
+import { suggestAttach } from "./sim/hull.ts";
 import { navStep, pathLength } from "./sim/nav.ts";
+import { besideRoute, onRoute } from "./sim/route.ts";
 import { gauss, rand, seedRng } from "./sim/rng.ts";
 import { step } from "./sim/step.ts";
 import { gunCanAim, gunMuzzle, gunTargets, leadAngle } from "./sim/threats.ts";
@@ -88,6 +91,8 @@ export interface Brain {
   boxGoal: number;
   placeAt: { tx: number; ty: number } | null;
   readySent: boolean;
+  /** Boxes this bot gave up on this break (it couldn't get at them). */
+  skipBox: number[];
   lane: number;
   t: number;
 }
@@ -108,7 +113,7 @@ export function makeBrain(c: Crew, seed: number, level: BotLevel): Brain {
   const b: Brain = {
     crew: c.id, level, p: PROFILES[level], rng, task: { k: "idle" }, think: 0, holdFor: 0, tap: 0, aimNoise: 0,
     helmPlan: 0, goal: -1, goalT: 0, lastX: c.x, lastY: c.y, stuckT: 0, jiggle: 0, jx: 0, jy: 0,
-    boxGoal: -1, placeAt: null, readySent: false, lane: -1, t: 0,
+    boxGoal: -1, placeAt: null, readySent: false, skipBox: [], lane: -1, t: 0,
   };
   b.think = rand(b) * b.p.reaction;
   return b;
@@ -132,7 +137,7 @@ export function botInput(s: GameState, b: Brain, team: Team, dt: number): Input 
   const c = s.crew[b.crew];
   if (!c) return IDLE;
   b.t += dt;
-  if (s.phase !== "build") { b.readySent = false; b.boxGoal = -1; }
+  if (s.phase !== "build") { b.readySent = false; b.boxGoal = -1; b.skipBox.length = 0; }
   switch (s.phase) {
     case "system": return shipInput(s, b, team, c, dt);
     case "build": return buildInput(s, b, team, c, dt);
@@ -181,7 +186,7 @@ function valid(s: GameState, t: Task, c: Crew): boolean {
     case "patch": return s.damage.some((d) => d.id === t.id) && (c.carrying === "patch" || s.things.some((x) => x.kind === "patches"));
     case "snack": return s.passengers.some((p) => p.id === t.id && p.want === "snack");
     case "prise": return s.enemies.some((e) => e.id === t.id && e.mode === "latched" && e.hp > 0);
-    case "lever": return s.jump.full && s.stop?.system !== "boss";
+    case "lever": return !!s.system && (s.system.leverOpen || s.system.goalFor === "jump");
     case "crank": return s.ship.needle > 0.03 && !!s.things.find((x) => x.kind === "crank" && !x.shorted);
     case "ammo": { const g = thing(s, t.id); return !!g?.gun && g.gun.ammo < g.gun.maxAmmo; }
     case "buy": return s.boxes.some((x) => x.id === t.id && x.state === "offered" && s.ship.scrap >= x.price);
@@ -199,7 +204,10 @@ function candidates(s: GameState, c: Crew, b: Brain, team: Team): [Task, number]
   const m = s.moth, ship = s.ship;
   if (c.carryBox !== null) return [[{ k: "place" }, 100]];
 
-  if (s.jump.full && s.stop?.system !== "boss" && s.system?.goalFor === "jump") out.push([{ k: "lever" }, 95]);
+  // The jump: be at the lever as the ship reaches the beacon (or right away if it's open).
+  const sysJ = s.system;
+  if (sysJ && (sysJ.leverOpen || (sysJ.goalFor === "jump" && Math.hypot(sysJ.beacon.x - s.ship.pos.x, sysJ.beacon.y - s.ship.pos.y) < sysJ.beacon.r + 1800)))
+    out.push([{ k: "lever" }, 95]);
   const helm = s.things.find((t) => t.kind === "helm");
   if (helm && !helm.shorted) out.push([{ k: "helm" }, 80]);
 
@@ -471,6 +479,16 @@ function waitSpot(s: GameState, c: Crew): Vec {
 function placeInput(s: GameState, b: Brain, c: Crew, dt: number): Input {
   const box = s.boxes.find((x) => x.id === c.carryBox);
   if (!box || box.item === "repair") return IDLE;
+  if (box.item === "module") {
+    // A module: stand inside by the attach point's doorway, then tap.
+    const a = box.module ? suggestAttach(s, box.module) : null;
+    if (!a) { b.boxGoal = -1; return c.btnPrev ? IDLE : press; } // nowhere: put it down
+    const mid = a.door[Math.floor(a.door.length / 2)];
+    const dir = a.side === "right" ? [1, 0] : a.side === "left" ? [-1, 0] : [0, 1];
+    const sp = tileCenter(mid.tx - dir[0], mid.ty - dir[1]);
+    if (c.placeAttach !== a.id || !c.placeTile?.ok || Math.hypot(sp.x - c.x, sp.y - c.y) > 20) return walkTo(s, b, c, sp, dt);
+    return c.btnPrev ? IDLE : press;
+  }
   const kind = box.item;
   if (!b.placeAt || !canPlace(s, kind, b.placeAt.tx, b.placeAt.ty, null)) b.placeAt = suggestTile(s, kind, null);
   const at = b.placeAt;
@@ -507,6 +525,7 @@ function boxValue(s: GameState, b: Brain, box: Box): number {
   const n = (k: ThingKind) => s.things.filter((t) => t.kind === k).length + s.boxes.filter((x) => x.state === "owned" && x.item === k).length;
   const crew = s.crew.length;
   if (box.item === "repair") return s.ship.hull < s.ship.maxHull * 0.75 ? 12 : s.ship.hull < s.ship.maxHull * 0.9 ? 4 : 0;
+  if (box.item === "module") return box.module && suggestAttach(s, box.module) ? 9 : 0;
   if (box.item === "part") {
     if (!box.part) return 0;
     const free = s.parts.includes(null);
@@ -553,13 +572,14 @@ function buildInput(s: GameState, b: Brain, team: Team, c: Crew, dt: number): In
   if (c.carryBox !== null) return build.t > 60 ? (c.btnPrev ? IDLE : press) : placeInput(s, b, c, dt);
   // Pick a box: owned ones first (the kit, things picked up), then the free picks, then buys.
   const taken = new Set(team.brains.filter((x) => x !== b).map((x) => x.boxGoal));
-  const valid = (x: Box | undefined) => !!x && x.carriedBy === null && !taken.has(x.id)
+  const valid = (x: Box | undefined) => !!x && x.carriedBy === null && !taken.has(x.id) && !b.skipBox.includes(x.id)
     && (x.state === "owned" || ((build.freeLeft > 0 && x.from !== "trader") || s.ship.scrap >= x.price));
   if (!valid(s.boxes.find((x) => x.id === b.boxGoal))) b.boxGoal = -1;
   // Taking too long (a person would give up and leave it to the auto-place): ready up.
-  if (build.t > 45 && b.boxGoal < 0) return build.ready[c.id] ? IDLE : { ...IDLE, ready: true };
+  if ((build.t > 45 && b.boxGoal < 0) || build.t > 90) return build.ready[c.id] ? IDLE : { ...IDLE, ready: true };
   if (b.boxGoal < 0) {
-    const owned = s.boxes.filter((x) => x.state === "owned" && valid(x) && (x.item === "repair" || suggestTile(s, x.item) !== null));
+    const owned = s.boxes.filter((x) => x.state === "owned" && valid(x)
+      && (x.item === "repair" || (x.item === "module" ? !!x.module && suggestAttach(s, x.module) !== null : suggestTile(s, x.item) !== null)));
     if (owned.length) b.boxGoal = owned[0].id;
     else {
       const offers = s.boxes.filter((x) => x.state === "offered" && valid(x));
@@ -590,6 +610,10 @@ function buildInput(s: GameState, b: Brain, team: Team, c: Crew, dt: number): In
   if (ctx.k === "pickBox" && ctx.box === box.id) return c.btnPrev ? IDLE : press;
   if (ctx.k === "buy" && ctx.box === box.id) return c.buying === box.id || !c.btnPrev ? press : IDLE;
   if (ctx.k === "pickBox" || ctx.k === "buy") return walkTo(s, b, c, { x: box.x, y: box.y }, dt, 0.3);
+  // Something else is nearer to hand (a placed thing next to the box): step right onto the box,
+  // and if that doesn't do it, leave this box be.
+  if (Math.hypot(box.x - c.x, box.y - c.y) > 5) return walkTo(s, b, c, { x: box.x, y: box.y }, dt, 0.3);
+  b.skipBox.push(box.id); b.boxGoal = -1;
   return IDLE;
 }
 
@@ -616,29 +640,28 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
   }
   if (!a) b.helmPlan = 0;
 
-  // Run from the Devourer when the goal says so, or (last resort) when it's right behind us.
+  // The jump: make for the beacon at the route's end and stop there.
   const tl = s.devourer.timeLeft;
   const leaving = sys.goalFor === "jump";
-  if ((sys.goalFor === "run" || tl < b.p.flee || s.devourer.warning) && !leaving) {
+  const me = onRoute(sys, ship.pos.x, ship.pos.y);
+  const onAhead = (dist: number, lat = me.lat * 0.6) => besideRoute(sys, Math.min(sys.route.length, me.d + dist), lat);
+  if (leaving) {
+    team.plan = { kind: "none", place: -1, hatch: -1, near: false };
+    return fly(s, b, { x: sys.beacon.x, y: sys.beacon.y }, { x: 0, y: 0 }, tl < 20, 1);
+  }
+  // Run from the Devourer (last resort, when it's right behind us): on up the route, burning.
+  if (tl < b.p.flee || s.devourer.warning) {
     team.plan = { kind: "flee", place: -1, hatch: -1, near: false };
-    return fly(s, b, { x: ship.pos.x + sys.front.nx * 2000, y: ship.pos.y + sys.front.ny * 2000 }, { x: 0, y: 0 }, true);
+    return fly(s, b, onAhead(2000), { x: 0, y: 0 }, true);
   }
 
   // Pirates on our tail: fight them with the gun in front (moving, so their shots miss), or run.
   const chasers = s.enemies.filter((e) => e.kind === "raider" && e.mode === "chase");
-  if (chasers.length) {
+  // (They come to us: the gun deals with them while we carry on. Hurt badly or no gun: run on.)
+  if (chasers.length && (ship.hull < ship.maxHull * 0.4 || !s.things.some((t) => t.kind === "gun"))) {
     const r = nearest(chasers, ship.pos)!;
-    const g = s.things.find((t) => t.kind === "gun" && t.user !== null && !t.shorted);
-    const p = sys.places.find((x) => x.id === r.place);
-    team.plan = { kind: "pirates", place: p?.id ?? -1, hatch: -1, near: true };
-    if (g && ship.hull > ship.maxHull * 0.45) {
-      const gx = Math.cos(g.facing), gy = Math.sin(g.facing);
-      const side = Math.sin(b.t * 0.8) * 320;
-      return fly(s, b, { x: r.x - gx * 380 - gy * side, y: r.y - gy * 380 + gx * side }, { x: 0, y: 0 }, false, 1);
-    }
-    const home = p?.home ?? r;
-    const ax = ship.pos.x - home.x, ay = ship.pos.y - home.y, l = Math.hypot(ax, ay) || 1;
-    return fly(s, b, { x: ship.pos.x + (ax / l + sys.front.nx) * 1200, y: ship.pos.y + (ay / l + sys.front.ny) * 1200 }, { x: 0, y: 0 }, true);
+    team.plan = { kind: "pirates", place: r.place, hatch: -1, near: true };
+    return fly(s, b, onAhead(1500), { x: 0, y: 0 }, true);
   }
 
   // Head for the goal the rules picked (the one the TV shows), noticing a change after a moment.
@@ -646,15 +669,15 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
   else if ((b.goalT -= T.dt) <= 0 || !sys.places.some((p) => p.id === b.goal)) { b.goal = sys.goal; b.goalT = b.p.reaction; }
   const p = sys.places.find((x) => x.id === b.goal && x.state !== "eaten" && (x.state !== "done" || x.kind === "planet"));
   const h = serviceHatch(s);
-  if (!p || leaving) {
+  if (!p) {
     team.plan = { kind: "none", place: -1, hatch: -1, near: false };
-    // Nothing to do (or about to jump): ease ahead of the front, sweeping up loose scrap.
+    // Nothing to visit: on up the route, sweeping up loose scrap on the way.
     const junk = h ? nearest(s.flotsam.filter((f) => f.place < 0), hatchPoint(s, h)) : null;
     if (junk && Math.hypot(junk.x - ship.pos.x, junk.y - ship.pos.y) < 900) {
       const hp = hatchPoint(s, h!);
-      return fly(s, b, { x: junk.x - (hp.x - ship.pos.x), y: junk.y - (hp.y - ship.pos.y) }, { x: 0, y: 0 }, false, 0.45);
+      return fly(s, b, { x: junk.x - (hp.x - ship.pos.x), y: junk.y - (hp.y - ship.pos.y) }, { x: 0, y: 0 }, false, 0.6);
     }
-    return fly(s, b, { x: ship.pos.x + sys.front.nx * 600, y: ship.pos.y + sys.front.ny * 600 }, { x: 0, y: 0 }, false, 0.4);
+    return fly(s, b, onAhead(1200, 0), { x: 0, y: 0 }, tl < 40, 1);
   }
   team.plan.kind = sys.goalFor === "dropoff" && p.kind === "planet" ? "dropoff" : p.kind;
   const hOff = h ? { x: hatchPoint(s, h).x - ship.pos.x, y: hatchPoint(s, h).y - ship.pos.y } : { x: 0, y: 0 };
@@ -688,8 +711,9 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
       return fly(s, b, add(tgt, wob), { x: 0, y: 0 }, false, 0.8);
     }
     case "pod": case "trader": {
+      // They move: catch up, then hold the hatch beside them at their speed.
       const tgt = { x: p.x - hOff.x * 1.25, y: p.y - hOff.y * 1.25 };
-      return fly(s, b, add(tgt, { x: wob.x * 0.3, y: wob.y * 0.3 }), { x: 0, y: 0 }, false, 0.8);
+      return fly(s, b, add(tgt, { x: wob.x * 0.3, y: wob.y * 0.3 }), d < 900 ? p.vel : { x: 0, y: 0 }, d > 1600, 0.8);
     }
     case "comet": {
       const hp = h ? hatchPoint(s, h) : ship.pos;
@@ -734,7 +758,7 @@ function fly(s: GameState, b: Brain, tgt: Vec, match: Vec, burn: boolean, slow =
   const d = Math.hypot(dx, dy);
   // Steer round planets, the star, rocks, pods and traders (bumps don't hurt, but they waste time).
   const live = (p: Place) => p.state !== "done" && p.state !== "eaten";
-  const bodies: { x: number; y: number; r: number }[] = [sys.star, ...sys.places.filter((p) => p.kind === "planet"
+  const bodies: { x: number; y: number; r: number }[] = [...sys.places.filter((p) => p.kind === "planet"
     || ((p.kind === "rock" || p.kind === "pod" || p.kind === "trader") && live(p)))];
   let ax = 0, ay = 0;
   for (const bo of bodies) {
@@ -751,6 +775,26 @@ function fly(s: GameState, b: Brain, tgt: Vec, match: Vec, burn: boolean, slow =
     const tx = -oy / od, ty = ox / od, sgn = tx * dx + ty * dy >= 0 ? 1 : -1;
     ax += (tx * sgn + ox / od * 0.5) * k * 300; ay += (ty * sgn + oy / od * 0.5) * k * 300;
   }
+  // Hazards across the path: where will each be at its closest pass? Slide sideways out of the way.
+  // (A better pilot notices more of them.)
+  for (const hz of sys.hazards) {
+    const rx = hz.x - ship.pos.x, ry = hz.y - ship.pos.y;
+    if (Math.hypot(rx, ry) > HULL_REACH + hz.r + 1000) continue;
+    if (((hz.id * 7919 + b.crew * 104729) % 1000) / 1000 > 0.25 + 0.75 * b.p.dodge) continue;
+    const rvx = hz.vx - ship.vel.x, rvy = hz.vy - ship.vel.y, rv2 = rvx * rvx + rvy * rvy || 1;
+    const look = 3.5, tc = Math.max(0, Math.min(look, -(rx * rvx + ry * rvy) / rv2));
+    const px = rx + rvx * tc, py = ry + rvy * tc;
+    const gap = hullGap(SHIP_CENTER.x + px, SHIP_CENTER.y + py).d - hz.r;
+    const margin = 90;
+    if (gap > margin) continue;
+    // Away from the pass point, across the line it comes in on.
+    const rl = Math.sqrt(rv2), ux = rvx / rl, uy = rvy / rl;
+    let sx = -(px - ux * (px * ux + py * uy)), sy = -(py - uy * (px * ux + py * uy));
+    let sl = Math.hypot(sx, sy);
+    if (sl < 1) { sx = -uy; sy = ux; sl = 1; if ((sx * dx + sy * dy) < 0) { sx = -sx; sy = -sy; } }
+    const k = Math.min(1.6, (margin - gap) / (margin + hz.r)) * (0.5 + 0.5 * (1 - tc / look));
+    ax += (sx / sl) * k * 420; ay += (sy / sl) * k * 420;
+  }
   const top = T.shipSpeed * (burn ? T.burnMult : 1) * slow;
   const brake = Math.sqrt(2 * T.shipAccel * Math.max(0, d - 10)) * 0.75;
   // Keeping pace with something moving: ease in (no overshooting back and forth).
@@ -760,12 +804,12 @@ function fly(s: GameState, b: Brain, tgt: Vec, match: Vec, burn: boolean, slow =
   const full = T.shipSpeed * (burn ? T.burnMult : 1);
   const vm = Math.hypot(vx, vy);
   if (vm > full) { vx *= full / vm; vy *= full / vm; }
-  // The stick asks for a velocity (stick * top speed).
-  let sx = vx / full, sy = vy / full;
-  if (Math.hypot(sx, sy) < 0.06 && Math.hypot(ship.vel.x, ship.vel.y) > 15) {
-    // Hold position: a small stick against the drift.
-    sx = -ship.vel.x / full; sy = -ship.vel.y / full;
-  }
+  // The ship wants (its cruise along the route) + stick x top speed: ask for the difference.
+  const c = cruiseVel(s);
+  let sx = (vx - c.x) / full, sy = (vy - c.y) / full;
+  const sm = Math.hypot(sx, sy);
+  if (sm > 1) { sx /= sm; sy /= sm; }
+  if (sm < 0.06) { sx = 0.06 * (sx / (sm || 1)); sy = 0.06 * (sy / (sm || 1)); } // keep a hand on the stick
   return { sx, sy, btn: burn && Math.hypot(sx, sy) > 0.8, shout: false };
 }
 
@@ -786,6 +830,12 @@ function gunInput(s: GameState, b: Brain, g: Thing, dt: number): Input {
     if (t.kind === "raider") v += s.enemies.find((e) => e.id === t.id)?.aiming ? 25 : 18;
     if (t.kind === "moth") v += m && m.eyesOpen > 0 ? 30 : 8;
     if (t.kind === "rock") v += 4;
+    if (t.kind === "hazard") {
+      // Mines that woke up first, then whatever's in the way ahead.
+      const hz = s.system?.hazards.find((x) => x.id === t.id);
+      const ahead = s.system ? (t.x - s.ship.pos.x) * s.system.ahead.x + (t.y - s.ship.pos.y) * s.system.ahead.y : 0;
+      v += hz?.armed ? 22 : ahead > 0 ? 6 : -4;
+    }
     if (v > bv) { bv = v; best = t; }
   }
   if (!best) return { sx: Math.cos(g.facing), sy: Math.sin(g.facing), btn: false, shout: false };

@@ -54,6 +54,8 @@ export const T = {
   coastDrag: 0.35,
   /** A power socket next to the helm: engines x this. */
   engineBoost: 1.25,
+  /** Each engine module: top and cruise speed x (1 + this). */
+  engineModule: 0.1,
   /** The reactor needle in the red: engines sputter to x this. */
   sputter: 0.6,
   /** Bumping into a planet, the star or an ore rock: no damage, the ship bounces with this much of its speed. */
@@ -61,9 +63,40 @@ export const T = {
   /** Ship's world size for bumping into things (px radius around its center). */
   shipRadius: 300,
 
-  // ---- the star system
-  sysW: 9600,
+  // ---- the star system: a stretch of the journey (route.ts)
+  /** World width (px; the route runs up the middle, scenery out to the sides). */
+  sysW: 11000,
+  /** @deprecated (the old arena's height; a system is now its route's length plus both ends). */
   sysH: 6000,
+  /** The route's length (px) by system number; the boss system's is shorter. */
+  routeLen: { 1: 6800, 2: 7600, 3: 7600 } as Record<number, number>,
+  bossRoute: 4200,
+  /** Room (px) before the entry and past the beacon. */
+  routeEnds: 1400,
+  /** The route's bends: a point every `routeStep` px, wandering by up to `routeWind` each, at most `routeSway` from the middle. */
+  routeStep: 900,
+  routeWind: 280,
+  routeSway: 900,
+  /** The flyable lane's width (px): the ship stays within half of it from the route's middle line. */
+  routeWidth: 3600,
+  /** How far (px) the ship may back up behind the entry, or fly on past the beacon. */
+  routeBehind: 500,
+  routePast: 300,
+  /** The ship cruises along the route on its own (px/s; nobody at the helm: it keeps going), and
+   *  picks up or drops to that speed this quickly (px/s²). */
+  cruiseSpeed: 95,
+  cruiseAccel: 110,
+  /** The jump beacon at the route's end: pull the lever within this (px) of it. */
+  beaconR: 650,
+  /** Places sit between these shares of the route, this far (px) to the side of it. */
+  placeSpan: [0.26, 0.9] as [number, number],
+  sideOffset: [700, 1400] as [number, number],
+  /** The whale swims up the route this far to one side; planets sit this far out; scenery every ~this far. */
+  whaleLane: [350, 700] as [number, number],
+  planetLane: [1100, 1550] as [number, number],
+  sceneryEvery: 650,
+  /** The comet's loop across the route (px radii). */
+  cometLoop: [1300, 500] as [number, number],
   /** Where the ship arrives (x, from the side the Devourer comes from). */
   startX: 1300,
   /** Minimum gap between places (px between their edges): spread out, so each one is a trip. */
@@ -80,8 +113,8 @@ export const T = {
   /** Front speed (px/s) by system number. */
   frontSpeed: { 1: 48, 2: 52, 3: 55 } as Record<number, number>,
   /** The boss system: the front is the fight's clock. */
-  bossFrontLead: 45,
-  bossFrontSpeed: 36,
+  bossFrontLead: 40,
+  bossFrontSpeed: 38,
   /** "It's getting close" moment: seconds of distance. */
   frontNear: 30,
   /** The bite's wind-up: the warning starts this many seconds before the front reaches the ship
@@ -127,7 +160,12 @@ export const T = {
   catchSpeed: 300,
   /** Loose junk drifting about the system: one piece appears ahead of the ship every this many
    *  seconds per hatch (so there's catching to do while flying between places). */
-  junkEvery: 9,
+  junkEvery: 5,
+  /** Loose pieces' size (px radius): they never overlap the hull. Raiders' too. */
+  pieceR: 22,
+  /** A piece the hull bumps rolls along it at this speed (px/s, toward an open hatch). */
+  hullRoll: 160,
+  raiderR: 45,
   junkLife: 25,
   catchScrap: { scrap: 0.2, salvage: 0.2, ore: 0.3, spark: 0.2, loot: 0.5 } as Record<string, number>,
   hatchHold: 1.0,
@@ -142,6 +180,35 @@ export const T = {
 
   // ---- places (redesign §2): sizes, counts, rules
   cloudPieces: [9, 12] as [number, number],
+  /** A scrap cloud is done once this share of its pieces is caught. */
+  cloudDone: 0.75,
+  /** Strays (crews of 4+): one larva per this many seconds per crew member over 3, from this long after arriving. */
+  strayEvery: 20,
+  /** Hazard fields across the route (systems 1-2): route distance between fields by system, the
+   *  first one's distance, laid this far ahead of the ship, none in the last stretch. */
+  hazardGap: { 1: [650, 950], 2: [550, 800] } as Record<1 | 2, [number, number]>,
+  /** A hazard passing this close to the hull (px) without touching is a dodge (half Dodge power). */
+  hazardDodge: 110,
+  hazardFirst: 1500,
+  hazardAhead: 2200,
+  hazardEnd: 900,
+  hazardBehind: 1600,
+  /** Hull lost to a hazard hit (mines +1). */
+  hazardHit: 1,
+  /** Hazards alone never take the hull below this share of max. */
+  hazardFloor: 0.3,
+  /** Share of a field's pieces laid: a + b x crew (capped at 1). */
+  hazardKeep: [0.45, 0.2] as [number, number],
+  /** Debris lines leave a gap this wide; mines wake this close and drift this fast; ice cracks this close. */
+  debrisGap: 820,
+  mineWake: 380,
+  mineSpeed: 70,
+  iceCrack: 520,
+  strayAfter: 15,
+  /** Pods drift across the route at this speed, swinging out this far either side; traders sail on up it at this speed. */
+  podDrift: 38,
+  podSwing: 1500,
+  traderSpeed: 62,
   cloudR: 380,
   rockR: 150,
   rockHp: (sys: number) => 12 + 3 * sys,
@@ -158,11 +225,13 @@ export const T = {
   cometPieces: 26,
   cometPieceLife: 8,
   cometActiveRange: 1700,
-  whaleSpeed: 85,
-  /** The whale's loop (px radii): wide, so its flank moves at nearly its own pace. */
+  whaleSpeed: 78,
+  /** The whale's size (radius px; its body is drawn ~1.35x this long: bigger than the ship). */
+  whaleR: 420,
+  /** @deprecated (whales swim up the route now). */
   whaleLoop: [1500, 950] as [number, number],
   /** Pacing the whale: center to center (px; its body and the hull never overlap), and how close in speed. */
-  whalePace: [480, 980] as [number, number],
+  whalePace: [1080, 1750] as [number, number],
   whalePaceSpeed: 110,
   whaleSong: 18,
   whaleTuneEvery: 2.2,
@@ -181,7 +250,9 @@ export const T = {
   raiderHp: 5,
   raiderSpeed: 205,
   raiderAggro: 1050,
-  raiderLeash: 2500,
+  /** Pirates come out to meet the ship once it's this close to their patch (px). */
+  raiderSally: 2600,
+  raiderLeash: 3600,
   raiderOrbit: 470,
   raiderFire: 5.5,
   raiderAim: 1.5,
@@ -229,11 +300,15 @@ export const T = {
   startHull: 50,
   startScrap: 0,
   /** Jump targets by system number (before the crew factor). */
-  targets: { 1: 450, 2: 620, 3: 800 } as Record<number, number>,
+  targets: { 1: 400, 2: 560, 3: 800 } as Record<number, number>,
   targetScale: 1,
-  bossHp: 2300,
+  bossHp: 1500,
   /** The Moth arrives this long after you reach the last system. */
-  bossArrive: 20,
+  bossArrive: 12,
+  /** Her HP: the node's target x (1 + (crew factor - 1) x this): gentle growth with the crew. */
+  bossCrewScale: 0.7,
+  /** In her system the dark bites (no jump) and bites again every this many seconds you stay in it. */
+  bossBiteEvery: 6,
   clearScrap: { 1: 2, 2: 2, 3: 3 } as Record<number, number>,
   /** +1 scrap per this many seconds of front distance left when you jump. */
   timeScrapEvery: 20,
@@ -265,9 +340,15 @@ export const T = {
   portOffers: 5,
   portRepair: 20,
   /** Prices are small whole numbers, 1-5 (the TV shows one nut per scrap: no sums for kids). */
-  price: { helm: 0, core: 0, lever: 0, gun: 4, hatch: 3, crank: 2, ammo: 2, snacks: 2, patches: 2, socket: 3, lamp: 2, bunk: 1, part: 0 } as Record<ThingKind, number>,
+  price: { helm: 0, core: 0, lever: 0, gun: 4, hatch: 3, crank: 2, ammo: 2, snacks: 2, patches: 2, socket: 3, lamp: 2, bunk: 1, part: 0, module: 3 } as Record<ThingKind, number>,
   partPrice: { common: 2, rare: 4, legendary: 5 } as Record<Rarity, number>,
   repairBoxPrice: 2,
+  /** Modules (bolt-on rooms, hull.ts): price when offered, and how near (px) to an attach
+   *  point's doorway you must stand to bolt one on. */
+  modulePrice: 3,
+  /** A new gun or crank has a small trait this often ("quick"/"long" gun, "smooth" crank). */
+  traitChance: 0.35,
+  attachReach: 110,
 
   // ---- the goal (one at a time, picked by the rules: places.ts updateGoal)
   /** How much each place kind is worth heading for (before travel time). */
@@ -283,12 +364,24 @@ export const T = {
   traderBrowse: 12,
   /** At a place: within its radius plus this (px). */
   goalAt: 700,
+  /** A passenger's planet is worth this much as a goal (it competes with the places on the way). */
+  dropWorth: 7,
+  /** A place behind the ship (back toward the dark) is worth this much less. */
+  goalBehind: 1.5,
+  /** Full: make for the beacon once the front would reach it less than this many seconds after you could. */
+  beaconSpare: 25,
 
   // ---- director (§3.6, §3.7, redesign §3)
   hotTarget: (crew: number) => crew,
 
   // ---- the Lantern Moth (§8.3), adapted to the flying ship
   mothOrbit: 560,
+  /** Her size (wings' reach from her middle, px; the ship is 500-700 px across): bigger than the ship. */
+  mothR: 520,
+  /** Lunging or holding on she folds her wings: her middle stays this share of her size off the hull. */
+  mothFold: 0.45,
+  /** Shots hit her body within this of her middle. */
+  mothBody: 200,
   mothAttackEvery: 7,
   mothTell: 2,
   eyesWindow: 4,

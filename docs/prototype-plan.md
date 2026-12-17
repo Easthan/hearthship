@@ -145,3 +145,14 @@ Each helper adds a dated line here when it finishes a chunk.
   helper target. Scrap flies into the ship on placeDone and bigHaul, and bigSurge punches the
   camera and lights. v1-only view code was removed. Checked with crews of 2, 4 and 8 on seeds
   3, 7, 11 and 21, in every phase.
+- 17 Dec 2026: Rules v2, second pass (`sim/`, `bots.ts`, `headless.ts`). Each system is now a
+  journey: a winding route up the screen from the entry to a jump beacon, the ship cruising on
+  its own (the Helm steers, burns, eases off), places as detours beside it, parallax scenery and
+  a biome per system, and the Devourer coming up from behind on a countdown. Hazard fields
+  across the route (rocks, debris lines, mines, cracking ice) to steer through or shoot; pods
+  drift, traders sail on, pirates come out to meet you; strays chase big crews. The ship is
+  generated per run (five hull styles, bigger for big crews) and starts small; modules found or
+  bought are carried to attach points and bolted on (floor, walls, wall spots, +1 part slot).
+  Things carry look seeds and small traits. Idle-hands chores removed; prices are 1-5; a human
+  can take a station from a bot. `npm run sim`: 2 Normal win 48%, 2 Easy 23%, Hard >= Normal;
+  busy 86% at 2 crew but 56-68% at 4-8 (the open problem).

@@ -162,36 +162,36 @@ const rate = (xs: boolean[]) => (xs.length ? xs.filter(Boolean).length / xs.leng
 
 /** Written by hand after reading the numbers (kept here so reruns keep it). */
 const NOTES = `
-- **Difficulty is set in the Moth's system.** Nobody loses in systems 1-2 (about 1% of runs); every
-  loss is the boss system, either the hull (her gusts, lunges and larvae gnawing) or her system's
-  front arriving before she's down. Systems 1-2 make power for parts and scrap, and the Devourer
-  catches you in about a quarter of them (a small bite). That's the intended shape for a first
-  slice, but it means systems 1-2 have no real failure: worth a stronger bite or a scrap penalty
-  later if people coast.
-- **Bigger crews scale through the jump target and the places.** The jump target is x CREW_FACTOR
-  (2.0 at 4, 3.3 at 8) and places grow with crew (more cloud pieces, comet sparks, rock HP,
-  passengers per pod). 4 and 8 Normal win a bit more than 2 Normal (65% and 60% vs 47%). Easy bots
-  fall away fast at 8 (7%), because eight slow bots crowd the ship and miss the Moth's attacks.
-- **4 Hard wins less than 4 Normal (57% vs 65%).** 80% of its losses are the front arriving in
-  the boss system. Not traced yet; most likely a bot-planning quirk (how long they keep visiting
-  places before turning on her) rather than a rules problem. Left as is.
-- **Busy is high (83%) partly by design of the chores.** When a crew member has had nothing that
-  needs them for 2.5 s the director shorts a nearby thing for them to fix (a "chore", worth little
-  power). Loose scrap also drifts across the ship's path in every system so the hatch has work
-  between places. Without both, 4 and 8 crews sat idle about half the time.
-- **Some places are rarely done by bots**: traders (0.0 per system: bots dock but rarely buy),
-  ore rocks (0.1: parking beside a rock and shooting it takes a gun facing it), pirates (0.1:
-  bots mostly flee) and nebulas (soaking takes longer than the bots will wait). Clouds, pods,
-  comets and whales are done about every other visit. With people the mix will differ; the bot
-  planner is the weak link here.
-- **Hot things + problems <= crew holds only 30-60% of the time**: "hot" counts the helm and
-  every station that matters right now (guns with a target, hatches with something in reach, the
-  crank in the red), so with 2 crew it's often over. Problems alone (fires, breaches, shorts) stay
-  within crew size 100% of the time.
-- **Easy vs Normal vs Hard** differ in reaction time, aim, dodge and how well they pilot; the
-  toddler profile never wins (it presses at random), and a Normal bot carrying a toddler wins 7%.
-- Power by kind: Tune (the whale, the crank) and Catch (hatch work) lead at 2 crew; Repair grows
-  with crew because chores land on everyone.
+- **Each system is a journey now.** The ship enters at the bottom of a long winding route and
+  cruises up it on its own; places sit beside the route as detours (pods drift across it, traders
+  sail on up it, the whale swims along it, the comet loops over it, pirates come out to meet
+  you), and the jump beacon is at the far end. The Devourer comes up from behind. "Caught" is
+  now rare (about a fifth of systems 1-2) because the beacon gives the crew somewhere to be.
+- **Flying is never just cruising.** Hazard fields are laid across the route ahead every ~600-900
+  px (rock clusters, debris lines with one ship-wide gap, mines that wake and drift at you, ice
+  slabs that crack into shards). The Helm steers through them (a close pass is Dodge power), the
+  guns shoot them (Hit power), and a hit is one hull (mines two) with a chance of a fire, breach
+  or short. Hazards alone never take the hull below 30%, and small crews get thinner fields.
+  Most of the "rock" column in the damage table is hazard hits.
+- **Difficulty sits in the Moth's system**, as before: almost every loss is there (her hull damage
+  or her system's front arriving). A few runs (about 5%) are lost in system 2 to pirates plus
+  fires. 2 Normal wins about half, 2 Easy about a fifth, and Hard wins at least as often as Normal.
+- **Big crews win more.** 4 and 8 Normal win more often than 2 Normal even with the Moth's HP
+  scaled up with crew (T.bossCrewScale 0.7). That's acceptable for now (more hands, more power),
+  but it's the next knob if 6-8 player games feel easy.
+- **Busy is fine for 2 crew (~85%), low for big crews (~70% at 4, ~55% at 8).** The idle-hands
+  chores are gone; what fills hands now is real work: hazards (guns, repairs), junk drifting
+  across the route (hatch), strays (with 4+ crew the Devourer sheds larvae that chase the ship:
+  gun work, or a breach to fix), moving places to match speed with. With 8 crew there are more
+  people than stations most of the time, so a few bots wait; people will chat, swap and help.
+- **Bots now finish most places they try**: clouds (pieces that bump the hull roll along it to
+  an open hatch), comets, pirates and nebulas; rocks, pods and traders less often (traders sail
+  away and pods drift, and bots don't always catch them before the gauge is full).
+- **Modules**: pirates drop one as salvage and each break offers one (3 scrap); bots attach them.
+  The ship starts small (5-7 tiles wide for 1-3 crew, 9 for 6-8).
+- **Hot things + problems <= crew** is often over with 2 crew: "hot" counts the helm and every
+  station that matters right now, and on a journey something usually does. Problems alone stay
+  within crew size.
 `;
 
 export function report(results: RunResult[], runs: number, seconds: number): string {
@@ -201,7 +201,7 @@ export function report(results: RunResult[], runs: number, seconds: number): str
   const date = new Date().toISOString().slice(0, 10);
   L.push(`# Simulation report (rules v2)`, ``,
     `Generated ${date} by \`npm run sim\` (mockups/src/game/headless.ts): ${results.length} whole Sector 1 runs, ${runs} per crew config, seeds 1..${runs}, in ${seconds.toFixed(0)} s.`,
-    `Rules v2 (docs/redesign.md): a free-flying ship in star systems full of places, the Devourer's front sweeping across, a bare ship you build up in build breaks. Sector 1 = system 1 (calm), system 2 (a choice), the port, then the Moth's system.`,
+    `Rules v2 (docs/redesign.md): each star system is a journey up a winding route to a jump beacon, with places beside it, hazards across it and the Devourer coming up behind; a small, generated ship you build up (and bolt modules onto) in build breaks. Sector 1 = system 1 (calm), system 2 (a choice), the port, then the Moth's system.`,
     `Every crew member is a bot standing in for a player. Skill profiles are in src/game/bots.ts, every rule number in src/game/sim/tuning.ts. Run length is game time, build breaks and the fork included (bots build quickly; people will take longer).`, ``);
 
   // Headline.
@@ -222,7 +222,7 @@ export function report(results: RunResult[], runs: number, seconds: number): str
 
   // Systems.
   L.push(`## Systems: time, places, the Devourer`, ``,
-    `Per system played (all crews except toddlers). Flying = moving between places; exploring = at a place (inside its zone); still = sitting still elsewhere. Caught = the Devourer's front reached the ship (a bite, then a jump anyway; in the boss system it ends the run).`, ``,
+    `Per system played (all crews except toddlers). Flying = moving between places; exploring = at a place (inside its zone); still = sitting still elsewhere. Caught = the Devourer's front reached the ship (a bite, then a jump anyway; in the boss system it keeps biting every few seconds until her hull or yours is gone).`, ``,
     `| System | Played | Seconds, median | Flying | Exploring | Still | Places there | Places done | Gauge filled | Filled at, median s | Caught | Hull lost | Scrap |`,
     `|---|---|---|---|---|---|---|---|---|---|---|---|---|`);
   const adults = results.filter((r) => !r.cfg.includes("toddler"));

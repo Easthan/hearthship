@@ -1,9 +1,17 @@
 // The ship's floor grid (redesign §1): walls, floor, the delivery pad and the power line, in the
-// SHIP FRAME (layout px, ship's middle at SHIP_CENTER, nose up). The bare ship starts with only
-// these tiles plus the helm, the Core and its lever; everything else is placed on tiles.
+// SHIP FRAME (layout px, ship's middle at SHIP_CENTER, nose up). The ship's floor plan is made per
+// run from its seed (hull.ts: a few hull styles x widths x lengths, bigger for big crews) and grows
+// during the run as modules are bolted on. The grid is a fixed canvas (GRID_W x GRID_H tiles);
+// tiles outside the ship are "space".
 //
 //   tile (tx, ty): column tx 0..GRID_W-1 left to right, row ty 0..GRID_H-1 nose to stern.
 //   Its center: (GRID_X0 + (tx + 0.5) * TILE, GRID_Y0 + (ty + 0.5) * TILE).
+//
+// The current floor plan lives in the state (`state.hull.rows`); `useHull(state)` loads it into
+// this module (step() does it every tick; a view that only receives states should call it too).
+// The arrays and objects exported here (GRID, FIXED, LINE_TILES, PAD_TILES, WALL_SPOTS,
+// HULL_OUTLINE, HELM_SEAT, CORE_TILE) are updated IN PLACE when the plan changes; HULL_REACH
+// and HULL_KEY are live bindings.
 
 import type { GameState, ThingKind, TileKind, Vec } from "./types.ts";
 
@@ -13,42 +21,24 @@ export const SHIP_CENTER = { x: 880, y: 540 };
 /** Crew radius on the floor (px). */
 export const CREW_R = 16;
 
-/**
- * W wall, . floor, P delivery pad, | power line, H helm, C Core, L lever (fixed things stand on
- * floor tiles), space outside. Nose up.
- */
-const MAP = [
-  "  WWWWW  ",
-  " WW...WW ",
-  " W..H..W ",
-  " W.....W ",
-  "WW..|..WW",
-  "W...|...W",
-  "W...|...W",
-  "W...|...W",
-  "W..LC...W",
-  "W.......W",
-  "W.......W",
-  "W..PPP..W",
-  "WW.....WW",
-  " WWWWWWW ",
-];
-export const GRID_W = MAP[0].length;
-export const GRID_H = MAP.length;
+/** The canvas: room for the biggest ship plus modules on both sides and the stern. */
+export const GRID_W = 21;
+export const GRID_H = 24;
 export const GRID_X0 = SHIP_CENTER.x - (GRID_W * TILE) / 2;
 export const GRID_Y0 = SHIP_CENTER.y - (GRID_H * TILE) / 2;
 
+/**
+ * Floor-plan characters (state.hull.rows): W wall, . floor, P delivery pad, | power line,
+ * H helm, C Core, L lever (fixed things stand on floor tiles), space outside. Nose up.
+ */
+export const tileOfChar = (ch: string): TileKind =>
+  ch === "W" ? "wall" : ch === " " ? "space" : ch === "P" ? "pad" : ch === "|" ? "line" : "floor";
+
 /** Every tile's kind, row by row (index ty * GRID_W + tx). */
-export const GRID: TileKind[] = MAP.flatMap((row) => [...row].map((ch): TileKind =>
-  ch === "W" ? "wall" : ch === " " ? "space" : ch === "P" ? "pad" : ch === "|" ? "line" : "floor"));
+export const GRID: TileKind[] = new Array(GRID_W * GRID_H).fill("space");
 
 /** The fixed things' tiles. */
 export const FIXED: { kind: ThingKind; tx: number; ty: number }[] = [];
-MAP.forEach((row, ty) => [...row].forEach((ch, tx) => {
-  if (ch === "H") FIXED.push({ kind: "helm", tx, ty });
-  if (ch === "C") FIXED.push({ kind: "core", tx, ty });
-  if (ch === "L") FIXED.push({ kind: "lever", tx, ty });
-}));
 
 export const idx = (tx: number, ty: number) => ty * GRID_W + tx;
 export const inGrid = (tx: number, ty: number) => tx >= 0 && ty >= 0 && tx < GRID_W && ty < GRID_H;
@@ -60,17 +50,10 @@ export const isFloor = (k: TileKind) => k === "floor" || k === "pad" || k === "l
 /** Part of the ship (not space): what outside things hit. */
 export const isSolid = (k: TileKind) => k !== "space";
 
-/** The power line's tiles from the Core upward (slot 0 is nearest the Core). */
-export const LINE_TILES: { tx: number; ty: number }[] = (() => {
-  const out: { tx: number; ty: number }[] = [];
-  for (let ty = GRID_H - 1; ty >= 0; ty--) for (let tx = 0; tx < GRID_W; tx++) if (tileKind(tx, ty) === "line") out.push({ tx, ty });
-  return out;
-})();
-export const PAD_TILES: { tx: number; ty: number }[] = (() => {
-  const out: { tx: number; ty: number }[] = [];
-  for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) if (tileKind(tx, ty) === "pad") out.push({ tx, ty });
-  return out;
-})();
+/** The power line's tiles: the main line from the Core upward (slot 0 is nearest the Core), then
+ *  one slot per module in the order they were bolted on. */
+export const LINE_TILES: { tx: number; ty: number }[] = [];
+export const PAD_TILES: { tx: number; ty: number }[] = [];
 
 const D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]] as const;
 
@@ -89,18 +72,66 @@ export function wallSpot(tx: number, ty: number): { facing: number; ix: number; 
 }
 
 /** Every wall tile a gun or hatch can go on. */
-export const WALL_SPOTS: { tx: number; ty: number; facing: number; ix: number; iy: number }[] = (() => {
-  const out: { tx: number; ty: number; facing: number; ix: number; iy: number }[] = [];
-  for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) {
-    const w = wallSpot(tx, ty);
-    if (w) out.push({ tx, ty, ...w });
-  }
-  return out;
-})();
+export const WALL_SPOTS: { tx: number; ty: number; facing: number; ix: number; iy: number }[] = [];
 
 /** The helm's seat: the floor tile below the helm (the pilot sits there, facing up). */
-export const HELM_SEAT = (() => { const h = FIXED.find((f) => f.kind === "helm")!; return { tx: h.tx, ty: h.ty + 1 }; })();
-export const CORE_TILE = FIXED.find((f) => f.kind === "core")!;
+export const HELM_SEAT = { tx: 0, ty: 0 };
+export const CORE_TILE: { kind: ThingKind; tx: number; ty: number } = { kind: "core", tx: 0, ty: 0 };
+
+/** The hull's outline (SHIP FRAME): the edge of the solid tiles as one closed polygon, flat
+ *  x0, y0, x1, y1, ... going clockwise on screen. For drawing the ship's shape. */
+export const HULL_OUTLINE: number[] = [];
+/** The hull's furthest reach from the ship's middle (px): bodies further than this plus their
+ *  radius can't touch it (a cheap first test before hullGap). */
+export let HULL_REACH = 0;
+/** The loaded floor plan's key (state.hull.key): changes whenever the plan does. */
+export let HULL_KEY = "";
+
+/** The top (nose) and bottom (stern) of the hull, ship frame y. */
+let TOP_Y = 0, BOTTOM_Y = 0;
+export const shipTop = () => TOP_Y;
+export const shipBottom = () => BOTTOM_Y;
+
+/** Load a floor plan (rows of plan characters, GRID_H rows of GRID_W) into this module. */
+export function loadPlan(rows: readonly string[], key: string) {
+  if (key === HULL_KEY) return;
+  HULL_KEY = key;
+  FIXED.length = 0; LINE_TILES.length = 0; PAD_TILES.length = 0; WALL_SPOTS.length = 0;
+  const lineMain: { tx: number; ty: number }[] = [], lineMod: { tx: number; ty: number; n: number }[] = [];
+  for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) {
+    const ch = rows[ty]?.[tx] ?? " ";
+    GRID[idx(tx, ty)] = tileOfChar(ch === "|" || (ch >= "1" && ch <= "9") ? "|" : ch);
+    if (ch === "H") FIXED.push({ kind: "helm", tx, ty });
+    if (ch === "C") FIXED.push({ kind: "core", tx, ty });
+    if (ch === "L") FIXED.push({ kind: "lever", tx, ty });
+    if (ch === "|") lineMain.push({ tx, ty });
+    if (ch >= "1" && ch <= "9") lineMod.push({ tx, ty, n: ch.charCodeAt(0) });
+    if (ch === "P") PAD_TILES.push({ tx, ty });
+  }
+  lineMain.sort((a, b) => b.ty - a.ty || a.tx - b.tx);
+  lineMod.sort((a, b) => a.n - b.n);
+  LINE_TILES.push(...lineMain, ...lineMod.map(({ tx, ty }) => ({ tx, ty })));
+  for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) {
+    const w = wallSpot(tx, ty);
+    if (w) WALL_SPOTS.push({ tx, ty, ...w });
+  }
+  const h = FIXED.find((f) => f.kind === "helm")!, c = FIXED.find((f) => f.kind === "core")!;
+  HELM_SEAT.tx = h.tx; HELM_SEAT.ty = h.ty + 1;
+  CORE_TILE.tx = c.tx; CORE_TILE.ty = c.ty;
+  HULL_OUTLINE.length = 0;
+  HULL_OUTLINE.push(...traceOutline());
+  let reach = 0, top = Infinity, bottom = -Infinity;
+  for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) {
+    if (!isSolid(tileKind(tx, ty))) continue;
+    const x0 = GRID_X0 + tx * TILE, y0 = GRID_Y0 + ty * TILE;
+    for (const [x, y] of [[x0, y0], [x0 + TILE, y0], [x0, y0 + TILE], [x0 + TILE, y0 + TILE]]) reach = Math.max(reach, Math.hypot(x - SHIP_CENTER.x, y - SHIP_CENTER.y));
+    top = Math.min(top, y0); bottom = Math.max(bottom, y0 + TILE);
+  }
+  HULL_REACH = reach; TOP_Y = top; BOTTOM_Y = bottom;
+}
+
+/** Load the state's floor plan (cheap when it hasn't changed). */
+export function useHull(s: Pick<GameState, "hull">) { loadPlan(s.hull.rows, s.hull.key); }
 
 // ------------------------------------------------------------------ frames
 
@@ -120,14 +151,14 @@ export function hullDistance(x: number, y: number) {
   if (inHull(x, y)) return 0;
   const { tx, ty } = tileAt(x, y);
   let best = Infinity;
-  const R = 9;
+  const R = 12;
   for (let j = ty - R; j <= ty + R; j++) for (let i = tx - R; i <= tx + R; i++) {
     if (!isSolid(tileKind(i, j))) continue;
     const x0 = GRID_X0 + i * TILE, y0 = GRID_Y0 + j * TILE;
     const d = Math.hypot(Math.max(x0 - x, 0, x - x0 - TILE), Math.max(y0 - y, 0, y - y0 - TILE));
     if (d < best) best = d;
   }
-  if (best === Infinity) best = Math.hypot(x - SHIP_CENTER.x, y - SHIP_CENTER.y) - (GRID_H * TILE) / 2;
+  if (best === Infinity) best = Math.hypot(x - SHIP_CENTER.x, y - SHIP_CENTER.y) - HULL_REACH;
   return best;
 }
 
@@ -156,9 +187,6 @@ export function hullGap(x: number, y: number): { d: number; nx: number; ny: numb
   return { d: Math.hypot(dx, dy), nx: dx / l, ny: dy / l };
 }
 
-/** The hull's furthest reach from the ship's middle (px): bodies further than this plus their
- *  radius can't touch it (a cheap first test before hullGap). */
-export const HULL_REACH = Math.hypot((GRID_W * TILE) / 2, (GRID_H * TILE) / 2);
 
 /** A ship-frame point moved out (if needed) so a body of radius `need` there clears the hull. */
 export function clearOfHull(x: number, y: number, need: number): Vec {
@@ -236,11 +264,7 @@ export function reachableTiles(blocked: readonly number[], fromX: number, fromY:
 
 export const NEIGHBORS4 = D4;
 
-/**
- * The hull's outline (SHIP FRAME): the edge of the solid tiles as one closed polygon, flat
- * x0, y0, x1, y1, ... going clockwise on screen. For drawing the ship's shape.
- */
-export const HULL_OUTLINE: number[] = (() => {
+function traceOutline(): number[] {
   // Boundary edges between a solid tile and space, each as a directed edge with the solid on its right.
   const key = (x: number, y: number) => `${x},${y}`;
   const next = new Map<string, [number, number]>();
@@ -263,6 +287,17 @@ export const HULL_OUTLINE: number[] = (() => {
     if (dir !== prevDir) pts.push(GRID_X0 + cx * TILE, GRID_Y0 + cy * TILE); // keep corners only
     prevDir = dir;
     cur = key(nx, ny);
-  } while (cur !== start && ++guard < 1000);
+  } while (cur !== start && ++guard < 4000);
   return pts;
-})();
+}
+
+/** Until a game's plan is loaded: the classic 9 x 14 ship in the middle of the canvas (so
+ *  anything that reads the grid at load time has a ship to look at). */
+const CLASSIC = [
+  "  WWWWW  ", " WW...WW ", " W..H..W ", " W.....W ", "WW..|..WW", "W...|...W", "W...|...W",
+  "W...|...W", "W..LC...W", "W.......W", "W.......W", "W..PPP..W", "WW.....WW", " WWWWWWW ",
+];
+loadPlan(Array.from({ length: GRID_H }, (_, ty) => {
+  const r = CLASSIC[ty - 5] ?? "";
+  return (" ".repeat(6) + r).padEnd(GRID_W, " ").slice(0, GRID_W);
+}), "classic");

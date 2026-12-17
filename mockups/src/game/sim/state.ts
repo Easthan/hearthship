@@ -2,7 +2,8 @@
 
 import { bareShip } from "./build.ts";
 import { syncCompat } from "./compat.ts";
-import { PAD_TILES, nearestWalkable, tileCenter } from "./grid.ts";
+import { PAD_TILES, nearestWalkable, tileCenter, useHull } from "./grid.ts";
+import { makeHull, refreshAttach } from "./hull.ts";
 import { seedRng } from "./rng.ts";
 import { T } from "./tuning.ts";
 import { POWER_KINDS, SOCKET_IDS, STATION_IDS } from "./types.ts";
@@ -12,8 +13,8 @@ import { makeMap } from "./map.ts";
 /** Crew palette (kept clear of the power colors and the Devourer's purple). */
 export const CREW_COLORS = [0xd8343c, 0x2f55e0, 0xc08a10, 0x2f7d34, 0xb0308a, 0x3a3c46, 0x7a4a28, 0x8c1d4a];
 export const CREW_NAMES = ["Mia", "Dad", "Grandma", "Theo", "Ada", "Juno", "Pip", "Rook"];
-/** Where crew stand in the lobby: around the hold, tile (col, row). */
-const LOBBY_TILES = [[2, 9], [6, 9], [2, 10], [6, 10], [3, 6], [5, 6], [2, 12], [6, 12]];
+/** Where crew stand in the lobby: around the hold (tiles from the pad's middle). */
+const LOBBY_TILES = [[-2, -2], [2, -2], [-2, -1], [2, -1], [-1, -4], [1, -4], [-2, 0], [2, 0]];
 
 export function emptyStats(): CrewStats {
   const power = {} as Record<PowerKind, number>;
@@ -22,15 +23,15 @@ export function emptyStats(): CrewStats {
 }
 
 export function makeCrew(s: GameState, id: number, spec: CrewSpec): Crew {
-  const [tx, ty] = LOBBY_TILES[id % LOBBY_TILES.length];
-  const c = tileCenter(tx, ty);
+  const [dx, dy] = LOBBY_TILES[id % LOBBY_TILES.length];
+  const c = tileCenter(PAD_TILES[1].tx + dx, PAD_TILES[1].ty + dy);
   const at = nearestWalkable(s, c.x, c.y);
   return {
     id, name: spec.name, color: spec.color, control: spec.control, botLevel: spec.botLevel ?? null,
     x: at.x, y: at.y, facing: -Math.PI / 2, walking: false, carrying: null, carryBox: null, carryCell: null, buying: null,
     station: null, stationThing: null, job: null, working: false, hop: 0, hopV: 0, sinceShout: 99,
     btnPrev: false, btnHeld: 0, tookThisPress: false, pointer: { x: 0.5, y: 0.5 },
-    placeTile: null, action: "none", leave: false, helper: null, stats: emptyStats(),
+    placeTile: null, placeAttach: null, action: "none", leave: false, helper: null, stats: emptyStats(),
   };
 }
 
@@ -45,11 +46,9 @@ export function newGame(o: NewGameOptions): GameState {
   for (const id of STATION_IDS) stations[id] = { id, x: -999, y: -999, heat: 0, hot: false, user: null, progress: 0, shorted: false };
   const sockets = {} as Record<SocketId, Socket>;
   for (const id of SOCKET_IDS) sockets[id] = { id, x: -999, y: -999, cell: null };
-  const pad = tileCenter(PAD_TILES[1].tx, PAD_TILES[1].ty);
-
   const s: GameState = {
     version: 2, seed: o.seed, rng: seedRng(o.seed), tick: 0, time: 0, phase: "lobby", phaseTime: 0, nextId: 10,
-    crew: [], things: [], boxes: [], blocked: [], items: [], parts: [],
+    crew: [], hull: makeHull(seedRng(o.seed ^ 0x5eed5), Math.max(1, o.crew.length)), things: [], boxes: [], blocked: [], items: [], parts: [],
     ship: {
       hull: T.startHull, maxHull: T.startHull, scrap: T.startScrap, pos: { x: T.startX, y: T.sysH / 2 }, vel: { x: 0, y: 0 },
       stick: { x: 0, y: 0 }, burning: false, thrust: 0, needle: 0.1, needleHot: 0, sight: T.sight, inNebula: false, streak: 0, furnace: 0,
@@ -57,7 +56,7 @@ export function newGame(o: NewGameOptions): GameState {
       fuel: 0, vx: 0, drift: 0, cruise: 0, steer: 0, crates: 0, heavyCrates: 0, shield: 0,
     },
     core: { bank: [], sinceSurge: 0, autoAt: T.autoSurge, cap: T.coreCap },
-    beads: [], surge: null, jump: { gauge: 0, target: 1, full: false }, devourer: { dist: 0, timeLeft: 0, total: 0, warning: false, warn: 0 },
+    beads: [], surge: null, jump: { gauge: 0, target: 1, full: false }, devourer: { dist: 0, timeLeft: 0, total: 0, warning: false, warn: 0, clock: 0, clockTotal: 0 },
     stop: null, system: null, build: null, enemies: [], shots: [], flotsam: [], damage: [], passengers: [], moth: null,
     map: { nodes: [], current: -1, visited: [] }, fork: null,
     director: { hotNow: 0, hotTarget: 2, choreIn: 4, nextIn: 0, passengersLeft: 0, rockIn: 0, flotsamIn: 0 },
@@ -73,22 +72,43 @@ export function newGame(o: NewGameOptions): GameState {
     opts: { legendaries: o.legendaries ?? false, cozy: o.cozy ?? false },
     stations, sockets, cells: [], rocks: [], dock: null, shop: null,
   };
-  void pad;
+  useHull(s);
   bareShip(s);
+  refreshAttach(s);
   s.map = makeMap(s);
-  for (const spec of o.crew) addCrew(s, spec);
+  for (const spec of o.crew) addCrew(s, spec, false);
   syncCompat(s);
   return s;
 }
 
+/**
+ * (Re)make the starting ship for the crew size (lobby only: the floor plan depends on how many
+ * are aboard; it's fixed once the run starts). Crew go back to their lobby spots.
+ */
+export function remakeShip(s: GameState) {
+  if (s.phase !== "lobby") return;
+  const h = makeHull(s.hull.seed, Math.max(1, s.crew.length));
+  if (h.key === s.hull.key) return;
+  s.hull = h;
+  useHull(s);
+  bareShip(s);
+  refreshAttach(s);
+  for (const c of s.crew) {
+    const [dx, dy] = LOBBY_TILES[c.id % LOBBY_TILES.length];
+    const at = nearestWalkable(s, tileCenter(PAD_TILES[1].tx + dx, PAD_TILES[1].ty + dy).x, tileCenter(PAD_TILES[1].tx + dx, PAD_TILES[1].ty + dy).y);
+    c.x = at.x; c.y = at.y;
+  }
+}
+
 /** Add a crew member (lobby only; up to 8). Returns the new crew index, or -1. */
-export function addCrew(s: GameState, spec: Partial<CrewSpec> = {}): number {
+export function addCrew(s: GameState, spec: Partial<CrewSpec> = {}, remake = true): number {
   if (s.phase !== "lobby" || s.crew.length >= 8) return -1;
   const id = s.crew.length;
   s.crew.push(makeCrew(s, id, {
     name: spec.name ?? CREW_NAMES[id], color: spec.color ?? CREW_COLORS[id],
     control: spec.control ?? "human", botLevel: spec.botLevel,
   }));
+  if (remake) remakeShip(s);
   return id;
 }
 

@@ -13,23 +13,33 @@
 // Her x, y are WORLD FRAME; she moves on a sweep around the front half of the ship.
 
 import { hullHit, hurt } from "./damage.ts";
-import { GRID_Y0, SHIP_CENTER, hullDistance, nearestHullPoint, toShip, toWorld } from "./grid.ts";
+import { hullGap, HULL_REACH, SHIP_CENTER, clearOfHull, nearestHullPoint, shipTop, toShip, toWorld } from "./grid.ts";
 import { addBead, clutch } from "./power.ts";
 import { chance, pick, range } from "./rng.ts";
 import { spawnLarva } from "./threats.ts";
 import { T } from "./tuning.ts";
 import type { GameState, Moth, MothAttack } from "./types.ts";
 
-/** Her head's front is this far ahead of her center (px). */
-const HEAD = 112;
-const SWEEP_RX = 560, SWEEP_RY = 600, SWEEP_HALF = 1.5;
-/** Where she holds on during the grab (SHIP FRAME): just in front of the nose. */
-export const GRAB_SPOT = { x: SHIP_CENTER.x, y: GRID_Y0 - 120 };
+// She's bigger than the ship (T.mothR: her wings reach that far from her middle). Resting on her
+// sweep her whole wingspan clears the hull; lunging and holding on (wings folded back) her middle
+// still stays T.mothFold x her size plus a margin outside it. Nothing of her is drawn through the hull.
+const SWEEP_HALF = 1.5;
+/** How close her middle may come to the hull: circling (wings open) and lunging/grabbing (folded). */
+const restGap = () => T.mothR + T.hullClear;
+const foldGap = () => T.mothR * T.mothFold + T.hullClear;
+/** Her head's front is this far ahead of her middle (px). */
+const head = () => T.mothR * T.mothFold;
 
-/** Her place on the sweep, SHIP FRAME. */
+/** Where she holds on during the grab (SHIP FRAME): just in front of the nose. */
+export function grabSpot() { return clearOfHull(SHIP_CENTER.x, shipTop() - foldGap(), foldGap()); }
+/** @deprecated use grabSpot() (the hull changes during the run). */
+export const GRAB_SPOT = { x: SHIP_CENTER.x, y: SHIP_CENTER.y - 1000 };
+
+/** Her place on the sweep, SHIP FRAME: round the front half of the ship, wings clear of the hull. */
 function sweepSpot(orbit: number) {
   const th = -Math.PI / 2 + SWEEP_HALF * Math.sin(orbit * 0.9);
-  return { x: SHIP_CENTER.x + Math.cos(th) * SWEEP_RX, y: SHIP_CENTER.y + Math.sin(th) * SWEEP_RY };
+  const R = HULL_REACH + restGap();
+  return clearOfHull(SHIP_CENTER.x + Math.cos(th) * R, SHIP_CENTER.y + Math.sin(th) * R, restGap());
 }
 
 /** The closest she can come to the hull along the line from the ship's center through (x, y), SHIP FRAME. */
@@ -38,12 +48,11 @@ export function lungeSpot(x: number, y: number) {
   const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
   dy = Math.min(dy, 0.25);
   const l2 = Math.hypot(dx, dy); dx /= l2; dy /= l2;
-  for (let d = 200; d < 900; d += 8) {
-    const hx = SHIP_CENTER.x + dx * (d - HEAD), hy = SHIP_CENTER.y + dy * (d - HEAD);
-    if (hullDistance(hx, hy) >= 46) return { x: SHIP_CENTER.x + dx * d, y: SHIP_CENTER.y + dy * d };
-  }
-  return { x, y };
+  return clearOfHull(SHIP_CENTER.x + dx * 80, SHIP_CENTER.y + dy * 80, foldGap());
 }
+
+/** Her current gap to the hull, so she eases out to her resting gap instead of jumping. */
+function hullGapOf(x: number, y: number) { return hullGap(x, y).d; }
 
 function faceFrom(x: number, y: number) {
   const at = Math.atan2(SHIP_CENTER.y - y, SHIP_CENTER.x - x);
@@ -56,7 +65,7 @@ function faceFrom(x: number, y: number) {
 export function startBoss(s: GameState, hp: number) {
   const m: Moth = {
     x: s.ship.pos.x - 1600, y: s.ship.pos.y - 900, facing: 0, orbit: Math.PI * 1.1, hp, maxHp: hp, phase: 1,
-    attack: null, nextAttackIn: 5, eyesOpen: 0, grab: null, dust: 0, dark: { cockpit: 0, hold: 0 }, here: false,
+    attack: null, nextAttackIn: 5, eyesOpen: 0, grab: null, dust: 0, dark: { cockpit: 0, hold: 0 }, here: false, r: T.mothR,
   };
   s.moth = m;
 }
@@ -107,7 +116,7 @@ export function updateBoss(s: GameState, dt: number) {
     const back = a.stage === "tell" ? 1 + 160 / out : 1;
     tx = SHIP_CENTER.x + (spot.x - SHIP_CENTER.x) * back; ty = SHIP_CENTER.y + (spot.y - SHIP_CENTER.y) * back;
   }
-  if (m.grab) { tx = GRAB_SPOT.x; ty = GRAB_SPOT.y; }
+  if (m.grab) { const g = grabSpot(); tx = g.x; ty = g.y; }
   const k = Math.min(1, dt * (a?.kind === "lunge" && a.stage === "active" ? 6 : m.grab ? 3 : 1.5));
   // While lunging she commits to a spot in the world (so the ship can slip aside).
   const lunging = a?.kind === "lunge" && a.stage === "active";
@@ -115,6 +124,11 @@ export function updateBoss(s: GameState, dt: number) {
   const w = toWorld(s, nx, ny);
   if (lunging) { m.x += (w.x - m.x) * 0.5 * k; m.y += (w.y - m.y) * 0.5 * k; }
   else { m.x = w.x; m.y = w.y; }
+  // Never through the hull (the ship may have flown into her).
+  {
+    const q = toShip(s, m.x, m.y), c = clearOfHull(q.x, q.y, m.grab || a?.kind === "lunge" ? foldGap() : Math.min(restGap(), Math.max(foldGap(), hullGapOf(q.x, q.y))));
+    const cw = toWorld(s, c.x, c.y); m.x = cw.x; m.y = cw.y;
+  }
   const nowShip = toShip(s, m.x, m.y);
   m.facing = m.grab ? Math.PI / 2 : faceFrom(nowShip.x, nowShip.y);
 
@@ -167,7 +181,7 @@ export function updateBoss(s: GameState, dt: number) {
     case "lunge": {
       const slipped = manned && a.slip >= 70;
       const f = Math.atan2(SHIP_CENTER.y - nowShip.y, SHIP_CENTER.x - nowShip.x);
-      const hit = nearestHullPoint(nowShip.x + Math.cos(f) * HEAD, nowShip.y + Math.sin(f) * HEAD);
+      const hit = nearestHullPoint(nowShip.x + Math.cos(f) * head(), nowShip.y + Math.sin(f) * head());
       const inX = hit.x + (SHIP_CENTER.x - hit.x) * 0.12, inY = hit.y + (SHIP_CENTER.y - hit.y) * 0.12;
       if (slipped) addBead(s, "dodge", helmer, inX, inY);
       else hullHit(s, inX, inY, T.lungeDamage, "moth", { breach: 0.7, fire: 0.3 });
@@ -201,7 +215,8 @@ function updateGrab(s: GameState, m: Moth, dt: number) {
   const burning = !!helm && helm.user !== null && !helm.shorted && s.ship.burning;
   const cutters = s.crew.filter((c) => c.job?.kind === "hatch" && c.working);
   const at = toShip(s, m.x, m.y);
-  const holding = Math.hypot(at.x - GRAB_SPOT.x, at.y - GRAB_SPOT.y) < T.grabSettle;
+  const gs = grabSpot();
+  const holding = Math.hypot(at.x - gs.x, at.y - gs.y) < T.grabSettle;
   if (holding && burning && cutters.length >= T.grabCutters(s.crew.length)) g.progress += dt / T.grabCut;
   if (g.progress >= 1 || g.t >= T.grabTime) {
     const free = g.progress >= 1;
@@ -209,7 +224,7 @@ function updateGrab(s: GameState, m: Moth, dt: number) {
       const by = [helm!.user!, ...cutters.slice(0, T.grabCutters(s.crew.length)).map((c) => c.id)];
       clutch(s, "grab", by, SHIP_CENTER.x, SHIP_CENTER.y);
       s.events.push({ type: "grabFree", by });
-    } else hullHit(s, SHIP_CENTER.x, GRID_Y0 + 40, T.lungeDamage, "moth", { breach: 0.5 });
+    } else hullHit(s, SHIP_CENTER.x, shipTop() + 40, T.lungeDamage, "moth", { breach: 0.5 });
     m.grab = null;
     m.eyesOpen = free ? T.eyesWindow : 0;
     m.nextAttackIn = attackEvery(s);

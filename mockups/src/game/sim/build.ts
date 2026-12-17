@@ -14,9 +14,10 @@ import {
   CORE_TILE, FIXED, GRID_H, GRID_W, HELM_SEAT, LINE_TILES, NEIGHBORS4, PAD_TILES, SHIP_CENTER, TILE, WALL_SPOTS,
   distToTile, idx, inGrid, nearestWalkable, reachableTiles, tileAt, tileCenter, tileKind, walkable as walkableAt, wallSpot,
 } from "./grid.ts";
-import { pickWeighted } from "./rng.ts";
+import { MODULE_KINDS, attachModule, holdRow, moduleBox, refreshAttach, suggestAttach } from "./hull.ts";
+import { chance, int, pickWeighted } from "./rng.ts";
 import { T } from "./tuning.ts";
-import type { Box, Crew, GameState, Input, Thing, ThingKind } from "./types.ts";
+import type { Box, Crew, GameState, Input, ModuleKind, Thing, ThingKind, ThingTrait } from "./types.ts";
 
 export const WALL_KINDS: readonly ThingKind[] = ["gun", "hatch"];
 export const FLOOR_KINDS: readonly ThingKind[] = ["crank", "ammo", "snacks", "patches", "socket", "lamp", "bunk"];
@@ -25,7 +26,7 @@ export const isWallKind = (k: ThingKind) => k === "gun" || k === "hatch";
 // ------------------------------------------------------------------ things
 
 /** Make a thing on a tile (doesn't add it to the state). */
-export function makeThing(s: GameState, kind: ThingKind, tx: number, ty: number, part: PartId | null = null, id?: number): Thing {
+export function makeThing(s: GameState, kind: ThingKind, tx: number, ty: number, part: PartId | null = null, id?: number, look = 0, trait: ThingTrait | null = null): Thing {
   const c = tileCenter(tx, ty);
   let facing = -Math.PI / 2, ax = c.x, ay = c.y;
   if (isWallKind(kind)) {
@@ -42,7 +43,7 @@ export function makeThing(s: GameState, kind: ThingKind, tx: number, ty: number,
     id: id ?? s.nextId++, kind, tx, ty, x: c.x, y: c.y, facing, ax, ay, fixed: kind === "helm" || kind === "core" || kind === "lever",
     part, slot,
     gun: kind === "gun" ? { yaw: facing, ammo: T.ammoPerBox, maxAmmo: T.ammoPerBox, cooldown: 0, fired: false, want: facing, trigger: false } : null,
-    dark: false, powered: false, user: null, progress: 0, shorted: false, heat: 0, hot: false, needsYou: false,
+    dark: false, powered: false, user: null, progress: 0, shorted: false, heat: 0, hot: false, needsYou: false, look, trait,
   };
 }
 
@@ -56,7 +57,9 @@ export function refreshLayout(s: GameState) {
   for (const t of s.things) if (blocks(t)) blocked[idx(t.tx, t.ty)] = 1;
   s.blocked = blocked;
   s.parts = LINE_TILES.map((lt) => s.things.find((t) => t.kind === "part" && t.tx === lt.tx && t.ty === lt.ty)?.part ?? null);
+  for (const t of s.things) if (t.kind === "part") t.slot = LINE_TILES.findIndex((lt) => lt.tx === t.tx && lt.ty === t.ty);
   refreshPowered(s);
+  if (s.hull) refreshAttach(s);
 }
 
 /** A lit socket boosts the things on the 8 tiles around it. */
@@ -145,7 +148,7 @@ export function placeTileFor(s: GameState, c: Crew, kind: ThingKind, moving: num
 export function suggestTile(s: GameState, kind: ThingKind, moving: number | null = null): { tx: number; ty: number } | null {
   const others = s.things.filter((t) => t.id !== moving);
   const near = (k: ThingKind) => others.filter((t) => t.kind === k);
-  const hold = { x: SHIP_CENTER.x, y: tileCenter(0, 9).y };
+  const hold = { x: SHIP_CENTER.x, y: tileCenter(0, holdRow()).y };
   let cands: { tx: number; ty: number }[];
   if (isWallKind(kind)) cands = WALL_SPOTS.map((w) => ({ tx: w.tx, ty: w.ty }));
   else if (kind === "part") cands = LINE_TILES.slice();
@@ -166,7 +169,7 @@ export function suggestTile(s: GameState, kind: ThingKind, moving: number | null
       case "hatch": {
         // A side of the hold, away from other hatches and guns.
         const side = Math.abs(Math.cos(w!.facing)) > 0.9 ? 3 : 0;
-        return 10 + side - Math.abs(ty - 9) * 0.6 + Math.min(4, minDist(tx, ty, near("hatch").map((g) => ({ x: g.x, y: g.y }))) * 0.8)
+        return 10 + side - Math.abs(ty - holdRow()) * 0.6 + Math.min(4, minDist(tx, ty, near("hatch").map((g) => ({ x: g.x, y: g.y }))) * 0.8)
           - (near("gun").some((g) => Math.abs(g.tx - tx) + Math.abs(g.ty - ty) <= 1) ? 3 : 0);
       }
       case "part": return 10 - LINE_TILES.findIndex((t) => t.tx === tx && t.ty === ty);
@@ -207,12 +210,32 @@ function padSpot(i: number, n: number) {
 }
 
 export function newBox(s: GameState, item: Box["item"], from: Box["from"], part: PartId | null = null, price = 0): Box {
-  return { id: s.nextId++, item, part, price, state: from === "kit" || from === "moved" ? "owned" : "offered", from, x: 0, y: 0, carriedBy: null, thing: null, buy: 0, trader: -1 };
+  // Each new thing gets its own look; guns and cranks sometimes a small trait.
+  const look = item === "repair" ? 0 : int(s, 1, 0x7fffffff);
+  const trait: ThingTrait | null = item === "gun" && chance(s, T.traitChance) ? (chance(s, 0.5) ? "quick" : "long")
+    : item === "crank" && chance(s, T.traitChance) ? "smooth" : null;
+  return {
+    id: s.nextId++, item, part, price, state: from === "kit" || from === "moved" ? "owned" : "offered", from, x: 0, y: 0, carriedBy: null,
+    thing: null, buy: 0, trader: -1, module: null, look, trait,
+  };
 }
 
 /** Lay boxes out on the delivery pad. */
 export function putOnPad(boxes: Box[]) {
   boxes.forEach((b, i) => { const p = padSpot(i, boxes.length); b.x = p.x; b.y = p.y; });
+}
+
+/** Which module to offer: what the ship lacks most. */
+function pickModule(s: GameState): ModuleKind {
+  const has = (k: ModuleKind) => s.hull.modules.filter((m) => m.kind === k).length;
+  const n = (kind: ThingKind) => s.things.filter((t) => t.kind === kind).length;
+  return pickWeighted(s, MODULE_KINDS, (k) => {
+    const w: Record<ModuleKind, number> = {
+      deck: s.crew.length >= 5 ? 2 : 1, gunBay: n("gun") < 2 ? 2 : 0.7, hatchBay: n("hatch") < 2 ? 2 : 0.7, hold: 1, lounge: 1,
+      engine: has("engine") ? 0.5 : 1.5, mast: n("lamp") ? 0.4 : 1,
+    };
+    return w[k] / (1 + has(k));
+  });
 }
 
 /** Draw parts for an offer (no legendaries unless allowed), avoiding repeats. */
@@ -283,6 +306,8 @@ export function startBuild(s: GameState, kind: "kit" | "break" | "port") {
     fresh.push(...makeOffers(s, kind === "port" ? T.portOffers : T.offers(s.crew.length), "offer"));
     free = T.freePicks(s.crew.length) + (kind === "port" ? 1 : 0);
     if (kind === "port") fresh.push(newBox(s, "repair", "offer", null, T.repairBoxPrice));
+    // A bolt-on room (the ship grows): one each break while there's somewhere to put it.
+    if (s.hull.attach.length) fresh.push(moduleBox(s, pickModule(s), int(s, 1, 0x7fffffff), "offer", T.modulePrice));
   }
   putOnPad(fresh);
   s.boxes.push(...fresh);
@@ -313,7 +338,12 @@ export function updateBuild(s: GameState, inputs: readonly Input[], dt: number):
 /** The break is over: owned boxes nobody placed go on sensible tiles; offers not taken go away. */
 export function finishBuild(s: GameState) {
   for (const c of s.crew) if (c.carryBox !== null) dropBox(s, c);
-  for (const box of s.boxes.filter((x) => x.state === "owned" && x.item !== "repair")) {
+  // Modules first (they make room), then the rest.
+  for (const box of s.boxes.filter((x) => x.state === "owned" && x.item === "module" && x.module)) {
+    const a = suggestAttach(s, box.module!);
+    if (a && attachModule(s, a.id, box.module!, box.look, box.look % 3)) s.boxes = s.boxes.filter((x) => x !== box);
+  }
+  for (const box of s.boxes.filter((x) => x.state === "owned" && x.item !== "repair" && x.item !== "module")) {
     const kind = box.item as ThingKind;
     const tile = suggestTile(s, kind);
     if (!tile) continue;
@@ -368,7 +398,7 @@ export function placeBoxAt(s: GameState, box: Box, tx: number, ty: number, by: n
   if (box.item === "repair") return null;
   const kind = box.item;
   if (!canPlace(s, kind, tx, ty)) return null;
-  const t = makeThing(s, kind, tx, ty, box.part, box.thing ?? undefined);
+  const t = makeThing(s, kind, tx, ty, box.part, box.thing ?? undefined, box.look, box.trait);
   s.things.push(t);
   s.boxes = s.boxes.filter((b) => b !== box);
   const c = s.crew[by];
@@ -388,7 +418,7 @@ export function pickUpThing(s: GameState, c: Crew, t: Thing) {
   if (t.fixed) return;
   s.things = s.things.filter((x) => x !== t);
   const box = newBox(s, t.kind, "moved", t.part);
-  box.thing = t.id;
+  box.thing = t.id; box.look = t.look; box.trait = t.trait;
   box.carriedBy = c.id;
   box.x = c.x; box.y = c.y;
   s.boxes.push(box);

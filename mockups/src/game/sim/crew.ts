@@ -12,6 +12,7 @@
 // - Boxes: tap to take one (a free pick or yours), hold to buy one, tap facing a free tile to
 //   place it. In a build break, tap facing a placed thing to pick it up and move it.
 
+import { attachFor, attachModule } from "./hull.ts";
 import { canPlace, dropBox, isWallKind, nearThing, pickUpThing, placeBoxAt, placeTileFor, takeBox } from "./build.ts";
 import { finishRepair, holdFor } from "./damage.ts";
 import { hatchWork, doHatch, serve } from "./ferry.ts";
@@ -98,6 +99,7 @@ export function contextOf(s: GameState, c: Crew): { icon: ButtonIcon; act: Act; 
   let bestBox: Box | null = null, bb = BOX_REACH;
   for (const b of s.boxes) {
     if (b.carriedBy !== null) continue;
+    if (b.item === "module" && !inBuild(s)) continue; // modules are bolted on in build breaks
     const d = Math.hypot(b.x - c.x, b.y - c.y);
     if (d < bb) { bb = d; bestBox = b; }
   }
@@ -129,7 +131,7 @@ export function contextOf(s: GameState, c: Crew): { icon: ButtonIcon; act: Act; 
   for (const t of s.things) {
     if (t.shorted) continue;
     switch (t.kind) {
-      case "lever": if (s.jump.full && s.stop?.system !== "boss") offer(t, "lever", job("lever", t), "lever"); break;
+      case "lever": if (s.system?.leverOpen) offer(t, "lever", job("lever", t), "lever"); break;
       case "core": offer(t, "bolt", job("core", t), "surge"); break;
       case "crank": offer(t, "crank", job("crank", t), "crank"); break;
       case "helm": if (free(t)) offer(t, "wheel", { k: "take", thing: t.id }, "take-helm"); break;
@@ -248,9 +250,16 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
     c.btnPrev = inp.btn;
 
     // Carrying a box: where would it go?
+    c.placeAttach = null;
     if (c.carryBox !== null) {
       const box = s.boxes.find((b) => b.id === c.carryBox);
-      if (box && box.item !== "repair") { box.x = c.x; box.y = c.y; c.placeTile = placeTileFor(s, c, box.item, null); }
+      if (box && box.item === "module") {
+        box.x = c.x; box.y = c.y;
+        // A module: the attach point whose doorway you stand by (its ghost shows there).
+        const a = attachFor(s, c.x, c.y);
+        c.placeAttach = a ? a.id : null;
+        c.placeTile = a ? { ...tileAt(a.x, a.y), ok: a.ok && s.phase === "build" } : null;
+      } else if (box && box.item !== "repair") { box.x = c.x; box.y = c.y; c.placeTile = placeTileFor(s, c, box.item, null); }
       else c.placeTile = null;
     } else c.placeTile = null;
 
@@ -336,7 +345,7 @@ function press(s: GameState, c: Crew, sx: number, sy: number) {
     c.facing = Math.atan2(sy, sx);
     if (c.carryBox !== null) {
       const box = s.boxes.find((b) => b.id === c.carryBox);
-      if (box && box.item !== "repair") c.placeTile = placeTileFor(s, c, box.item, null);
+      if (box && box.item !== "repair" && box.item !== "module") c.placeTile = placeTileFor(s, c, box.item, null);
     }
   }
   const { act } = contextOf(s, c);
@@ -406,6 +415,14 @@ function press(s: GameState, c: Crew, sx: number, sy: number) {
       const b = s.boxes.find((x) => x.id === c.carryBox);
       const pt = c.placeTile;
       if (!b || !pt?.ok || b.item === "repair") return;
+      if (b.item === "module") {
+        if (c.placeAttach === null || !b.module || s.phase !== "build") return;
+        if (!attachModule(s, c.placeAttach, b.module, b.look, b.look % 3)) return;
+        s.boxes = s.boxes.filter((x) => x !== b);
+        c.carryBox = null; c.placeTile = null; c.placeAttach = null; c.stats.placed++;
+        s.log.placed++;
+        return;
+      }
       if (!canPlace(s, b.item, pt.tx, pt.ty)) return;
       placeBoxAt(s, b, pt.tx, pt.ty, c.id);
       return;
@@ -451,7 +468,7 @@ function work(s: GameState, c: Crew, sx: number, sy: number, dt: number) {
       if (!t || !nearThing(c, t) || t.shorted || s.phase !== "system") return;
       t.user = c.id;
       if (s.ship.needle <= 0.02) return;
-      s.ship.needle = Math.max(0, s.ship.needle - T.needleCrank * rate);
+      s.ship.needle = Math.max(0, s.ship.needle - T.needleCrank * (t.trait === "smooth" ? 1.2 : 1) * rate);
       t.progress += rate / T.tuneEvery;
       c.working = true;
       if (t.progress >= 1) { t.progress = 0; addBead(s, "tune", c.id, t.x, t.y); }
@@ -469,7 +486,7 @@ function work(s: GameState, c: Crew, sx: number, sy: number, dt: number) {
     }
     case "lever": {
       const t = thing();
-      if (!t || !nearThing(c, t) || !s.jump.full || s.phase !== "system") return;
+      if (!t || !nearThing(c, t) || !s.system?.leverOpen || s.phase !== "system") return;
       t.user = c.id;
       t.progress = Math.min(1, t.progress + dt / T.leverHold);
       c.working = true;

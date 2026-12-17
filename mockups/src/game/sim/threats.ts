@@ -8,16 +8,18 @@
 
 import { isWallKind } from "./build.ts";
 import { hullHit, hurt, spawnDamage } from "./damage.ts";
-import { WALL_SPOTS, TILE, hullDistance, inHull, tileCenter, toShip, toWorld } from "./grid.ts";
+import { WALL_SPOTS, TILE, clearOfHull, hullDistance, inHull, tileCenter, toShip, toWorld } from "./grid.ts";
 import { spawnPiece } from "./ferry.ts";
 import { finishPlace, hitRock, markActive } from "./places.ts";
+import { shootHazard } from "./hazards.ts";
 import { addBead } from "./power.ts";
-import { pick, range } from "./rng.ts";
+import { chance, pick, range } from "./rng.ts";
 import { T } from "./tuning.ts";
 import type { Enemy, EnemyKind, GameState, Place, Thing, Vec } from "./types.ts";
 
 const ENEMY_R: Record<EnemyKind, number> = { raider: 28, leech: 20, larva: 16 };
-export const MOTH_R = 90;
+/** Shots hit her body: this far from her middle (px). */
+export const MOTH_R = T.mothBody;
 const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
 // ------------------------------------------------------------------ guns
@@ -30,7 +32,7 @@ export function gunMuzzle(s: GameState, g: Thing): Vec {
 /** Can this gun point that way? It covers the half facing out, plus a little either side. */
 export const gunCanAim = (g: Thing, a: number) => Math.abs(angDiff(a, g.facing)) <= Math.PI / 2 + T.gunArcSlack;
 
-export interface Target { x: number; y: number; vx: number; vy: number; r: number; kind: "raider" | "larva" | "rock" | "moth"; id: number }
+export interface Target { x: number; y: number; vx: number; vy: number; r: number; kind: "raider" | "larva" | "rock" | "moth" | "hazard"; id: number }
 
 /** Things guns can shoot at (WORLD FRAME, velocity relative to the world). */
 export function gunTargets(s: GameState): Target[] {
@@ -43,6 +45,10 @@ export function gunTargets(s: GameState): Target[] {
     if (p.kind !== "rock" || p.state === "done" || p.state === "eaten") continue;
     if (Math.hypot(p.x - s.ship.pos.x, p.y - s.ship.pos.y) > s.ship.sight) continue;
     out.push({ x: p.x, y: p.y, vx: 0, vy: 0, r: p.r, kind: "rock", id: p.id });
+  }
+  for (const h of s.system?.hazards ?? []) {
+    if (h.gone || Math.hypot(h.x - s.ship.pos.x, h.y - s.ship.pos.y) > s.ship.sight) continue;
+    out.push({ x: h.x, y: h.y, vx: h.vx, vy: h.vy, r: h.r, kind: "hazard", id: h.id });
   }
   const m = s.moth;
   if (m?.here) out.push({ x: m.x, y: m.y, vx: 0, vy: 0, r: MOTH_R, kind: "moth", id: -1 });
@@ -78,12 +84,12 @@ export function updateGuns(s: GameState, dt: number) {
     const turn = T.gunTurn * dt;
     gun.yaw = g.facing + u + Math.max(-turn, Math.min(turn, wu - u));
     if (gun.trigger && gun.ammo > 0 && gun.cooldown <= 0) {
-      gun.cooldown = T.fireInterval / (g.powered ? T.socketFireRate : 1);
+      gun.cooldown = T.fireInterval * (g.trait === "quick" ? 0.8 : 1) / (g.powered ? T.socketFireRate : 1);
       gun.ammo--;
       gun.fired = true;
       const x = from.x + Math.cos(gun.yaw) * 20, y = from.y + Math.sin(gun.yaw) * 20;
       s.shots.push({ id: s.nextId++, from: "ship", x, y, vx: Math.cos(gun.yaw) * T.shotSpeed + s.ship.vel.x, vy: Math.sin(gun.yaw) * T.shotSpeed + s.ship.vel.y,
-        life: T.shotLife, damage: 1, closest: 999, by: g.user });
+        life: T.shotLife * (g.trait === "long" ? 1.25 : 1), damage: 1, closest: 999, by: g.user });
       s.events.push({ type: "shot", x, y, angle: gun.yaw });
     }
   }
@@ -114,6 +120,12 @@ export function updateShots(s: GameState, dt: number) {
         if (Math.hypot(p.x - sh.x, p.y - sh.y) > p.r + T.shotRadius) continue;
         sh.life = 0;
         hitRock(s, p, by(), sh.x, sh.y);
+        break;
+      }
+      if (sh.life > 0 && sys) for (const h of sys.hazards) {
+        if (h.gone || Math.hypot(h.x - sh.x, h.y - sh.y) > h.r + T.shotRadius) continue;
+        sh.life = 0;
+        shootHazard(s, h, by(), sh.x, sh.y);
         break;
       }
       const m = s.moth;
@@ -200,9 +212,27 @@ export function spawnLarva(s: GameState, x: number, y: number) {
   return e;
 }
 
+/**
+ * Strays: with 4 or more crew, the Devourer sheds larvae that chase the ship up the route (from
+ * behind, off to a side), in systems 1-2 (the Moth brings her own). Gun work on the way in, a
+ * gnawing breach to fix or a larva to prise off if one gets through.
+ */
+function updateStrays(s: GameState, dt: number) {
+  const sys = s.system, extra = s.crew.length - 3;
+  if (!sys || extra <= 0 || s.moth || !s.stop || s.stop.t < T.arrival + T.strayAfter) return;
+  if (s.enemies.filter((e) => e.kind === "larva").length >= extra) return;
+  if (!chance(s, (dt * extra) / T.strayEvery)) return;
+  const ahead = sys.ahead, side = chance(s, 0.5) ? 1 : -1;
+  const back = range(s, 900, 1300), off = range(s, 500, 900) * side;
+  const x = s.ship.pos.x - ahead.x * back - ahead.y * off, y = s.ship.pos.y - ahead.y * back + ahead.x * off;
+  spawnLarva(s, x, y);
+  s.events.push({ type: "stray", x, y });
+}
+
 export function updateEnemies(s: GameState, dt: number) {
   const ship = s.ship.pos;
   const sys = s.system;
+  updateStrays(s, dt);
   for (const e of s.enemies) {
     e.hurt += dt;
     e.aiming = false;
@@ -210,7 +240,8 @@ export function updateEnemies(s: GameState, dt: number) {
       const p = sys?.places.find((x) => x.id === e.place);
       const home = p?.home ?? { x: e.x, y: e.y };
       const toShip_ = Math.hypot(ship.x - e.x, ship.y - e.y);
-      if (e.mode === "guard" && (toShip_ < T.raiderAggro || Math.hypot(ship.x - home.x, ship.y - home.y) < T.raiderAggro)) {
+      // They come out to meet you when you cross their patch.
+      if (e.mode === "guard" && (toShip_ < T.raiderAggro || Math.hypot(ship.x - home.x, ship.y - home.y) < T.raiderSally)) {
         e.mode = "chase";
         if (p && p.state === "waiting") markActive(s, p);
       }
@@ -243,6 +274,8 @@ export function updateEnemies(s: GameState, dt: number) {
       e.vx += ((dx / d) * Math.min(sp, d * 2) - e.vx) * k;
       e.vy += ((dy / d) * Math.min(sp, d * 2) - e.vy) * k;
       e.x += e.vx * dt; e.y += e.vy * dt;
+      // Never through the hull: they swerve round it.
+      { const q = toShip(s, e.x, e.y), c = clearOfHull(q.x, q.y, T.raiderR + T.hullClear); if (c.x !== q.x || c.y !== q.y) { const w = toWorld(s, c.x, c.y); e.x = w.x; e.y = w.y; } }
       e.facing = e.mode === "chase" ? Math.atan2(ship.y - e.y, ship.x - e.x) : Math.atan2(e.vy, e.vx);
     } else if (e.mode === "approach") {
       const at = toWorld(s, e.latchX, e.latchY);

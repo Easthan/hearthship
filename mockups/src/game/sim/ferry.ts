@@ -8,7 +8,7 @@
 // Flotsam is WORLD FRAME; hatches, passengers and beads are SHIP FRAME.
 
 import { makeOffers, putOnPad, thingsOf } from "./build.ts";
-import { GRID_H, GRID_W, TILE, idx, tileAt, tileCenter, tileKind, tileOpen, toShip, toWorld } from "./grid.ts";
+import { GRID_H, GRID_W, HULL_REACH, SHIP_CENTER, TILE, clearOfHull, idx, tileAt, tileCenter, tileKind, tileOpen, toShip, toWorld } from "./grid.ts";
 import { navStep } from "./nav.ts";
 import { finishPlace, markActive } from "./places.ts";
 import { addBead, clutch } from "./power.ts";
@@ -148,7 +148,11 @@ function catchPiece(s: GameState, f: Flotsam, by: number, h: Thing) {
   if (pl.kind === "cloud") {
     pl.progress = pl.caught / Math.max(1, pl.count);
     if (pl.state === "waiting") markActive(s, pl);
-    if (!s.flotsam.some((x) => x.place === pl.id)) finishPlace(s, pl);
+    // Most of it caught: done (stragglers drift on as loose junk).
+    if (pl.progress >= T.cloudDone || !s.flotsam.some((x) => x.place === pl.id)) {
+      for (const x of s.flotsam) if (x.place === pl.id) { x.place = -1; x.life = Math.min(x.life, T.junkLife); }
+      finishPlace(s, pl);
+    }
   }
   if (pl.kind === "comet" && pl.caught === T.bigHaul) {
     // Chasing a comet with the helm and catching at the hatch: a two-person moment.
@@ -247,15 +251,15 @@ export function spawnPiece(s: GameState, kind: Flotsam["kind"], x: number, y: nu
  *  Loose junk turns up ahead of the ship now and then (more with more hatches). */
 export function updateFlotsam(s: GameState, dt: number) {
   const nh = s.things.filter((t) => t.kind === "hatch").length;
-  if (nh && s.stop && s.stop.t >= T.arrival && chance(s, (dt * nh) / T.junkEvery)) {
-    const v = s.ship.vel, sp = Math.hypot(v.x, v.y);
-    const fx = sp > 40 ? v.x / sp : range(s, -1, 1), fy = sp > 40 ? v.y / sp : range(s, -1, 1);
-    const ahead = range(s, 600, 1000), side = range(s, -350, 350);
+  // Loose junk drifting along the route ahead of the ship (there's catching to do on the way).
+  if (nh && s.stop && s.stop.t >= T.arrival && s.system && chance(s, (dt * Math.min(3, nh) * (s.crew.length >= 5 ? 1.5 : 1)) / T.junkEvery)) {
+    const fx = s.system.ahead.x, fy = s.system.ahead.y;
+    const ahead = range(s, 650, 1100), side = range(s, -450, 450);
     const x = s.ship.pos.x + fx * ahead - fy * side, y = s.ship.pos.y + fy * ahead + fx * side;
-    const sys = s.system;
-    if (sys && x > 100 && y > 100 && x < sys.w - 100 && y < sys.h - 100) spawnPiece(s, "scrap", x, y, range(s, -15, 15), range(s, -15, 15), -1, T.junkLife);
+    spawnPiece(s, "scrap", x, y, range(s, -15, 15), range(s, -15, 15), -1, T.junkLife);
   }
   const hatches = thingsOf(s, "hatch").filter((h) => !h.shorted).map((h) => ({ h, p: hatchPoint(s, h), r: hatchReach(h), open: h.user !== null }));
+  const bumped: [Flotsam, Thing][] = [];
   for (const f of s.flotsam) {
     // Loose pieces slow down a little (cloud pieces barely move).
     const damp = f.kind === "spark" ? 0.25 : f.kind === "scrap" ? 0.6 : 0.1;
@@ -272,10 +276,34 @@ export function updateFlotsam(s: GameState, dt: number) {
       }
     }
     f.x += f.vx * dt; f.y += f.vy * dt;
+    // Never through the hull: a piece the ship bumps into rolls along the outside, toward an
+    // open hatch if there is one (so it's caught), else off to the side (no snowplough).
+    {
+      const q = toShip(s, f.x, f.y);
+      if (Math.hypot(q.x - SHIP_CENTER.x, q.y - SHIP_CENTER.y) < HULL_REACH + T.pieceR + 4) {
+        const c = clearOfHull(q.x, q.y, T.pieceR);
+        if (c.x !== q.x || c.y !== q.y) {
+          const nx = c.x - q.x, ny = c.y - q.y, l = Math.hypot(nx, ny) || 1;
+          const w = toWorld(s, c.x, c.y); f.x = w.x; f.y = w.y;
+          // Bumped by the hull: with a hatch held open it rolls along to it and in (caught by
+          // whoever holds the hatch); otherwise it's pushed aside (not carried along).
+          const hn = hatches.filter((h) => h.open).sort((a, b) => Math.hypot(a.p.x - f.x, a.p.y - f.y) - Math.hypot(b.p.x - f.x, b.p.y - f.y))[0];
+          if (hn && hn.h.user !== null && Math.hypot(f.vx - s.ship.vel.x, f.vy - s.ship.vel.y) < T.catchSpeed * 2) bumped.push([f, hn.h]);
+          else {
+            const tx = -ny / l, ty = nx / l;
+            const sgn = (f.vx - s.ship.vel.x) * tx + (f.vy - s.ship.vel.y) * ty >= 0 ? 1 : -1;
+            const push = Math.max(0, (s.ship.vel.x * nx + s.ship.vel.y * ny) / l) + 10;
+            f.vx = (nx / l) * push + tx * sgn * 60;
+            f.vy = (ny / l) * push + ty * sgn * 60;
+          }
+        }
+      }
+    }
     f.spin += dt * 0.8;
     f.life -= dt;
     f.seen = Math.hypot(f.x - s.ship.pos.x, f.y - s.ship.pos.y) <= s.ship.sight;
   }
+  for (const [f, h] of bumped) if (s.flotsam.includes(f)) { s.events.push({ type: "hatchOpened", by: h.user! }); catchPiece(s, f, h.user!, h); }
   const sys = s.system;
   s.flotsam = s.flotsam.filter((f) => f.life > 0 && (!sys || (f.x * sys.front.nx + f.y * sys.front.ny >= sys.front.edge)));
 }

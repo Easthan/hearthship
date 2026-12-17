@@ -1,9 +1,9 @@
 // Finding the way around the ship's floor grid: distance fields over open tiles (8-connected, no
 // cutting corners past blocked tiles), used by passengers and by bots to turn "go there" into a
 // stick direction. The layout changes only when things are placed, so fields are cached by the
-// layout (`state.blocked`) and goal tile, outside the state (pure geometry: safe for determinism).
+// floor plan (grid.HULL_KEY), the layout (`state.blocked`) and goal tile, outside the state (pure geometry: safe for determinism).
 
-import { GRID_H, GRID_W, TILE, idx, inGrid, isFloor, tileAt, tileCenter, tileKind, walkable } from "./grid.ts";
+import { GRID_H, GRID_W, HULL_KEY, TILE, idx, inGrid, isFloor, tileAt, tileCenter, tileKind, walkable } from "./grid.ts";
 import type { GameState } from "./types.ts";
 
 const fields = new Map<string, Int32Array>();
@@ -17,7 +17,7 @@ function open(blocked: readonly number[], tx: number, ty: number) {
 /** Distance field (tenths of a tile) to a goal tile. The goal may be blocked (a thing): then the
  *  field leads to the open tiles around it. */
 function field(s: GameState, gx: number, gy: number): Int32Array {
-  const key = `${s.blocked.join("")}|${gx},${gy}`;
+  const key = `${HULL_KEY}|${s.blocked.join("")}|${gx},${gy}`;
   let f = fields.get(key);
   if (f) return f;
   f = new Int32Array(GRID_W * GRID_H).fill(FAR);

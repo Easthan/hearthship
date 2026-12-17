@@ -13,7 +13,8 @@
 //                the whole ship.
 //   WORLD FRAME  the star system around it: `system.places`, the ship's position `ship.pos`,
 //                enemies, shots, flotsam (floating scrap), the Moth, the Devourer's front. A
-//                system is `system.w` x `system.h` px (about 9600 x 6000: ~5 x 5.5 screens).
+//                system is `system.w` x `system.h` px: a tall strip (about 11000 x 9000) holding
+//                one winding ROUTE up the screen (see THE JOURNEY below).
 //
 //   world = ship.pos + (shipFrame - SHIP_CENTER)        shipFrame = world - ship.pos + SHIP_CENTER
 //   (grid.ts: toWorld / toShip). The camera follows ship.pos (renderer's job).
@@ -24,10 +25,31 @@
 //
 // THE LOOP: lobby -> launch -> build (starter kit) -> system 1 -> jump -> build -> fork ->
 //   system 2 -> jump -> build at the port -> fork -> system 3 (the Lantern Moth arrives) -> won/lost.
-//   `phase` says which. In a "system" the crew fly around, visit places, make power; when the
-//   jump gauge is full the lever glows and holding it jumps. The Devourer's dark front sweeps
-//   across the system; if it reaches the ship it bites a little hull and you jump anyway (in the
-//   boss system it ends the run).
+//   `phase` says which. In a "system" the ship cruises up the route, the crew visit places beside
+//   it and make power; at the jump beacon (route's far end) with the gauge full the lever opens
+//   (`system.leverOpen`) and holding it jumps. The Devourer's dark front comes up from behind;
+//   if it reaches the ship it bites a little hull and you jump anyway (the lever opens anywhere
+//   once it's winding up, if the gauge is full). In the boss system the bite repeats every few
+//   seconds instead, and the run is lost only when the hull is gone.
+//
+// THE JOURNEY: `system.route` {pts (WORLD polyline from the bottom entry up to the beacon),
+//   width (the lane; soft walls), length}; `system.beacon` {x, y, r}; `system.progress` 0..1
+//   along it; `system.ahead` (unit vector of the route at the ship); `system.atBeacon`. The ship
+//   cruises forward on its own (T.cruiseSpeed); the Helm steers, burns or eases off. Places sit
+//   beside the route as detours; `system.scenery` (planets, moons, belts, wrecks, a far star) is
+//   parallax decoration with `depth`; `system.biome` + `system.look` + `Place.seed` seed the art.
+//   `devourer.clock` / `clockTotal`: a countdown (only ever goes down) to the front reaching the
+//   beacon. The star is far-off scenery now (no collision).
+//
+// THE SHIP is generated per run: `hull` {seed, style, width, length, rows (the merged plan, one
+//   string per row of the GRID_W x GRID_H canvas), key (changes whenever the plan changes),
+//   modules, attach}. The view calls grid.useHull(state) and rebuilds its ship mesh when
+//   `hull.key` changes; GRID / tileKind / WALL_SPOTS / LINE_TILES / HULL_OUTLINE then describe
+//   this ship. MODULES (bolt-on rooms) arrive as boxes (`box.module` = their kind; Thing kind
+//   "module" only ever appears as a box): carry one to an attach point (`crew.placeAttach`, the
+//   ghost; `hull.attach[i].ok` / `why` say whether it fits) and place it: the floor and walls
+//   merge, new wall spots appear, +1 part slot. Boxes and things carry `look` (an art seed) and
+//   sometimes a `trait` (guns: quick/long, cranks: smooth).
 //
 // WHAT TO DRAW, by phase (the renderer's checklist):
 //   always   grid (GRID / tileKind in grid.ts: walls, floor, the pad, the power line),
@@ -44,7 +66,8 @@
 //   won/lost `log` for the logbook card.
 //
 // EXCITEMENT: `events` (one tick's worth) include "bigSurge", "jump", "bigHaul", "placeDone",
-// "pirateDown", "whaleSong", "placed", "frontNear", "frontWarn": celebrate them (camera push,
+// "pirateDown", "whaleSong", "placed", "frontNear", "frontWarn", "beacon", "moduleOn",
+// "salvage", "stray": celebrate them (camera push,
 // sound, buzz). "frontWarn" is the bite's wind-up (>= 2 s before it can land: `devourer.warn`).
 //
 // CLARITY: ONE GOAL AT A TIME: `system.goal` / `goalFor` (and `Place.goal`, `Place.needsYou`)
@@ -145,6 +168,8 @@ export type ThingKind =
   | "helm" | "core" | "lever" // fixed: the ship starts with these
   | "gun" | "hatch" // on wall tiles
   | "crank" | "ammo" | "snacks" | "patches" | "socket" | "lamp" | "bunk" // on floor tiles
+  /** Only ever a Box's item (a bolt-on room, `box.module`): placed at an attach point, never a Thing. */
+  | "module"
   | "part"; // on power-line tiles
 export const THING_KINDS: readonly ThingKind[] = ["helm", "core", "lever", "gun", "hatch", "crank", "ammo", "snacks", "patches", "socket", "lamp", "bunk", "part"];
 
@@ -220,6 +245,81 @@ export interface Thing {
   hot: boolean;
   /** Pulse it: it matters right now and nobody is on it. */
   needsYou: boolean;
+  /** Procedural look seed (the view builds a unique-looking piece from parts with it; the same
+   *  thing keeps it when moved). 0 for the fixed things. */
+  look: number;
+  /** One small named trait (guns and cranks only, sometimes): "quick" gun fires 20% faster,
+   *  "long" gun's shots fly 25% further, "smooth" crank cools 20% faster. null = plain. */
+  trait: ThingTrait | null;
+}
+
+export type ThingTrait = "quick" | "long" | "smooth";
+
+// ------------------------------------------------------------------ the hull (procedural, grows)
+
+export type HullStyle = "dart" | "barge" | "round" | "hauler" | "winged";
+/**
+ * Bolt-on rooms found and earned during the run (hull.ts). Each adds floor, wall spots on its
+ * outer wall and one part slot, and brings something: gunBay a gun box, hatchBay a hatch box,
+ * hold an ammo crate, lounge a bunk, mast a lamp, engine +speed, deck just room.
+ */
+export type ModuleKind = "deck" | "gunBay" | "hatchBay" | "hold" | "lounge" | "engine" | "mast";
+
+/** Where a module can bolt on (SHIP FRAME tiles). Recomputed whenever the ship changes. */
+export interface AttachPoint {
+  /** Index in `hull.attach` (changes when the hull does). */
+  id: number;
+  side: "left" | "right" | "stern";
+  /** The module's rectangle if it goes here: top-left tile and size (tiles, including its walls;
+   *  it shares the hull's wall column/row, which opens up as the doorway). */
+  tx: number; ty: number; w: number; h: number;
+  /** Outward direction (rad, screen): right 0, stern PI/2, left PI. */
+  rot: number;
+  /** The hull wall tiles that become the doorway. */
+  door: { tx: number; ty: number }[];
+  /** The doorway's middle (SHIP FRAME px): carry a module here (within T.attachReach) to place it. */
+  x: number; y: number;
+  /** Free to use now. `why` when not: "wallThing" (a gun or hatch on that wall: move it first),
+   *  "doorway" (something inside blocks the way in). */
+  ok: boolean;
+  why: "" | "wallThing" | "doorway";
+}
+
+/** A module bolted onto the hull. */
+export interface ShipModule {
+  id: number;
+  kind: ModuleKind;
+  /** Procedural look seed, and its layout variant 0..2 (where its part slot sits). */
+  look: number;
+  variant: number;
+  side: AttachPoint["side"];
+  /** Its rectangle (tiles, including walls), outward direction (rad), doorway tiles, floor tiles
+   *  and its part slot (a line tile). */
+  tx: number; ty: number; w: number; h: number;
+  rot: number;
+  door: { tx: number; ty: number }[];
+  tiles: { tx: number; ty: number }[];
+  slot: { tx: number; ty: number };
+}
+
+/**
+ * The ship's floor plan: generated per run from `seed` (style, width, length; bigger for big
+ * crews), then grown by modules. THE MERGED GRID is `rows` (GRID_H strings of GRID_W chars:
+ * W wall, . floor, P pad, | main power line, 1-9 module part slots (line tiles), H helm,
+ * C Core, L lever, space). grid.ts's tileKind/GRID/WALL_SPOTS/LINE_TILES/HULL_OUTLINE follow it
+ * (call grid.useHull(state) when a new state arrives; `key` changes whenever `rows` do, so the
+ * view can rebuild the hull mesh then).
+ */
+export interface Hull {
+  /** The ship's seed (its shape; the view can use it for the hull's look too). */
+  seed: number;
+  style: HullStyle;
+  /** The starting ship's interior width (tiles) and rows. */
+  width: number; length: number;
+  rows: string[];
+  key: string;
+  modules: ShipModule[];
+  attach: AttachPoint[];
 }
 
 /**
@@ -248,6 +348,11 @@ export interface Box {
   buy: number;
   /** Trader wares: the trader place's id. */
   trader: number;
+  /** item "module": which room it is. null otherwise. */
+  module: ModuleKind | null;
+  /** Procedural look seed (the thing or module it becomes keeps it), and its trait (guns, cranks). */
+  look: number;
+  trait: ThingTrait | null;
 }
 
 /** The current build break (between systems, untimed, like PlateUp's night). */
@@ -339,6 +444,9 @@ export interface Crew {
   pointer: Vec;
   /** Carrying a box: the tile a tap would place it on (the ghost), and whether that's allowed. */
   placeTile: { tx: number; ty: number; ok: boolean } | null;
+  /** Carrying a module box: the attach point it would bolt onto (index in hull.attach; draw the
+   *  module's ghost there, green if that point is ok), or null when no attach point is near. */
+  placeAttach: number | null;
   /** What the button does right now (also on the phone). */
   action: ButtonAction;
   /** At a station (helm or gun): a quick tap of the button steps off it (show a "step off"
@@ -506,12 +614,15 @@ export interface Place {
   home: Vec;
   /** Comet/whale: angle along their loop (rad), and the loop's radii. */
   orbit: number; orbitRx: number; orbitRy: number;
-  /** Whale: the ship is pacing alongside right now. Trader: docked. Pirates: chasing. */
+  /** Whale: the ship is pacing alongside right now. Trader: docked. Pirates: chasing. (Pirates
+   *  come out to meet you once you're within T.raiderSally of their patch.) */
   pacing: boolean;
   /** Seconds since something last happened here (for timers). */
   timer: number;
   /** Planets: a look number (palette/kind) for the renderer. */
   look: number;
+  /** Every place: a procedural look seed (the view builds its unique look from it). */
+  seed: number;
   /** THE GOAL: the one place the crew should head for now (at most one place in the system has
    *  this; it's `system.goal`). Draw its edge marker big, its pin, its halo. Planets are the goal
    *  while a passenger wants dropping off there. */
@@ -546,11 +657,92 @@ export interface StarSystem {
    * clearly better turns up):
    *   goal     the place id to head for (its `Place.goal` is true), or -1.
    *   goalFor  why: "visit" a place; "dropoff" a passenger at this planet; "jump" (the gauge is
-   *            full: pull the lever, goal -1; the lever's needsYou pulses); "run" (nothing left
-   *            ahead of the Devourer and it's close: fly away from the front, goal -1); "none".
+   *            full: fly to the jump beacon (`beacon`) and pull the lever there, goal -1);
+   *            "run" (nothing left worth visiting and not full yet: on up the route, ahead of
+   *            the dark, goal -1); "none".
    */
   goal: number;
   goalFor: "visit" | "dropoff" | "jump" | "run" | "none";
+
+  // ---- THE JOURNEY (Ethan 17 Dec: "like a journey, not stuck in the same place in space")
+  /**
+   * The route: a long, gently winding stretch "up" the screen (y decreasing). `pts` is its middle
+   * line from where you enter (pts[0], at the bottom) to the jump beacon (last point, at the top);
+   * `width` is how wide the flyable lane is (px, the ship is kept within width/2 of the middle
+   * line); `length` is the middle line's length (px). Places sit to the left and right of it as
+   * detours; scenery slides past further out.
+   */
+  route: { pts: Vec[]; width: number; length: number };
+  /** The jump beacon at the far end (pull the lever within `r` of it once the gauge is full). */
+  beacon: { x: number; y: number; r: number };
+  /** How far along the route the ship is, 0 (entry) .. 1 (the beacon): the corner map's progress bar. */
+  progress: number;
+  /** The route's forward direction where the ship is (unit vector; the ship cruises along it). */
+  ahead: Vec;
+  /** The ship is at the beacon (within beacon.r). */
+  atBeacon: boolean;
+  /** The lever works now: the gauge is full and the ship is at the beacon, or the Devourer is
+   *  about to catch it (its warning is on: jump anywhere, your call). */
+  leverOpen: boolean;
+  /** This system's biome (sector 1 has four: the view picks colors, dust, scenery sets). */
+  biome: Biome;
+  /** Procedural look seed for the whole system (backdrop, star colors). */
+  look: number;
+  /** Passing scenery along the route (not touchable): see Scenery. */
+  scenery: Scenery[];
+  /** Hazards laid across the route ahead (systems 1-2): see Hazard. */
+  hazards: Hazard[];
+  /** Route distance (px) where the next hazard field goes (sim bookkeeping). */
+  hazardNext: number;
+}
+
+/** What a hazard field is made of. */
+export type HazardKind = "rocks" | "debris" | "mines" | "ice";
+
+/**
+ * One hazard piece across the route (WORLD FRAME). Fields are laid ahead of the ship as it goes:
+ * "rocks" (a loose cluster to weave through), "debris" (a line with one ship-wide gap, sliding
+ * sideways), "mines" (wake up when you pass close, `armed`, and drift at you), "ice" (slabs that
+ * crack into shards flying apart when you come near; shards have `cracked`). Touching the hull:
+ * a small dent and maybe a fire/breach/short (event hazardHit). A close pass: Dodge power for
+ * the Helm (event dodge). Guns can shoot them (hazardDown). Draw at x, y with radius r; `look`
+ * seeds the art, `spin` is a slow spin direction.
+ */
+export interface Hazard {
+  id: number;
+  kind: HazardKind;
+  /** Pieces laid together share a field id. */
+  field: number;
+  x: number; y: number;
+  vx: number; vy: number;
+  r: number;
+  hp: number;
+  look: number;
+  spin: number;
+  armed: boolean;
+  cracked: boolean;
+  /** Closest gap to the hull so far (px; -1 once a dodge was scored). */
+  closest: number;
+  gone: boolean;
+}
+
+/** Sector 1's biomes. */
+export type Biome = "dustbelt" | "icefield" | "glowreef" | "emberdrift";
+
+/**
+ * Scenery along the route (WORLD FRAME), drawn behind the play plane so it slides past as you
+ * travel: `depth` 0..1 (0 = level with the ship, 1 = far back: scroll it slower). Never touched,
+ * never in the way. `look` is its procedural seed.
+ */
+export interface Scenery {
+  id: number;
+  kind: "planet" | "moon" | "belt" | "station" | "wreck" | "star";
+  x: number; y: number;
+  /** Size (px at depth 0). Belts: half-length (they lie across the route at `angle`). */
+  r: number;
+  angle: number;
+  depth: number;
+  look: number;
 }
 
 // ------------------------------------------------------------------ outside the ship (WORLD FRAME)
@@ -693,6 +885,10 @@ export interface Moth {
   dark: { cockpit: number; hold: number };
   /** She's arrived (before that she's off in the dark). */
   here: boolean;
+  /** Her size (px): her wings reach this far from her middle (bigger than the ship: scale her
+   *  model by it). She always stays at least this far plus a margin outside the hull. Shots hit
+   *  her body (within T.mothBody of her middle). */
+  r: number;
 }
 
 // ------------------------------------------------------------------ map and fork
@@ -764,6 +960,12 @@ export interface Devourer {
    *  land; it lands once warn is 0 and the ship is in the dark. Flying clear calls it off. */
   warning: boolean;
   warn: number;
+  /** THE TIMER for the HUD: seconds until the front has swept the whole system (it moves at a
+   *  steady speed whatever you do, so this only ever counts down, 1 per second once you've
+   *  arrived). `clockTotal` is its value on arrival (dial = clock / clockTotal). `timeLeft`
+   *  above is the distance to the front, which does change as you fly. */
+  clock: number;
+  clockTotal: number;
 }
 
 export interface Director {
@@ -847,6 +1049,20 @@ export type GameEvent =
   | { type: "frontWarn"; seconds: number }
   /** The goal changed (system.goal / goalFor). */
   | { type: "goal"; place: number; why: StarSystem["goalFor"] }
+  /** A module bolted on (the hull grows: rebuild its mesh; hull.key changed). */
+  | { type: "moduleOn"; module: number; kind: ModuleKind; side: AttachPoint["side"] }
+  /** A module box salvaged (it lands on the delivery pad, to place in the next build break). */
+  | { type: "salvage"; kind: ModuleKind }
+  /** The ship reached the jump beacon at the end of the route. */
+  | { type: "beacon" }
+  /** A stray larva shed by the Devourer, coming up from behind (WORLD FRAME). */
+  | { type: "stray"; x: number; y: number }
+  /** A hazard field laid across the route ahead (WORLD FRAME middle). */
+  | { type: "hazardField"; kind: HazardKind; x: number; y: number }
+  | { type: "hazardHit"; id: number; kind: HazardKind; x: number; y: number }
+  | { type: "hazardDown"; id: number; kind: HazardKind; x: number; y: number; by: number }
+  | { type: "mineArmed"; id: number; x: number; y: number }
+  | { type: "iceCrack"; id: number; x: number; y: number }
   /** Bumped into a planet, the star or a rock (no damage). x, y WORLD FRAME. */
   | { type: "bump"; x: number; y: number }
   /** Build: a box opened onto a tile, a thing picked up to move, a box bought, all ready. */
@@ -935,6 +1151,8 @@ export interface GameState {
   nextId: number;
 
   crew: Crew[];
+  /** The ship's floor plan (generated per run, grows with modules): see Hull. */
+  hull: Hull;
   /** Placed things (SHIP FRAME). The source of truth for the ship's insides. */
   things: Thing[];
   /** Boxes (SHIP FRAME): offered on the pad, owned and waiting, or carried. */
