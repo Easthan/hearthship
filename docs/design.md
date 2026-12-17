@@ -18,7 +18,10 @@
 - **Controller play, PlateUp-style (Ethan, 16 Dec):** there are no seats. Every phone is the same two-thumb controller, held sideways: a stick to move and one big button to grab, use and hold. Anyone can use any station, and stations need things carried to them (shells, power cells, patches, snacks), so a crew splits the work by itself the way PlateUp's cooks do. This replaces the earlier "no joystick, tap a room" plan and the per-station phone screens.
 - **Runs locally:** the game runs on the PC at the TV, and phones talk to it straight over the home Wi-Fi. No game server sits between your thumb and the screen ([tech.md §5](tech.md)).
 - **Power you can see (Ethan, 16 Dec):** every job sends power to the Core. The Core sends it up the ship's power line in **surges**, and the parts bolted on the line boost each surge in order (Balatro underneath). The TV shows the surge swelling and the jump gauge leaping, **never math or point pop-ups**. One currency (scrap), one goal (fill the jump drive), one threat (the Devourer).
-- **No slow votes.** Shopping is simultaneous with hold-to-buy. Route choice is a 10-second tug-of-war.
+- **No slow votes.** Shopping is simultaneous: anyone points at an item and holds to buy (Ethan, 16 Dec), with an optional one-phone "Quartermaster" family setting. Route choice is a 10-second tug-of-war.
+- **Missing a jump target costs hull (Ethan, 16 Dec):** the Devourer takes a bite out of the hull and you jump anyway. The run ends only when the hull hits 0 or a boss beats you (§6.5).
+- **Solo is allowed (Ethan, 16 Dec):** 1 player plus bots works, but the game is tuned for 2 or more, so solo is a little less fair.
+- **Run length (Ethan, 16 Dec):** about 32–38 minutes over 4 sectors, with a 2-sector short trip (about 18 minutes) from day one.
 - **Built from parts:** planets, galaxies, aliens, bosses and NPC lines are all generated. The humor comes from systems colliding, not hand-written jokes.
 - **One dispatcher voice**, sparse and recorded. Everyone else babbles in generated gibberish.
 - **Bosses** are built from parts, use every role, have readable tells, never use mash buttons, and must pass a "nobody idle" simulation check.
@@ -741,16 +744,15 @@ The full reasoning is in **[tech.md](tech.md)**. In short:
 
 **Needed before the prototype:**
 
-2. **Missing a target:** a hull bite (my proposal), or instant game over like Balatro?
-3. **Shopping:** anyone can hold-to-buy (my proposal), or only one Quartermaster phone by default?
-4. **Solo:** allow 1 human plus bots, or keep 2 as the minimum?
-5. **Run length:** is 32–38 minutes right? Should the 2-sector short trip be in from the start?
+2. **Test phones:** iPhone, Android or both? (iPhone browsers can't lock to landscape or vibrate.)
+
+*Answered 16 Dec, now in Decisions: missing a target costs hull, anyone can hold-to-buy, solo is allowed, and the run length stays at about 35 minutes with a short trip.*
 
 **Later:**
 
-6. **Dispatcher:** who are they (age, warmth, humor)? This shapes the voice samples.
-7. **Daily galaxy:** OK with no online leaderboard at first (no server or accounts)?
-8. **Artist:** is there budget to commission an illustrator after the mockups, if Claude-made 3D models don't reach the bar ([tech.md §4](tech.md))?
+3. **Daily galaxy:** OK with no online leaderboard at first (no server or accounts)?
+4. **Dispatcher:** who are they (age, warmth, humor)? This shapes the voice samples.
+5. **Artist:** is there budget to commission an illustrator after the mockups, if Claude-made 3D models don't reach the bar ([tech.md §4](tech.md))?
 
 ---
 
