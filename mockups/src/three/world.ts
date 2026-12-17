@@ -2,14 +2,14 @@
 // by story.ts. The TV and each phone build their own World and point their own camera at it.
 import * as THREE from "three";
 import { SHIP } from "../ship";
-import { Bean, Gnawer3D, glow, onLayer1, PAL, X, Z } from "./kit";
+import { Bean, boxPx, Gnawer3D, glow, lit, onLayer1, PAL, toon, X, Z } from "./kit";
 import { CORE_POS, PowerFlow } from "./power";
 import { space } from "./env";
 import {
-  aimingAt, Bead, CRATES_SPOT, creatureAt, CreatureState, firingAt, flashAt, granAt, HELM_SEAT, leverAt, LOOP,
+  aimingAt, Bead, crankingAt, CRATES_SPOT, creatureAt, CreatureState, firingAt, flashAt, granAt, HELM_SEAT, leverAt, LOOP,
   miaAt, needleAt, Pose, readyAt, SURGES,
 } from "./story";
-import { buildWreck, CRANK, Wreck } from "./wreck";
+import { buildWreck, CRANK, LEVER, Wreck } from "./wreck";
 
 const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 const hash = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
@@ -35,6 +35,21 @@ export class World {
   /** The turret's searchlight: lights whatever the gun is pointed at. */
   private search = new THREE.SpotLight(0xfff1d0, 0, 14, 0.32, 0.6, 1.5);
   private prev = new Map<Bean, THREE.Vector3>();
+  private leverRing = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40), new THREE.MeshBasicMaterial({ color: 0xff9a6a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })));
+  /** A shell box for the nose gun: carried from the crates, loaded into the gun. */
+  private shells = (() => {
+    const g = new THREE.Group();
+    const box = boxPx(880 - 12, 520 - 9, 880 + 12, 520 + 9, 0.26, toon(0x5d6b3a), -0.13);
+    box.position.x -= X(880); box.position.z -= Z(520);
+    g.add(box);
+    for (const dx of [-0.12, 0, 0.12]) {
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.12, 8), lit(0xe9b43a));
+      tip.position.set(dx, 0.19, 0);
+      g.add(tip);
+    }
+    g.scale.setScalar(1 / 1.3);
+    return g;
+  })();
 
   constructor(opts: { ambient?: number } = {}) {
     const s = this.scene;
@@ -64,6 +79,9 @@ export class World {
     this.tracer = onLayer1(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 6), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })));
     this.tracer.visible = false;
     s.add(this.tracer, this.muzzle);
+    this.leverRing.rotation.x = -Math.PI / 2;
+    this.leverRing.position.set(X(LEVER.x), 0.09, Z(LEVER.y));
+    s.add(this.leverRing);
   }
 
   /** World position of a layout point. */
@@ -86,6 +104,7 @@ export class World {
     else if (p.yaw !== null) b.faceYaw(p.yaw);
     b.walking = p.walking;
     b.working = p.working;
+    b.carry(p.carry ? this.shells : null);
     b.root.position.copy(pos);
     this.prev.set(b, pos);
     void dt;
@@ -187,11 +206,15 @@ export class World {
     void CORE_POS;
 
     // Grandma's station: crank, needle, lever.
-    w.crankWheel.rotation.y += 4 * dt;
+    if (crankingAt(tl)) w.crankWheel.rotation.y += 9 * dt;
     w.needle.rotation.y = needleAt(tl, t);
     w.lever.rotation.z = lerp(0.5, -0.7, leverAt(tl));
     const ready = readyAt(tl);
-    (w.knob.material as THREE.MeshToonMaterial).emissiveIntensity = ready ? 0.45 + Math.sin(t * 7) * 0.25 : 0;
+    (w.knob.material as THREE.MeshToonMaterial).emissiveIntensity = ready ? 0.8 + Math.sin(t * 7) * 0.2 : 0;
+    // Ready: a pulsing ring on the floor around the lever, so the whole room sees it's time.
+    const rm = this.leverRing.material as THREE.MeshBasicMaterial;
+    rm.opacity = ready ? 0.55 + Math.sin(t * 7) * 0.3 : 0;
+    this.leverRing.scale.setScalar(1 + (ready ? Math.max(0, Math.sin(t * 7)) * 0.15 : 0));
     (w.knobGlow.material as THREE.SpriteMaterial).opacity = ready ? 0.7 + Math.sin(t * 7) * 0.2 : 0;
 
     // Outside: the cargo pod drifts well clear of the turret; engines flare on the jump.

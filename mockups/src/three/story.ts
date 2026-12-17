@@ -91,7 +91,7 @@ export function creatureAt(tl: number, t: number): CreatureState {
 
 // ------------------------------------------------------------------ the crew
 
-export interface Pose { x: number; y: number; h: number; yaw: number | null; walking: boolean; working: number }
+export interface Pose { x: number; y: number; h: number; yaw: number | null; walking: boolean; working: number; carry?: boolean }
 
 export const CRATES_SPOT = { x: 950, y: 616 };
 export const STOOL = { x: 814, y: 446 };
@@ -99,6 +99,8 @@ export const GRAN_SPOT = { x: 800, y: 802 };
 export const HELM_SEAT = { x: 880, y: 334 };
 /** Mia's route from the crates through the (widened) bulkhead door to the gun stool. */
 export const MIA_ROUTE = [CRATES_SPOT, { x: 936, y: 548 }, { x: 880, y: 520 }, { x: 880, y: 462 }, { x: 852, y: 446 }, { x: 826, y: 444 }];
+/** Mia cracks a crate open (Delivery power) while holding the button. */
+export const CRACK = { from: 0.8, to: 1.6 };
 export const MIA = { tap: 4.6, run: 4.8, sit: 6.2, seated: 6.4, fireFrom: 6.6, fireTo: 8.0, leave: 8.4, stand: 8.6, back: 8.8, home: 10.4 };
 
 export function along(route: { x: number; y: number }[], k: number) {
@@ -108,8 +110,9 @@ export function along(route: { x: number; y: number }[], k: number) {
 
 export function miaAt(tl: number): Pose {
   const end = MIA_ROUTE[MIA_ROUTE.length - 1];
-  if (tl < MIA.run) return { ...CRATES_SPOT, h: 0.06, yaw: Math.PI / 2, walking: false, working: 1 };
-  if (tl < MIA.sit) { const p = along(MIA_ROUTE, smooth((tl - MIA.run) / (MIA.sit - MIA.run))); return { ...p, h: 0.06, yaw: null, walking: true, working: 0 }; }
+  // At the crates: cracks one open, then grabs a shell box for the gun when the leech shows up.
+  if (tl < MIA.run) return { ...CRATES_SPOT, h: 0.06, yaw: Math.PI / 2, walking: false, working: tl > CRACK.from && tl < CRACK.to ? 1 : 0, carry: tl > MIA.tap };
+  if (tl < MIA.sit) { const p = along(MIA_ROUTE, smooth((tl - MIA.run) / (MIA.sit - MIA.run))); return { ...p, h: 0.06, yaw: null, walking: true, working: 0, carry: true }; }
   if (tl < MIA.seated) {
     const k = (tl - MIA.sit) / (MIA.seated - MIA.sit);
     return { x: lerp(end.x, STOOL.x, smooth(k)), y: lerp(end.y, STOOL.y, smooth(k)), h: 0.06 + smooth(k) * 0.38 + Math.sin(k * Math.PI) * 0.25, yaw: Math.PI, walking: false, working: 0 };
@@ -120,15 +123,24 @@ export function miaAt(tl: number): Pose {
     return { x: lerp(STOOL.x, end.x, smooth(k)), y: lerp(STOOL.y, end.y, smooth(k)), h: 0.44 - smooth(k) * 0.38 + Math.sin(k * Math.PI) * 0.25, yaw: 0, walking: false, working: 0 };
   }
   if (tl < MIA.home) { const p = along(MIA_ROUTE, 1 - smooth((tl - MIA.back) / (MIA.home - MIA.back))); return { ...p, h: 0.06, yaw: null, walking: true, working: 0 }; }
-  return { ...CRATES_SPOT, h: 0.06, yaw: Math.PI / 2, walking: false, working: 1 };
+  return { ...CRATES_SPOT, h: 0.06, yaw: Math.PI / 2, walking: false, working: 0 };
 }
 
 /** Grandma at the Core station: crank, a turn to tap the Core, a turn to pull the lever. */
 export function granAt(tl: number): Pose {
+  // Her hands only move while her thumb is on the button (crank, surge, lever).
   const base = { ...GRAN_SPOT, h: 0.06, walking: false };
-  for (const s of SURGES) if (tl > s - 0.35 && tl < s + 0.35) return { ...base, yaw: Math.PI / 2, working: 1 };
-  if (tl > JUMP.pullFrom - 0.3 && tl < JUMP.pullTo + 0.2) return { ...base, yaw: 0, working: 1 };
-  return { ...base, yaw: -Math.PI / 2, working: 1 };
+  for (const s of SURGES) if (tl > s - 0.35 && tl < s + 0.35) return { ...base, yaw: Math.PI / 2, working: tl > s - 0.3 && tl < s ? 1 : 0 };
+  if (tl > JUMP.pullFrom - 0.3 && tl < JUMP.pullTo + 0.2) return { ...base, yaw: Math.atan2(LEVER_AT.x - GRAN_SPOT.x, LEVER_AT.y - GRAN_SPOT.y), working: tl > JUMP.pullFrom && tl < JUMP.pullTo ? 1 : 0 };
+  return { ...base, yaw: -Math.PI / 2, working: crankingAt(tl) ? 1 : 0 };
+}
+
+/** The jump lever (kept in step with wreck.ts). */
+export const LEVER_AT = { x: 806, y: 742 };
+
+/** Grandma leans on the crank just before each Tune bead. */
+export function crankingAt(tl: number) {
+  return BEADS.some((b) => b.kind === "tune" && tl > b.at - 0.45 && tl < b.at);
 }
 
 /** How far the jump lever is pulled, 0..1. */

@@ -3,19 +3,20 @@
 *Draft 1, 16 Dec 2026. Nothing here is built yet.*
 
 > **Get home before the Devourer eats the galaxy.**
-> A couch co-op roguelite for 2–8 players. Your phones run the stations of a rickety spaceship and the TV shows the flight. Every job you do makes power. The parts bolted along the ship's power line boost it. Fill the jump drive and jump before the dark catches you.
+> A couch co-op roguelite for 2–8 players. Your phones are the controllers: everyone runs around one rickety spaceship, PlateUp-style, and the TV shows it all. Every job you do makes power. The parts bolted along the ship's power line boost it. Fill the jump drive and jump before the dark catches you.
 
 ---
 
 ## Decisions so far
 
 - **Name: Hearthship.** Your tiny ship is your hearth, your little home in the dark. (Chosen 16 Dec 2026, earlier placeholder "Hullabaloo". A quick search found no game with this name; a proper trademark check comes before launch.)
-- **Format:** a TV (any browser) is the game, and phones are the controllers. Join with a room code or QR, nothing to install. 2–8 players, and bots can fill empty seats.
+- **Format:** a PC (or laptop) plugged into the TV runs the game, and phones are the controllers. Join with a room code or QR, nothing to install on the phones. 2–8 players, and bots can fill empty spots in the crew.
 - **Genre:** a roguelite first and a party game second. Runs last about 35 minutes over 4 sectors and can really fail.
 - **Hard on purpose.** A family's first runs end early. Blueprints carried home make each run go further, and the first win comes after several runs (§13).
 - **Tone:** cozy and funny in the light, truly spooky in the dark. A slow, suspenseful start (§1).
-- **Great at 2 players.** Only 2–3 stations matter at any moment. The rest run themselves, can be automated, and you switch freely.
-- **No joystick.** Tap a room and your character runs there. At a station the phone becomes that station's control.
+- **Great at 2 players.** Only 2–3 stations matter at any moment. The rest run themselves or can be automated, and anyone can run to anything.
+- **Controller play, PlateUp-style (Ethan, 16 Dec):** there are no seats. Every phone is the same two-thumb controller, held sideways: a stick to move and one big button to grab, use and hold. Anyone can use any station, and stations need things carried to them (shells, power cells, patches, snacks), so a crew splits the work by itself the way PlateUp's cooks do. This replaces the earlier "no joystick, tap a room" plan and the per-station phone screens.
+- **Runs locally:** the game runs on the PC at the TV, and phones talk to it straight over the home Wi-Fi. No game server sits between your thumb and the screen ([tech.md §5](tech.md)).
 - **Power you can see (Ethan, 16 Dec):** every job sends power to the Core. The Core sends it up the ship's power line in **surges**, and the parts bolted on the line boost each surge in order (Balatro underneath). The TV shows the surge swelling and the jump gauge leaping, **never math or point pop-ups**. One currency (scrap), one goal (fill the jump drive), one threat (the Devourer).
 - **No slow votes.** Shopping is simultaneous with hold-to-buy. Route choice is a 10-second tug-of-war.
 - **Built from parts:** planets, galaxies, aliens, bosses and NPC lines are all generated. The humor comes from systems colliding, not hand-written jokes.
@@ -24,7 +25,6 @@
 - **Tuned by simulation:** a deterministic, seeded sim runs both the game and thousands of headless bot runs.
 - **Look:** really polished, fairly detailed and stylized, **far above Yap Trap**, and chosen above all for how well it fits procedural parts, darkness and lamp light. There is a testable visual bar ([tech.md §3](tech.md)). Of the 3 mocked-up directions, Ethan picked the **inked storybook** look **in top-down 3D** (16 Dec): an angled camera like PlateUp, cel shading, ink outlines, paper grain. **Clean over busy:** rooms hold only what you use, and the detail comes from light, shadow and line, not from props.
 - **Clean screens:** no subheadings, labels or explanatory text on the TV. During play the TV shows only two readouts, the Devourer timer and the jump gauge, plus the room code in a corner while people can still join. **No numbers during play:** icons and the world itself do the talking.
-- **One power station, the Core (16 Dec):** the old Engine and Core seats are one station. Whoever is on it keeps the reactor needle in the green, routes power pips, sends surges and pulls the jump lever, so the seat is never idle.
 - **View:** close and top-down, like PlateUp. The whole ship fills the TV with its roof off, always facing up, and the action comes to the ship. The galaxy map is only a quick overview (§3.1).
 - **The ship grows** during a run. It starts as a janky two-room wreck, and the point of a run is to keep it alive and keep expanding it: new rooms, engines, lamps, armor and weapons (§3.3–3.4). The variety lives in the planets, the terrain, the events, the ship and the crew (§3.2).
 - **Your journey.** You name your ship and make your own characters (saved on your phone). Everything else is generated under strict no-jank rules, so no two journeys are the same, and each one is kept in the Logbook (§9.7–9.8, §13).
@@ -47,7 +47,7 @@ The galaxy map is a long strip: **your ship on the left, Home on the right, and 
 - **The light** is the crew's little ship, babbling passengers, warm ports and systems colliding in funny ways.
 - **The dark** is the Devourer, and it isn't cute. You hear it before you see it: the music thins, stars go out one by one at the edge of the screen, the hull creaks. The fear comes from darkness, sound and what you can't quite see, never from gore.
 - **The slow start is the suspense.** A run begins in a sputtering wreck with one lamp. The first stops are quiet and lonely: a drifting pod, a dead moon, a tapping on the hull from somewhere outside the light. The galaxy gets louder as the ship grows.
-- **Light is a resource.** Outside the lamps' reach, things are only shapes. The Core can send power to the lamps to see further, lights fail when the ship is hit, and rooms that go dark are only visible on the phones.
+- **Light is a resource.** Outside the lamps' reach, things are only shapes. Carrying a power cell to the Lamps socket lets you see further, lights fail when the ship is hit, and rooms that go dark show only what someone's head lamp reaches.
 - **Real dread at the top:** derelicts with no crew, signals that sound wrong, bosses that show up as a shape in the dark long before the light reaches them.
 - A **Less spooky** setting softens sounds and darkness for small children.
 
@@ -64,19 +64,19 @@ The galaxy map is a long strip: **your ship on the left, Home on the right, and 
 | 0:00 | Title, a big room code and QR. | Both scan. Mia makes her character: a pink suit, a long scarf, a high little babble. Dad taps the dice. |
 | 0:40 | **The Junkyard.** Two characters climb out of a scrap heap next to a wreck: two rooms, mismatched panels, tape, one lamp. The radio crackles with the dispatcher's only line: "…anyone out there? Something's eating the stars. Come home." | Mia joined first, so hers is the Captain phone. She names the ship *Biscuit*. |
 | 1:00 | The engine coughs three times and catches. *Biscuit* lurches into the dark. The galaxy map flashes for 3 s: the darkness at its left edge is already close. | — |
-| 1:10 | **Stop 1: a dead moon.** Quiet. One cargo pod drifts at the edge of the lamp's light. The jump gauge's length shows how much power this stop needs, and the Devourer timer begins its sweep. | The Cockpit and Hold glow. Dad taps the Cockpit and steers toward the pod. Mia taps the Hold. |
-| 1:25 | Mia opens the hatch and hauls the crate in, and a green cube of power flies to the Core. The reactor needle slips with a clunk. | Mia drags the needle back into the green, and a teal bead joins the cube. |
+| 1:10 | **Stop 1: a dead moon.** Quiet. One cargo pod drifts at the edge of the lamp's light. The jump gauge's length shows how much power this stop needs, and the Devourer timer begins its sweep. | Dad runs to the wheel and steers toward the pod. Mia heads for the Hold. |
+| 1:25 | Mia opens the hatch and hauls the crate in, and a green cube of power flies to the Core. The reactor needle slips with a clunk. | Mia leans on the crank (holds the button), the needle swings back into the green, and a teal bead joins the cube. |
 | 1:30 | **Surge 1.** Power races up the line past two empty sockets. The jump gauge barely moves. | — |
 | 1:45 | The lamp flickers. *Tap. Tap.* Something on the hull, outside the light. | Both phones buzz once. "What was that?" |
-| 1:50 | A hull-leech, a fat legless space eel, swims into the light and clamps its round sucker mouth onto the cockpit wall. | Mia runs to the nose gun in the Cockpit, and every hit knocks a gold diamond of power loose. A breach opens and Dad welds it: an orange bead. |
+| 1:50 | A hull-leech, a fat legless space eel, swims into the light and clamps its round sucker mouth onto the cockpit wall. | Mia runs to the nose gun in the Cockpit and takes it: her stick aims, holding the button fires, and every hit knocks a gold diamond of power loose. A breach opens and Dad welds it: an orange bead. |
 | 2:10 | Four colors of power now, and the jump gauge fills. The lever's knob starts to glow. At the left edge of the screen, stars go out one by one, and the music thins to a single note. | — |
 | 2:20 | They jump. Scrap clinks into the Hold. | — |
-| 2:30 | **Hyperspace.** A shelf of 3 items. | Mia holds *Gun Oil* to buy it. It bolts into the first socket. |
+| 2:30 | **Hyperspace.** A shelf of 3 items. | The shelf is on the TV. Mia steers her pointer to *Gun Oil* and holds the button to buy it. It bolts into the first socket. |
 | 2:50 | **Fork.** Two lanes open ahead: a port, and a distress signal. | Tug-of-war: Dad pulls toward the port, Mia pulls harder toward the signal. The signal wins. |
-| 3:00 | **The signal:** a dark derelict ferry. Its only light is one window, where a small alien waves. Something large drifts behind the wreck, just a shape. | Dad holds the ship alongside. Mia opens the hatch and taps the alien in. It sits on a crate in the Hold, trembling (*Fire-Shy*). |
+| 3:00 | **The signal:** a dark derelict ferry. Its only light is one window, where a small alien waves. Something large drifts behind the wreck, just a shape. | Dad holds the ship alongside. Mia holds the hatch open and the alien waddles in. It sits on a crate in the Hold, trembling (*Fire-Shy*). |
 | 3:40 | The shape moves. A long, low sound. For a moment the lamp catches one huge eye. | The Core fills. "Go, go, go!" |
 | 4:00 | They jump as it lunges, and its jaws close on empty space. A dent stays on the hull for the rest of the run. The passenger babbles with relief. | — |
-| 4:20 | **A port:** warm, noisy and untimed. They drop off the passenger (she tips) and get their first Refit, a new room. | Mia wants a **Gun Room**, Dad wants a **Cargo Bay**. The Gun Room wins, and Mia drags it onto the left socket. *Biscuit* grows, and the camera eases back a little. |
+| 4:20 | **A port:** warm, noisy and untimed. They drop off the passenger (she tips) and get their first Refit, a new room. | Mia wants a **Gun Room**, Dad wants a **Cargo Bay**. The Gun Room wins, and Mia steers it onto the left socket. *Biscuit* grows, and the camera eases back a little. |
 | 5:00 | Ready-up, and on into the dark. | — |
 
 ### 6-player run: a family of six on their fifth run (Grandma, two parents, kids aged 6, 9 and 12)
@@ -85,13 +85,13 @@ The galaxy map is a long strip: **your ship on the left, Home on the right, and 
 |---|---|
 | 0:00–0:40 | Six phones join. Four already have saved characters, and the 6-year-old changes the color of her frog hat. Junkyard upgrades from earlier runs show: the wreck starts with 3 rooms (a bigger crew starts bigger) and the brighter lamp they brought home last time. Grandma names the ship *Pudding*. |
 | 0:50 | Six characters in three tiny rooms: they bump and squeeze past each other. An asteroid field. Mom takes the helm, the 12-year-old the nose gun, the 9-year-old the Gun Room. Grandma takes the Core, Dad the cargo, and the 6-year-old is "Fire Chief". |
-| 1:00 | Grandma puts a power pip into the lamps, so the rocks show up earlier. When a swarm comes into view she moves it to the guns. Her Tune power adds a fifth color, and she sends the surge early: five strands braid up the line and the gauge leaps past halfway. |
-| 1:30 | They stay greedy for overkill. Grandma: "Leave!" A rock hits, and the Hold's lights die. Only the phones show what's in there. The 6-year-old finds the fire on her phone and puts it out. They leave. |
+| 1:00 | Grandma carries a power cell to the lamps, so the rocks show up earlier. When a swarm comes into view she runs it over to the guns. Her Tune power adds a fifth color, and she sends the surge early: five strands braid up the line and the gauge leaps past halfway. |
+| 1:30 | They stay greedy for overkill. Grandma: "Leave!" A rock hits, and the Hold's lights die. The 6-year-old runs in with her head lamp, finds the fire and puts it out. They leave. |
 | 1:50 | Hyperspace: four faces on two items. The 12-year-old hold-buys *Busy Bee* (a big boost when everyone made power), and suddenly the whole family makes sure the 6-year-old always has a job. |
 | 2:10 | Tug-of-war with six fingers. The ship's nose swings back and forth and lands on the *derelict* lane. |
-| 2:30 | **Derelict.** Mom holds the ship alongside. Dad and the 9-year-old board, in the dark except for their head lamps. Dad's phone shows the wreck's map. The 9-year-old's shows what's behind each door: three dots, a red pipe, scratches on the inside. They have to talk. Behind the scratched door: a **blueprint** to keep forever, and something that follows them back. |
+| 2:30 | **Derelict.** Mom holds the ship alongside. Dad and the 9-year-old board, in the dark except for their head lamps. The TV shows the wreck's inside in a corner, lit only by their head lamps. Every door needs one of them on the lever while the other goes through. They have to talk. Behind the scratched door: a **blueprint** to keep forever, and something that follows them back. |
 | 3:40 | The something is in the vents. It pops out in a different room each time, and the crew chases it with a lamp while the guns fend off scavengers. |
-| 4:20 | A two-person job: the 12-year-old harpoons a whole room off the wreck and the 6-year-old reels it in by circling her finger. A salvaged **Lounge**, bolted on in the middle of a stop. |
+| 4:20 | A two-person job: the 12-year-old harpoons a whole room off the wreck and the 6-year-old reels it in by holding the winch. A salvaged **Lounge**, bolted on in the middle of a stop. |
 | 5:00 | The Logbook will remember: *Pudding found a Lounge in a wreck.* |
 
 ## 3. The ship and its stations
@@ -101,7 +101,7 @@ The galaxy map is a long strip: **your ship on the left, Home on the right, and 
 The ship view is how you play, so it has to feel close, not like a zoomed-out space map.
 
 - **Top-down, roof off.** It's like looking into a dollhouse from above: the whole interior is visible, characters stand upright, and they're big enough to read from the couch (about 1/15 of the screen's height on the starting wreck). The scale is PlateUp's, not a strategy map's.
-- **The ship always faces up the screen,** and space streams down past it. Rooms never move, so the TV and phones always match, and players learn the layout over runs.
+- **The ship always faces up the screen,** and space streams down past it. Rooms never move, so players learn the layout over runs, and the stick's directions always match the TV.
 - **The ship fills the screen.** The ring of space around it is where things arrive: pirates pull alongside, creatures latch onto the hull, asteroids slam into walls, passenger shuttles dock at the airlock.
 - **The action comes to the ship.** Everything that matters happens within about one ship-length of the hull. A far-off threat shows first as a marker at the screen edge, then closes in. **Bosses are bigger than the screen:** a tentacle reaching across the ship, an eye filling a corner, the harbor's cranes reaching in from off-screen.
 - **One shared camera, gently dynamic.** No split screen. It frames the crew and the active threats:
@@ -109,7 +109,7 @@ The ship view is how you play, so it has to feel close, not like a zoomed-out sp
   - When the crew spreads out or a boss arrives, it eases out, but never further than the whole ship plus its ring of space.
   - The ship grows during a run (§3.4), so early stops feel very close and the camera eases out as the ship gets bigger.
   - It never cuts a player off the screen, moves slowly, and has a "fixed camera" setting.
-- **The close-up on you is on your phone,** Among Us-style: your phone shows the ship with your character highlighted and what's happening around you in detail. The TV stays the shared view.
+- **You can always find yourself:** a floor ring in your color, and a quick tap of the small Shout button makes your character hop and babble. The TV is the only view; phones are controllers.
 - **Camera beats** for big moments only: a push-in of 1.5 s or less on a huge surge, a boss entrance or the wreck. Never during a tell.
 - **Choosing a route happens in this view:** 2–3 glowing jump lanes open ahead of the ship, each with its stop icon, and the tug-of-war steers the ship into one (§7.2).
 
@@ -136,10 +136,10 @@ The camera stays put, so the variety comes from everything around and inside it:
    [+] = sockets where new rooms bolt on
 ```
 
-- **Every run starts in a wreck from the Junkyard:** two rooms, mismatched panels, tape, one lamp, 60 hull, 2 power pips and 2 part sockets.
+- **Every run starts in a wreck from the Junkyard:** two rooms, mismatched panels, tape, one lamp, 60 hull, 2 power cells and 2 part sockets.
 - **Old-ship trouble:** the engine stalls, pipes burst, the hatch sticks, the lamp flickers. Each is a quick fix and a little power, and part of the creepy quiet of the early stops.
 - **Cramped on purpose.** With 2 players it feels close. With 6 it's a comedy of bumping.
-- **Stations live in rooms.** On the wreck, the Cockpit holds the helm and the nose gun, and the Hold holds the Core, the engine crank, cargo and the hatch. New rooms give a station its own space and a better version: a Gun Room with a real turret, an Engine Room with a reactor instead of a crank.
+- **Stations live in rooms.** On the wreck, the Cockpit holds the helm and the nose gun, and the Hold holds the Core (with its crank and the jump lever), the crates, the power-cell sockets and the hatch. New rooms give a station its own space and a better version: a Gun Room with a real turret, an Engine Room with a reactor instead of a crank (no drift).
 - **The power line** runs down the middle of the ship from the Core to the jump drive in the Cockpit. Every room you add makes it longer: +1 part socket per room, up to 8. Parts sit on the line where everyone can see them, and during a surge they light up one after another. The only bar on the TV is the jump gauge.
 - **Bigger crews start a little bigger** (§3.7), and every extra starting room is just as janky.
 - **Jank in the story, never in the rendering.** The wreck looks old and patched, but it's drawn with the same polish as everything else.
@@ -150,7 +150,7 @@ The point of a run is to keep the wreck alive and keep it growing. You start in 
 
 | Growth | Where you get it | Effect | How it looks |
 |---|---|---|---|
-| **Rooms** | A Refit at ports, a free pick of 3 after each boss, or **salvaged from a derelict** (harpoon a room and reel it in) | **Gun Room** (a real turret) · **Engine Room** (a reactor: +2 power pips) · **Cargo Bay** · **Airlock** (away team, faster boarding) · **Bridge** (better helm, sees further) · **Lounge** (passenger seats: +50% patience) · **Med Bay** · **Workshop** (3 scrap → a Gadget, once per stop) · **Observatory** (shows the next 2 stops and hidden lanes) | The hull grows outward and the camera eases back |
+| **Rooms** | A Refit at ports, a free pick of 3 after each boss, or **salvaged from a derelict** (harpoon a room and reel it in) | **Gun Room** (a real turret) · **Engine Room** (a reactor: +2 power cells) · **Cargo Bay** · **Airlock** (away team, faster boarding) · **Bridge** (better helm, sees further) · **Lounge** (passenger seats: +50% patience) · **Med Bay** · **Workshop** (3 scrap → a Gadget, once per stop) · **Observatory** (shows the next 2 stops and hidden lanes) | The hull grows outward and the camera eases back |
 | **Engines** | Refit, up to 3 levels | Faster: +5 s of Devourer time at every stop per level | Bigger engines, longer exhaust trails |
 | **Lamps** | Refit or shop | See further into the dark: threats show up earlier | A wider, warmer light |
 | **Armor** | Refit or shop | +25 max hull per plate | Plates bolted on the outside |
@@ -162,21 +162,29 @@ The point of a run is to keep the wreck alive and keep it growing. You start in 
 - **Limits:** about 12 rooms. At its widest, the camera still shows characters at a readable size.
 - **Small can win.** More rooms means more to cover, so a 2-player crew might stay compact on purpose and lean on automation.
 
-### 3.5 Stations
+### 3.5 Stations and jobs
 
-| Station | What it does | Unattended (no one there) | Automation part | Hot during |
-|---|---|---|---|---|
-| **Helm** | Steers the ship (it has weight), dodges, docks, rams. | Holds course, doesn't dodge. | *Autopilot*: dodges big, obvious hazards about half the time. | Combat, hazards, docking, bosses |
-| **Guns** | Aims and fires the nose gun, or a Gun Room's turret. | Silent. | *Auto-Turret*: fires at the nearest target at 40% rate and makes no power. | Combat, bosses |
-| **Core** | Stores power and keeps the reactor in tune. Routes power pips (2 on the wreck) between Guns, Shields, Engines and Lamps. Times surges: send early, or hold for up to 25 s. Pulls the jump lever. | Keeps its last routing and surges automatically every 15 s. After 40 s the reactor drifts and loses a pip. The jump lever can be pulled from the helm too. | *Governor*: no drift. | Power shifts, ion storms, bosses (weak-point windows), big builds |
-| **Cargo** | Loads ammo for ammo weapons, luggage on ferries and salvage. | Ammo weapons run dry. | *Conveyor*: slowly delivers ammo by itself. | Ammo weapons, derelicts |
-| **Lounge** (bolt-on) | Serves passengers' needs (snack, blanket, music, a quiet spot). | Patience drains. | *Snack-Bot*: serves one need every 10 s. | Ferry runs |
-| **Hatch / Airlock** | Boards passengers, sends out the away team, catches floating scrap. | Closed. | *Grab-Arm*: catches scrap that drifts close. | Ferries, derelicts, comets |
-| **Anywhere: repairs** | Fires (trace out the flames), breaches (place the patch, trace the weld), shorted systems (connect the wires). | Fires spread every 8 s. Breaches leak 1 hull per second. | *Patch Drone*: fixes at half speed, and its repairs make half power. | Whenever something gets hit |
+**Anyone can use anything.** Walk up to a station and tap the button to take it: your stick and button now drive it. Tap again or walk away to let go. Stations need things carried to them, so work flows around the ship like food through PlateUp's kitchen, and a crew splits it up without anyone assigning seats.
+
+| Station | Take it, then… | Needs carried to it | Unattended (no one there) | Automation part | Hot during |
+|---|---|---|---|---|---|
+| **Helm** (the wheel) | Stick steers the ship (it has weight). Hold the button to burn and dodge. | — | Holds course, doesn't dodge. | *Autopilot*: dodges big, obvious hazards about half the time. | Combat, hazards, docking, bosses |
+| **Guns** (the nose gun, a Gun Room turret) | Stick aims, hold the button to fire. | Shell boxes from the ammo crate when the gun runs dry. | Silent. | *Auto-Turret*: fires at the nearest target at 40% rate and makes no power. | Combat, bosses |
+| **Crank** (next to the Core) | Hold the button to crank: the reactor needle swings back into the green and makes Tune power. | — | The needle drifts; after 40 s a power cell goes dark. | *Governor*: no drift. | Always a little, more in ion storms |
+| **Core** | Hold the button to send the surge now, or leave it to bank (up to 25 s). It surges by itself every 15 s. | Beads of power fly to it by themselves. | Auto-surges every 15 s. | none; the auto-surge is the baseline | Bosses (weak-point windows), big builds |
+| **Jump lever** | Hold the button to pull. Only lights up once the gauge is full. | — | Waits. The helm can pull it too. | — | The end of every stop |
+| **Power sockets** (Guns, Shields, Engines, Lamps) | Grab a glowing **power cell** from one socket and carry it to another. 2 cells on the wreck. | Power cells. | Keeps the last layout. | — | Power shifts, ion storms, bosses |
+| **Crates** | Hold the button to crack one open: salvage becomes Delivery power. Or grab a shell box for a gun. | New crates through the hatch. | — | *Conveyor*: slowly carries shells to the guns. | Ammo weapons, derelicts |
+| **Hatch / Airlock** | Hold the button to open it while docked; passengers and floating scrap come in. | — | Closed. | *Grab-Arm*: catches scrap that drifts close. | Ferries, derelicts, comets |
+| **Lounge** (bolt-on) | Grab a snack, blanket or record from the shelf and carry it to the passenger who wants it. | Snacks, blankets, records. | Patience drains. | *Snack-Bot*: serves one need every 10 s. | Ferry runs |
+| **Anywhere: repairs** | Fire: hold the button and sweep the stick across the flames. Breach: carry a patch plate from the patch bin, then hold the button and follow the weld line with the stick. Short: hold the button. | Patch plates. | Fires spread every 8 s. Breaches leak 1 hull per second. | *Patch Drone*: fixes at half speed, and its repairs make half power. | Whenever something gets hit |
+
+- **No mashing anywhere.** Jobs are holds, holds with a sweep, or carrying something somewhere.
+- **Carrying slows you a little** (by 20%), and you can only carry one thing. That's what makes crews hand things off.
 
 ### 3.6 The heat rule (why 2 players works)
 
-- **Heat** is how much a station matters right now. Hot rooms glow on the TV and on every phone's ship map.
+- **Heat** is how much a station matters right now. Hot rooms glow on the TV.
 - The **director** keeps hot stations at about *humans + 1*: never 6 crises for 2 people, never 1 crisis for 6.
 - **Automation keeps you alive, but only people make full power.** Unattended or automated stations make little or none. Two players with good automation survive. Two players who keep moving to whatever's hot jump sooner.
 - Automation parts take sockets on the power line, so each one replaces a power part. With a small crew that trade is the interesting part of the build.
@@ -189,38 +197,38 @@ The point of a run is to keep the wreck alive and keep it growing. You start in 
 | 4–5 | Starts with a third junk room (a Gun Room). | 3–4 hot, ~6 s |
 | 6–8 | Starts with a Gun Room and a junk Lounge. More passengers per ferry, more frequent two-person jobs, larger boss attack sets. | 4–8 hot, ~4–5 s |
 
-- **Bots** are visible crew robots, set per seat (Easy / Normal / Hard). They act only through the same intents a phone sends, so they can't cheat.
+- **Bots** are visible crew robots, set per slot (Easy / Normal / Hard). They act only through the same intents a phone sends, so they can't cheat.
 - By default bots **don't take part** in route tug-of-war or shopping. Humans steer the run.
-- If a phone disconnects, a bot takes over that character until the player rejoins, with their seat and color kept.
+- If a phone disconnects, a bot takes over that character until the player rejoins, with their character and color kept.
 - **Crew size** in the lobby sets humans plus bots, up to 8. There is no minimum number of bots.
 
 ---
 
-## 4. Phone controls
+## 4. The phone controller
 
-General rules:
-- **Off-station:** the phone shows the ship from above, exactly as on the TV, with your character highlighted. Tap a room and your character runs there. Alert icons sit on the rooms. Tap a teammate's face to **follow** them and help.
-- **On-station:** the control fills the screen, with a small "Leave" chip and an alert strip at the top. Everything is playable with one thumb.
-- **Same look as the TV, in 3D.** Each phone draws a small inked 3D scene of its own: the ship map from above, or a close camera on the station (a gun-cam over the turret, the Core station from just above). The top of every phone shows only the Devourer timer and the jump gauge, with no numbers. A finger gesture always lands on a real thing in the scene: the crew member, the Core, the lever.
-- **Lag-proof:** phones send *intents* (a drag vector, an aim nudge, a tap), never positions. The ship's weight and aim assist hide 150 ms of lag.
-- **No mashing anywhere.** Any job that would be mashing becomes a trace, a hold, a timed release or a circle.
+**Held sideways, two thumbs, the same for everyone.**
 
-| Station | Gesture | Notes |
-|---|---|---|
-| Helm | **Drag** anywhere: the ship thrusts toward your finger's offset (directions match the TV). **Flick** to dodge-roll (6 s cooldown). | Edge arrows on the phone point at incoming threats. Near-misses make Dodge power. |
-| Gun: Peashooter | **Drag** to aim like a trackpad; **hold** to fire. | Aim assist pulls toward targets within a cone. Strength depends on the player's assist level (§14). |
-| Gun: Harpoon | **Pull back and release** (slingshot). A hit attaches a cable, then **circle** a finger to reel in. Reeling can be a second person. | A two-person job when towing heavy things. |
-| Gun: Mines | **Tap** to drop, **tap again** to detonate. | Needs ammo from Cargo. |
-| Gun: Chain Lightning | **Hold** to charge, **release** to arc. Each extra target it jumps to is another Hit. | — |
-| Core | A needle drifts: **drag it back** into the green to make Tune power. **Drag pips** between 4 big columns (Guns, Shields, Engines, Lamps). The beads of power it holds circle it, each kind with its own color and shape. **Tap** the Core to send the surge now; **hold** to bank up to 25 s. **Pull the lever down** to jump. | Big and slow: the grandparent seat. In boss fights you send the surge into the weak-point window. |
-| Cargo | **Tap** a crate type and your character carries it. **Tap** a room to deliver it. | Carrying slows you by 20%. |
-| Lounge | **Tap** a need icon, then **tap** the passenger. | Needs are shown as icons, so no reading is needed. |
-| Airlock | **Hold** to open the door while the ship is docked. **Tap** a passenger to let them in. | Docking is a two-person job: the helm holds steady while the airlock opens. |
-| Repairs | Fire: **trace** each flame. Breach: **drag** the plate over the hole, then **trace** the weld line. Short: **drag** wire to the matching socket. | 1.5–3 s each. A 6-year-old can do all of them. |
-| Tug-of-war | **Drag** left, center or right. | §7.2 |
-| Shop | **Tap** to wish (puts your face on the item), **hold 1.5 s** to buy, **drag** a part to move it along the power line. | §6.6 |
+```
+ ┌───────────────────────────────────────────────┐
+ │  (timer)━━━━━━ jump gauge ━━━━━◇      [shout] │
+ │                                               │
+ │     ╭───╮          ( you )          ╭─────╮   │
+ │     │ ● │  stick   holding: ▣       │  ✋  │   │
+ │     ╰───╯                           ╰─────╯   │
+ └───────────────────────────────────────────────┘
+   left thumb: move, or steer/aim     right thumb: grab · use · hold
+```
 
-**Two-person jobs** (always telegraphed with a "2" badge): docking, harpoon towing, big breaches (one holds the plate while the other welds), boss weak points (one opens it, one fires into it), and grabs on the hull (the helm burns the engines while the crew cuts free).
+- **Landscape only.** On Android, tapping Join goes fullscreen and locks the screen sideways. iPhone browsers can't lock orientation, so while the phone is upright the page shows only a picture of a phone turning (and a hint about rotation lock), and the controls appear once it's turned.
+- **Left thumb: a floating stick.** It appears wherever your thumb lands on the left half, so there is no small target to find. It moves your character; at a station it steers, aims or sweeps.
+- **Right thumb: one big button.** Tap to grab, drop or take a station; hold to work. Its icon always shows what it will do right now (a hand, a crate, a crosshair, a wheel, a crank, a lightning bolt, the lever), so nobody reads anything.
+- **Shout:** a small button in the corner. Your character hops and babbles on the TV. It's how you find yourself and how you call for help without words.
+- **The screen in the middle** shows only your character in its color, what you're holding, and the Devourer timer and jump gauge. You never need to look down during play.
+- **Instant feel:** the button presses in and the phone buzzes the moment you touch it, before the TV catches up. (iPhone browsers don't allow vibration, so on iPhones the press, a flash and a click sound carry it, and the desktop host app may add buzzing later.) Long buzz when the ship is hit, a tick when you pick something up.
+- **Between stops** the same controller drives the TV: a pointer for the shop (hold to buy), the stick for the route tug-of-war, the character maker in the lobby.
+- **Lag-proof:** phones send *intents* only: the stick vector 60 times a second and button down/up, never positions. Characters accelerate a little, aim assist helps, and jobs are holds, so 50–100 ms from thumb to TV feels fine. A lobby check warns about bad Wi-Fi.
+
+**Two-person jobs** (always telegraphed with a "2" badge): docking (the helm holds steady while someone opens the hatch), harpoon towing (one fires, one holds the winch), big breaches (one holds the plate while the other welds), boss weak points (one opens it, one fires into it), and grabs on the hull (the helm burns the engines while the crew cuts free).
 
 ---
 
@@ -269,7 +277,7 @@ The Core fills up and glows brighter. Every **15 s**, or whenever the Core opera
 
 The order on the line matters: parts that add boost should sit before parts that multiply it, and *Echo Chamber* repeats the part before it.
 
-**Numbers stay off the TV.** Internally a surge is still `power × boost`, which the simulation tunes (§16). The TV only shows the surge and the gauge. In the shop, a phone shows what a part does as an icon and a short line, and a **Details** toggle on any phone shows exact numbers for players who want them.
+**Numbers stay off the TV.** Internally a surge is still `power × boost`, which the simulation tunes (§16). The TV only shows the surge and the gauge. In the shop, the TV shows what a part does as an icon and a short line when someone's pointer rests on it, and a **Details** toggle in the pause menu shows exact numbers for players who want them.
 
 ### 6.3 Example parts
 
@@ -352,10 +360,10 @@ The tension, Balatro-style: **leave early** for time scrap, or **stay** to overc
 | Crate | 4–8 |
 | Refit (ports only) | 8–12 |
 
-**Shopping without votes.** The shelf shows on the TV and on every phone at once.
+**Shopping without votes.** The shelf shows on the TV, and everyone steers their own pointer with the stick.
 - **Tap** an item: your face appears on it (a wish, no vote).
 - **Hold 1.5 s** to buy with the shared scrap. Everyone sees the ring fill and can shout "no!"
-- Anyone can **drag** parts to reorder them on the power line. A part being dragged locks to that player's color.
+- Anyone can **grab** a part and carry it to another spot on the power line. A part being carried glows in that player's color.
 - *Family setting:* "Quartermaster" makes buying need one chosen phone, for crews with small kids who press everything.
 - **Ready-up, not a timer.** Ports are untimed: they end when everyone taps Ready. The hyperspace shelf starts a 10 s countdown once half the crew is ready. Planning stays calm, like a prep phase; the pressure belongs to the stops.
 
@@ -366,9 +374,9 @@ These give the build depth without adding a second system.
 | Item | What it is | Examples |
 |---|---|---|
 | **Tune-up** | Levels up one kind of power for the rest of the run: it's worth more, and adds boost whenever it's in a surge. It gives a run a plan ("we're a Repair ship"). | *Repair Lv 2*: Repair power is worth more, and every surge with Repair in it gets extra boost. |
-| **Gadget** | A one-shot item. 2 shared slots, and anyone can use one from their phone (hold to use). | *Foam Bomb*: puts out every fire. *Overclock*: doubles the next surge. *Scrap Magnet*: pulls in all floating scrap. *Shield Bubble*: blocks the next 3 hits. |
+| **Gadget** | A one-shot item. 2 shared slots, and anyone can use one with a hold of the Shout button. | *Foam Bomb*: puts out every fire. *Overclock*: doubles the next surge. *Scrap Magnet*: pulls in all floating scrap. *Shield Bubble*: blocks the next 3 hits. |
 | **Crate** | Opened in the shop. The buyer picks 1 of 3 inside. | *Part Crate*, *Tune-up Crate*, *Gadget Crate*, *Weapon Crate* |
-| **Refit** | A permanent upgrade for the run, and the main way the ship grows (§3.4). One per port visit, plus a free pick of 3 after each boss. | *A bolt-on room* (Right Gun, Lounge, Med Bay, Workshop, Observatory). *Turbo Engines*: +5 s at every stop. *Armor Plating*: +25 max hull. *Extra Reactor*: +1 power pip. *Big Core*: hold surges up to 35 s. *Nose Hardpoint*: a third weapon. *Wide Shelf*: +1 shop item. *Boss Scanner*: reroll a boss twist once. |
+| **Refit** | A permanent upgrade for the run, and the main way the ship grows (§3.4). One per port visit, plus a free pick of 3 after each boss. | *A bolt-on room* (Right Gun, Lounge, Med Bay, Workshop, Observatory). *Turbo Engines*: +5 s at every stop. *Armor Plating*: +25 max hull. *Extra Reactor*: +1 power cell. *Big Core*: hold surges up to 35 s. *Nose Hardpoint*: a third weapon. *Wide Shelf*: +1 shop item. *Boss Scanner*: reroll a boss twist once. |
 
 ---
 
@@ -387,7 +395,7 @@ These give the build depth without adding a second system.
 
 - A **branching graph** read left to right, 2–4 lanes wide. Each node shows its type icon and a short bar for how much power its jump needs (no numbers).
 - The Devourer's darkness advances one column for each stop. Nodes behind it are gone.
-- **The fork** happens in the ship view: 2–3 jump lanes open ahead of the ship. It's a 10-second tug-of-war. Each phone shows the lanes as big arrows. Everyone drags, and the ship's nose turns toward the *sum* of all drags, with weight. Wherever the nose points when the time is up wins.
+- **The fork** happens in the ship view: 2–3 jump lanes open ahead of the ship. It's a 10-second tug-of-war. Everyone pushes their stick, and the ship's nose turns toward the *sum* of all sticks, with weight. Wherever the nose points when the time is up wins.
 - It's quick, physical and funny. Parents can visibly let a kid win. Bots abstain.
 - **Shortcut lanes** skip a stop: no clear scrap, but a **tag** (a free crate, double interest at the next jump, a free reroll, a Tune-up). They're risk against reward, since your build doesn't grow from the skipped stop and the next target still rises.
 - **Contracts:** at each sector start, the same tug-of-war picks 1 of 2 contracts. Each makes the sector harder for a reward, for example *Pirate Season* (+50% combat stops, +2 scrap per clear) or *Rush Hour* (ferries carry 2 extra passengers, tips ×1.5). There's always a "no contract" lane.
@@ -399,7 +407,7 @@ These give the build depth without adding a second system.
 | **Combat** | Enemy craft built from parts (hull, weapon, movement). Waves until the Devourer arrives. | Guns, Helm, repairs | Hit, Dodge, Repair |
 | **Ferry run** | Dock, board aliens. Each has a drop-off point in this system and needs. Fly between moons, serve needs, drop off for tips. A PlateUp-style rush. | Airlock, Lounge, Helm | Delivery, Clutch |
 | **Hazard** | An asteroid field, a solar flare (stay in a planet's shadow), an ion storm (systems flicker, so reroute power) or a comet tail (catch scrap). | Helm, Core, repairs | Dodge, Tune, Catch |
-| **Derelict** | The helm holds alongside a wreck while 2 crew board. **Split info:** one phone shows the wreck's map, the other what's behind doors and how to open them. They must talk. Loot: parts, scrap, fuel, rare stowaways. | Airlock + away team, Helm, Guns (scavengers) | Delivery, Clutch |
+| **Derelict** | The helm holds alongside a wreck while 2 crew board. **Head lamps only:** the TV shows the wreck's inside in a corner, lit only by the boarders' lamps, and every door needs one of them on its lever while the other goes through. They must talk. Loot: parts, scrap, fuel, rare stowaways. | Airlock + away team, Helm, Guns (scavengers) | Delivery, Clutch |
 | **Port** | Calm, untimed, no Devourer timer: the port's beacon charges you for free. A big shelf (6 items), a Refit (often a new room), repairs, fuel, selling. **Room swap:** drag two rooms to swap them (for example Cargo next to the gun that uses ammo), which changes running distances. Sometimes a ferry contract (bonus passengers next stop). | — | — |
 | **Mystery signal** | One of about 30 events built from parts: a space whale that wants a call-and-response song, a rival crew race, a shady trader selling cursed parts, a lost probe, a hidden lane. | Varies | Varies |
 | **Boss** | §8 | All | All |
@@ -421,7 +429,7 @@ A boss = **body plan × 3–4 attacks × 1–2 weak points × 1 twist × 3 phase
 | Part | Pool (examples) |
 |---|---|
 | **Body plan** | Leviathan (long, wraps around the arena), Fortress (huge, stationary, armored), Swarm (many small linked units), Twin (two bodies sharing a weakness), Moth-like flyer, Colossus face (fills the background) |
-| **Attacks**, each with a tell and a counter role | *Ram* (glows and rumbles for 2 s; helm dodges) · *Barrage* (red dotted lines; helm dodges or Core raises shields) · *Boarders* (pods latch on; crew repel them at the airlock) · *Spit* (fires inside; repairs) · *EMP* (a blue flicker, then systems switch off; Core reroutes) · *Grab* (a two-person job: helm burns, crew cut free) · *Gravity Well* (a swirl, then a pull; Core sends power to Engines and the helm burns out) · *Searchlight* (a sweeping beam; stay out of it or be shelled) |
+| **Attacks**, each with a tell and a counter role | *Ram* (glows and rumbles for 2 s; helm dodges) · *Barrage* (red dotted lines; helm dodges or a power cell goes to Shields) · *Boarders* (pods latch on; crew repel them at the airlock) · *Spit* (fires inside; repairs) · *EMP* (a blue flicker, then systems switch off; carry the cells to what still works) · *Grab* (a two-person job: helm burns, crew cut free) · *Gravity Well* (a swirl, then a pull; a cell goes to Engines and the helm burns out) · *Searchlight* (a sweeping beam; stay out of it or be shelled) |
 | **Weak points** | An eye that opens after an attack, a core behind armor plates (gunners strip them), a soft back (the helm must swing around behind it), a tail (harpoon it and reel it in), a singing crystal |
 | **Twist rule**, aimed at your build | Chosen by reading your power line: *a Hit-heavy build*: "Hits are worth 0 while armor is up" · *a multiplier build*: "the first multiplier part jams every other surge" · *a Delivery build*: "Deliveries only count during weak-point windows" · *a fast-surge build*: "surges come every 20 s" |
 | **Phase changes** | At 66% and 33% HP the arena changes: a tunnel, darkness, a debris field, gravity pulling sideways, half of the ship's rooms dark |
@@ -450,17 +458,17 @@ A combination that fails is thrown away and generated again. Hand-made bosses go
 
 A huge moth-like flyer drawn to light. Its weak point is its **eyes**, which open wide when it lunges toward your engine glow. Twist (for a Dodge-heavy build): *"Dodges near her wings make no power."*
 
-| Phase | Arena | Attacks and tells | Helm | Guns | Core | Crew inside |
+| Phase | Arena | Attacks and tells | Helm | Guns | Power (Core and cells) | Crew inside |
 |---|---|---|---|---|---|---|
 | **1. Circling** (100–66%) | Open space | *Wing Gust*: the wings fold back for 2 s with a rising whoosh, then she pushes the ship. *Lunge*: she dives at the engine glow and her eyes open. | Counter-thrust the gust. Bait a lunge, then slip it. | Shoot the eyes during a lunge. | Shift power to Engines before a gust. Surge right after a slipped lunge (eyes open). | Repair dents. |
-| **2. Dust** (66–33%) | She sheds dust, so the TV dims and some rooms go dark. | *Dust Cloud*: a grey shimmer, then 2 rooms go dark (only the phones show what's inside). *Larvae*: pods latch onto the hull. | Fly into clear pockets. | Shoot the larvae off the hull. | Light the dark rooms (power to Lamps). Bank surges, release on lunges. | People in dark rooms describe what their phones show. Repel larvae at the airlock. |
-| **3. Embrace** (33–0%) | She grabs the ship. The arena spins slowly. | *Grab* (two-person: helm burns while crew cut her legs at the airlock). Her eyes stay open while she's holding on. | Burn against the spin. | Point-blank shots at the eyes. | All power to Engines, then quickly back to Guns. Surge constantly: the eyes are open. | Cut free (trace the legs). |
+| **2. Dust** (66–33%) | She sheds dust, so the TV dims and some rooms go dark. | *Dust Cloud*: a grey shimmer, then 2 rooms go dark (only head lamps show what's inside). *Larvae*: pods latch onto the hull. | Fly into clear pockets. | Shoot the larvae off the hull. | Light the dark rooms (power to Lamps). Bank surges, release on lunges. | Carry the lamps' power cell to the dark rooms. Repel larvae at the airlock. |
+| **3. Embrace** (33–0%) | She grabs the ship. The arena spins slowly. | *Grab* (two-person: helm burns while crew cut her legs at the airlock). Her eyes stay open while she's holding on. | Burn against the spin. | Point-blank shots at the eyes. | All power to Engines, then quickly back to Guns. Surge constantly: the eyes are open. | Cut free (two people hold the cutter on each grip). |
 
 ### 8.4 Worked boss 2: **Old Harbor** (Sector 2, 3,500 HP)
 
 A Fortress: a rusty space harbor with cranes for arms. Its weak point is a **reactor hatch** that opens only when its big cannon fires. Twist (for a Hit-heavy build): *"Hits are worth 0 while armor plates are up."*
 
-| Phase | Arena | Attacks and tells | Helm | Guns | Core | Crew inside |
+| Phase | Arena | Attacks and tells | Helm | Guns | Power (Core and cells) | Crew inside |
 |---|---|---|---|---|---|---|
 | **1. Approach** (100–66%) | The harbor fills the right side of the screen. | *Searchlight*: a slow sweeping beam; if it catches you, shells follow 1 s later. *Tug Drones*: tethers latch on and tow you in. | Dodge the beam. | Strip the armor plates, cut the tethers. | Shields up when caught in the light. Surge when the plates are off. | Fight the fires from the shells. |
 | **2. Inside** (66–33%) | The harbor opens and the ship flies *into* it: a scrolling tunnel of gates. | *Crane Grab* (a two-person job). *Gate Slam*: gates flash red for 2 s, then close. | Thread the gates. | Shoot the gate locks to hold them open. | Engines up for speed, Guns up for the locks. Surge at the hatch whenever the cannon fires (a siren gives 2.5 s warning). | Two-person: break free of the crane. |
@@ -470,9 +478,9 @@ A Fortress: a rusty space harbor with cranes for arms. Its weak point is a **rea
 
 A Swarm: a ring of 5 singing crystals. Each crystal glows a color and sings a note. They heal each other unless they're shattered **in the right order**. Twist (for any build): *"Your most-used kind of power is silenced for the first surge of each phase."*
 
-| Phase | Arena | Attacks and tells | Helm | Guns | Core | Crew inside |
+| Phase | Arena | Attacks and tells | Helm | Guns | Power (Core and cells) | Crew inside |
 |---|---|---|---|---|---|---|
-| **1. Tuning** (100–66%) | The ring rotates around the ship. | *Resonance*: a rising note, then the ship shakes and loose fires start. *Shard Rain*: glints along the top edge, then shards fall. | Dodge the shards and keep the right crystal in front of the guns. | Crack the crystals in order. | **Split info:** only the Core phone shows the chord order. Call it out. Surge into a cracked crystal: shatter it, ×2. | Put out the shaking fires. |
+| **1. Tuning** (100–66%) | The ring rotates around the ship. | *Resonance*: a rising note, then the ship shakes and loose fires start. *Shard Rain*: glints along the top edge, then shards fall. | Dodge the shards and keep the right crystal in front of the guns. | Crack the crystals in order. | **Call it out:** the Core hums the chord order, and its lamp flashes it on the TV. Surge into a cracked crystal: shatter it, ×2. | Put out the shaking fires. |
 | **2. Mirror** (66–33%) | The crystals grow mirrored faces. | *Mirror*: shooting the wrong crystal reflects the shot back (a shimmer warns). *Silence*: all babble stops and the HUD dims (comedy and dread). | Steer the bounce angles for the guns. | Only shoot the crystals that aren't mirrored. | Shields against reflections. Bank surges, release them on order-correct shatters. | Two-person: re-tune the hull resonator (one holds, one turns the dial). |
 | **3. Last Note** (33–0%) | The ring collapses into one huge crystal. A sixth note appears. | *Chord Blast*: all 5 tells in sequence, then a full-screen beam with a safe lane. | Find the safe lane. | Shoot the flaws that light up. | Rapid rerouting to keep up with the notes. The final surge needs **all 7 kinds of power** for the *Full Chord* bonus (×3). | Make every kind of power you can: carry, repair, catch. |
 
@@ -638,14 +646,14 @@ Ethan picks the voice from samples (made on his PC with the Soundly voice design
 
 - **No reading required.** Icons for every need, alert and part effect. Colors always come with a shape (colorblind-safe).
 - **Personal assist level,** set on each phone and invisible to everyone else: *Cadet* (strong aim assist, longer tells, slower patience drain near you), *Crew*, *Ace*. Power is worth the same at every level.
-- **Kid-friendly jobs:** repairs, cargo, lounge and catching need taps and traces, not reflexes.
-- **Grandparent seat:** the Core is slow and thoughtful, with big controls. A large-text mode is available.
-- **Follow mode:** tap a teammate's face to stick with them and help.
+- **Kid-friendly jobs:** repairs, cargo, lounge and catching are carries and holds, not reflexes.
+- **Grandparent-friendly jobs:** the crank, the Core and the jump lever are slow and thoughtful, all within one step of each other. Big icons everywhere; a large-icon mode is available.
+- **Follow mode:** hold Shout to walk with the nearest teammate and help them.
 - **Nobody is out.** Characters get dizzy for 2 s at worst, never die or wait out of play.
-- **Drop in and out:** join mid-run (a bot hands over the seat) and leave anytime.
+- **Drop in and out:** join mid-run (a bot hands over its character) and leave anytime.
 - **Pause** from any phone. There's a "Park the ship" save between stops.
 - **Every sound tell has a visual tell,** and the reverse. Screen shake and flashing can be reduced.
-- **Phone falls asleep:** it reconnects to the same seat with one tap, and a bot covers in the meantime.
+- **Phone falls asleep:** it reconnects to the same character with one tap, and a bot covers in the meantime.
 
 ---
 
@@ -653,7 +661,7 @@ Ethan picks the voice from samples (made on his PC with the Soundly voice design
 
 | Feature | How it works |
 |---|---|
-| **Junkyard lobby** | The TV shows the Junkyard and the wreck. Each player's character climbs out of the junk as their phone joins. Tapping rooms to explore teaches the controls with no tutorial screens. |
+| **Junkyard lobby** | The TV shows the Junkyard and the wreck. Each player's character climbs out of the junk as their phone joins. Running around the Junkyard and poking at the wreck teaches the controls with no tutorial screens. |
 | **Practice heap** | Any player can try any station on a junk pile with practice targets while the others join. |
 | **Captain phone** | The first phone to join is the Captain: start, pause, settings, crew size and bots, removing a player. It can pass the role to another phone. Every other phone can pause. |
 | **Room code always visible** | A small code and QR sit in a corner of the TV while people can still join (the lobby, and between stops), so late joiners can drop in at the next stop. They hide during a stop. |
@@ -713,9 +721,9 @@ A headless runner plays thousands of whole runs with bot crews at 4 skill profil
 The full reasoning is in **[tech.md](tech.md)**. In short:
 
 - **TV host:** TypeScript + Three.js (WebGL 2, WebGPU later) in any modern browser. It is **authoritative**: it runs the simulation and renders the game.
-- **Phones:** the same codebase, as a light controller app that draws its own small inked 3D view. They send **intents only** (tap a room, a drag vector, an aim nudge, a hold, a release).
-- **Connection:** WebRTC data channels through a small signaling service, with a relay fallback, plus an optional LAN relay. Phones only talk to the TV and rejoin their seat with a secret token.
-- **Simulation:** pure TypeScript with no DOM. A fixed 30 Hz step, a seeded generator, no clocks inside, and a state hash every tick. **The same code** runs the game, the bots and the headless runner for thousands of test runs (§16).
+- **Phones:** the same codebase, as a light two-thumb controller held sideways (§4). They send **intents only**: the stick 60 times a second, and button down/up.
+- **Connection, local first:** phones talk straight to the PC at the TV over the home Wi-Fi. The internet only helps with the first handshake ([tech.md §5](tech.md)). Phones rejoin their character with a secret token.
+- **Simulation:** pure TypeScript with no DOM. A fixed 60 Hz step, a seeded generator, no clocks inside, and a state hash every tick. **The same code** runs the game, the bots and the headless runner for thousands of test runs (§16).
 - **Bots** send the same intents as phones: a utility-based task picker plus skill noise.
 - **Rendering** reads the simulation's state and never changes it. The visual bar and art pipeline are in [tech.md §3–4](tech.md).
 - **Audio:** Web Audio for sound effects and the babble synth, adaptive music stems, Opus files for the dispatcher.
@@ -756,4 +764,4 @@ The full reasoning is in **[tech.md](tech.md)**. In short:
 | **M3** | Grey-box prototype | One star system with combat and ferry, 2–8 players with bots, the power system, 10 parts, the shop and tug-of-war, the headless sim runner with a report | Is it fun with 2? Is it fun with 6? |
 | **M4** | Full build | Sector 1 vertical slice (final art and audio), then sectors 2–4 and bosses, then meta-progression, then tuning by simulation, then polish and launch | Playtest sign-off at each step |
 
-Each milestone ends with something Ethan can try on his phone, and nothing moves on without his yes.
+Each milestone ends with something Ethan can try with his phone, and nothing moves on without his yes.

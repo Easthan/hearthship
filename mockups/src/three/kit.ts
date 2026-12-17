@@ -102,6 +102,8 @@ export class Bean {
   walking = false;
   working = 0;
   hop = 0;
+  /** What this crew member is carrying (held in front in both mittens), if anything. */
+  private carried: THREE.Object3D | null = null;
 
   constructor(color: number, acc: Accessory, accColor = 0xd24b62, ringColor = color) {
     const suit = toon(color);
@@ -223,6 +225,13 @@ export class Bean {
   }
   faceYaw(y: number) { this.wantYaw = y; }
 
+  carry(obj: THREE.Object3D | null) {
+    if (obj === this.carried) return;
+    if (this.carried) this.body.remove(this.carried);
+    this.carried = obj;
+    if (obj) { obj.position.set(0, 0.5, 0.5); this.body.add(obj); }
+  }
+
   update(t: number, dt: number) {
     const d = Math.atan2(Math.sin(this.wantYaw - this.yaw), Math.cos(this.wantYaw - this.yaw));
     this.yaw += d * Math.min(1, dt * 10);
@@ -239,6 +248,8 @@ export class Bean {
     // Mittens: swing when walking, take turns when working.
     this.hands.forEach((h, i) => {
       const s = i ? 1 : -1;
+      if (this.carried) { h.position.set(s * 0.3, 0.5, 0.36); return; }
+      h.position.x = s * 0.42;
       h.position.z = 0.06 + (this.walking ? Math.sin(p) * 0.12 * s : this.working ? 0.14 : 0);
       h.position.y = 0.36 + (this.working ? Math.abs(Math.sin(t * 11 + i * Math.PI / 2)) * 0.1 : 0);
     });

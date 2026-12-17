@@ -78,7 +78,7 @@ const CREW: [number, Accessory, number][] = [
   // Player palette: kept clear of the power colors (gold, teal, green, orange, sky blue, white)
   // and of the Devourer's purple.
   [0xc8303a, "antenna", 0xffd27a], [0xff6fae, "scarf", 0xf6ecd2], [0x2f4fd8, "beanie", 0xf6ecd2], [0x8a5a3c, "propeller", 0x2f4fd8],
-  [0x6f7a8a, "sprout", 0], [0x2e6b45, "bow", 0xff6fae], [0xc9a27a, "headphones", 0x2c2a33], [0x8c1c3c, "goggles", 0xc9a27a],
+  [0x7d8796, "sprout", 0], [0x34353c, "bow", 0xff6fae], [0xa39a6b, "headphones", 0x2c2a33], [0x3d5a80, "goggles", 0xf6ecd2],
 ];
 
 export class CrewView implements View {
@@ -158,6 +158,8 @@ export class Hud {
     this.ring.style.background = `conic-gradient(#b07cff 0 ${timerAt(tl) * 360}deg, rgba(0,0,0,.45) 0)`;
     this.bar.style.width = `${gaugeAt(tl) * 100}%`;
     this.el.classList.toggle("ready", readyAt(tl));
+    // The room code shows only between stops (here: after the jump), never during one.
+    this.el.classList.toggle("joining", tl > 11.1);
     this.flash.style.opacity = String(flashAt(tl) * 0.85);
   }
 }

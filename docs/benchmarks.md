@@ -29,7 +29,7 @@ If it doesn't, we leave it out, however good it is in its own game.
 | Boss shown ahead with a rule twist | You plan around it | Twist shown one stop ahead | ✅ |
 | Choosing which hand to play | The player's skill each turn | Mixing kinds of power, and the Core timing surges | ✅ |
 | **Planet cards level up a hand type** | A long-term plan for the run ("I'm a flush build") | Nothing: kinds of power never got stronger | ➕ **Tune-ups**: each one levels a kind of power |
-| **Tarot / one-shot consumables** | Small tactical tools and surprises | Nothing | 🔁 **Gadgets**: 2 slots, used from any phone |
+| **Tarot / one-shot consumables** | Small tactical tools and surprises | Nothing | 🔁 **Gadgets**: 2 shared slots, anyone can use one |
 | **Booster packs** (pick 1 of several) | A burst of choice and discovery | Nothing | 🔁 **Crates** in the shop |
 | **Vouchers** (a permanent upgrade per ante) | A bigger decision every so often | Only an extra part socket | 🔁 **Refits**: one per port |
 | **Skipping a blind for a tag** | Risk against reward | Nothing | 🔁 **Shortcut lanes** on the map |
@@ -38,7 +38,7 @@ If it doesn't, we leave it out, however good it is in its own game.
 | Starting decks and stakes | Replay with variety and challenge | Ships and stakes | ✅ |
 | Collection with locked silhouettes | Discovery and completion | Field Guide | ✅ (now covers parts too) |
 | **Challenges** (fixed rule runs) | Hand-made puzzles | Only the daily galaxy | ➕ **Challenges** |
-| Run info always readable | Trust in the numbers | Nothing | ➕ **Ship log** on any phone |
+| Run info always readable | Trust in the numbers | Nothing | ➕ **Ship log** from any phone in a pause |
 | Instant restart | "One more run" | Nothing | ➕ **Same crew, new run** with one tap |
 | Seeded runs | Sharing and comparing | Daily galaxy | ✅ |
 | Changing the cards in your deck (enhancing, removing) | Deep long-term building | — | ⏭ We have no cards. Tune-ups and the parts already cover building. |
@@ -48,13 +48,15 @@ If it doesn't, we leave it out, however good it is in its own game.
 | Feature | Why it works there | Ours | Verdict |
 |---|---|---|---|
 | Few must-do jobs at once, switch freely | Fun with only 2 players | The heat rule and switching | ✅ |
+| **No seats: anyone does anything, and things get carried between stations** | Work splits up by itself; nobody is stuck in one role | Seats with their own phone screens | 🔁 **Shared jobs** (Ethan, 16 Dec): shells to the guns, power cells to sockets, patches to breaches, snacks to passengers (design §3.5) |
+| **Move + one interact button, the same for everyone** | Anyone can pick it up in seconds | Tap-a-room plus a different gesture per station | 🔁 **Two-thumb phone controller held sideways**: a floating stick and one big button whose icon shows what it will do (design §4) |
 | Automation as progression | Lets a small crew scale up | Automation parts | ✅ |
 | **Untimed prep phase** between rushes | Calm planning; families can talk | The shop was on a 25 s timer | ➕ **Ready-up shops**: ports are untimed, hyperspace waits for players |
 | **Building the restaurant layout** | Spatial puzzle, ownership | Part order only | 🔁 **Bolt-on rooms** placed on sockets as the ship grows, plus **room swap** at ports |
 | A blueprint choice each day | Steady new options | Shop shelf | ✅ |
 | **Cards that add difficulty for reward** | The crew picks its challenge | Nothing | 🔁 **Contracts** at sector start, picked with the tug-of-war |
 | **A walk-around HQ as the lobby** | You learn the controls while choosing settings | A plain lobby | ➕ **Junkyard lobby** |
-| A practice area | Learn a station without pressure | Nothing | ➕ **Practice heap** in the Junkyard |
+| A practice area | Learn the controls without pressure | Nothing | ➕ **Practice heap** in the Junkyard |
 | **XP and cosmetic unlocks** | Steady progress even after losing | Achievement unlocks only | ➕ **Crew XP track** and **cosmetics** |
 | Scaling with player count | Fair at any size | Director plus targets | ✅ |
 | Continuing past the win | Long-tail play | Endless mode | ✅ |
@@ -72,7 +74,7 @@ If it doesn't, we leave it out, however good it is in its own game.
 | **Family-friendly filter** | Safe for kids | Nothing for names | ➕ **Family mode** (on by default) |
 | **Extended timers** | Slower players keep up | Per-player Cadet assist | ➕ **Cozy** setting: more Devourer time for everyone |
 | **Hide the room code** (streaming) | No uninvited guests | Nothing | ➕ Setting |
-| Reconnecting to your seat | Phones sleep | Seat token | ✅ |
+| Reconnecting to your character | Phones sleep | Rejoin token | ✅ |
 | **End-of-game awards** | Everyone gets a moment | Logbook card | ➕ **Crew awards** on the logbook card |
 | Short sessions | Fits an evening | Short trip mode, parking | ✅ |
 | Players drawing their own avatar | Personality, laughs | Generated faces | ⏭ For now. Maybe later: a 10-second doodle as a suit patch. |

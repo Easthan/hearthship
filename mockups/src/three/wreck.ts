@@ -7,8 +7,8 @@ const WALL = 1.0;
 const LAMP = { x: 1022, y: 566 };
 /** Seats are a muted slate, so no crew color sinks into its chair. */
 const SEAT = 0x4a5a60;
-/** The jump lever, at Grandma's Core station, south of the crank. */
-export const LEVER = { x: 806, y: 848 };
+/** The jump lever, at the Core corner, just north of where Grandma stands. */
+export const LEVER = { x: 806, y: 742 };
 // The 3D hold nudges the crank and gauge left so the crew has a clear lane past the Core.
 export const CRANK = { x: 744, y: 802 };
 export const GAUGE = { x: 744, y: 728 };
@@ -196,14 +196,15 @@ export function buildWreck(): Wreck {
   g.add(needle);
 
   // Jump lever: tilts east-west so it never swings into the person pulling it.
-  g.add(boxPx(LEVER.x - 11, LEVER.y - 11, LEVER.x + 11, LEVER.y + 11, 0.16, T(PAL.metalDark)));
+  g.add(boxPx(LEVER.x - 17, LEVER.y - 15, LEVER.x + 17, LEVER.y + 15, 0.22, T(PAL.metalDark)));
+  g.add(boxPx(LEVER.x - 4, LEVER.y - 15, LEVER.x + 4, LEVER.y + 15, 0.02, T(PAL.hazard), 0.22));
   const lever = new THREE.Group();
-  lever.position.set(X(LEVER.x), 0.16, Z(LEVER.y));
-  lever.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.8, 8), T(PAL.metal), 0, 0.4, 0));
+  lever.position.set(X(LEVER.x), 0.22, Z(LEVER.y));
+  lever.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.1, 8), T(PAL.metal), 0, 0.55, 0));
   const knobMat = new THREE.MeshToonMaterial({ color: 0xd24b3a, gradientMap: toonGradient(), emissive: 0xd24b3a, emissiveIntensity: 0 });
-  const knob = mesh(new THREE.SphereGeometry(0.13, 14, 10), knobMat, 0, 0.82, 0);
+  const knob = mesh(new THREE.SphereGeometry(0.2, 16, 12), knobMat, 0, 1.12, 0);
   lever.add(knob);
-  const knobGlow = glow(0xff7a5c, 0.9, 0); knobGlow.position.set(0, 0.82, 0); lever.add(knobGlow);
+  const knobGlow = glow(0xff7a5c, 1.6, 0); knobGlow.position.set(0, 1.12, 0); lever.add(knobGlow);
   g.add(lever);
 
   // Rug, two crates, a bunk

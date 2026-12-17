@@ -9,12 +9,12 @@
 | Part | Choice |
 |---|---|
 | TV game | **TypeScript + Three.js** (WebGL 2 today, WebGPU when it's dependable): toon materials, real lamp light and shadows, and one full-screen ink pass |
-| Phones | The same TypeScript codebase: a light controller app in the phone's browser |
+| Phones | The same TypeScript codebase: a two-thumb controller (stick + one big button), held sideways, in the phone's browser |
 | Game rules | One **pure TypeScript simulation**, deterministic and seeded, shared by the TV, the bots and the headless test runner |
 | Desktop / Steam (later) | Wrap the same web build in a desktop shell (Tauri or Electron) |
 | Godot | The fallback. See §2 for why it wasn't chosen and what would change that |
 
-**Update (16 Dec):** Ethan picked the inked storybook look and asked to try it in **top-down 3D**. The 3D test uses **Three.js** (WebGL 2): cel-shaded materials, real lamp light and shadows, and one full-screen ink pass that draws outlines (with a slight hand-drawn wobble that holds still from frame to frame), hatches the shadows and adds paper grain. The host is assumed to be a PC or laptop driving the TV, not a Fire Stick-class device. Ethan then chose 3D ("3d looks better"), with one rule: **it must look clean.** So rooms carry only stations and a few cozy pieces, lines are steady (no wobbling "boil"), hatching is light and only in deep shadow, and the frame is rendered at twice the screen size so edges stay smooth. Three.js replaces PixiJS on the TV. **Phones use it too (16 Dec):** each phone renders one small inked 3D scene (map, gun-cam or Core close-up) with the same ink pass, with lower shadow and render resolution so mid-range phones hold 60 fps.
+**Update (16 Dec):** Ethan picked the inked storybook look and asked to try it in **top-down 3D**. The 3D test uses **Three.js** (WebGL 2): cel-shaded materials, real lamp light and shadows, and one full-screen ink pass that draws outlines (with a slight hand-drawn wobble that holds still from frame to frame), hatches the shadows and adds paper grain. The host is assumed to be a PC or laptop driving the TV, not a Fire Stick-class device. Ethan then chose 3D ("3d looks better"), with one rule: **it must look clean.** So rooms carry only stations and a few cozy pieces, lines are steady (no wobbling "boil"), hatching is light and only in deep shadow, and the frame is rendered at twice the screen size so edges stay smooth. Three.js replaces PixiJS on the TV. **Phones (16 Dec, later the same day):** phones briefly drew their own small 3D scenes, but with controller play (§5) they're a light two-thumb controller with no 3D at all, which also keeps them cool and fast on old phones.
 
 The visual gap is **not** caused by the browser. How a game looks comes from art direction, animation, light and juice. Balatro is built on LÖVE, a small 2D framework, and gets its look from a strong palette, a CRT shader and very careful motion. §3 turns "much better" into a checklist we can test against.
 
@@ -81,7 +81,7 @@ Every screen has to pass this checklist before it ships.
 - **The ship is rebuilt from parts whenever it grows:** rooms, hull outline, trims and paint, so it always reads as one ship (design §9.6).
 - **No jank:** every generated thing passes the validators and contact-sheet review in design §9.8.
 - **Planets and space are shaders:** sphere lighting, atmosphere, clouds, rings, nebulae and parallax star layers. That gives endless variety with no extra drawing.
-- **Characters** are one gumdrop body plus accessories, animated in code (walk bob, mitten swing, work bob, hop) with spring physics for secondary motion. Creatures get simple jointed legs. Animations are data curves we can tune.
+- **Characters** are one gumdrop body plus accessories, animated in code (walk bob, mitten swing, work bob, hop) with spring physics for secondary motion. Creatures are simple segmented bodies that swim (no spider legs: Ethan's rule). Animations are data curves we can tune.
 - **Hand-animated moments** (boss intros, the wreck, title) can use a tool like Rive if code animation isn't enough.
 - **Who draws the parts** is still open:
 
@@ -99,12 +99,12 @@ Recommendation: **A for the mockups.** Decide on B after Ethan sees them.
 
 ```
 packages/
-  sim/       the game rules: no DOM, no clock, seeded random, fixed 30 Hz step
+  sim/       the game rules: no DOM, no clock, seeded random, fixed 60 Hz step
   content/   ship parts, alien parts, boss parts, events: typed data, validated on build
   bots/      bot crew, sends the same intents as a phone
   net/       transports: WebRTC (internet) and WebSocket (LAN), one channel API
   tv/        Three.js renderer, ink pass, audio, TV screens
-  phone/     the controller app (its own small Three.js view)
+  phone/     the two-thumb controller (no 3D)
 tools/
   simrun/    headless runner: thousands of runs in parallel, balance reports
   gallery/   every generated part at many seeds, with screenshot tests
@@ -114,16 +114,21 @@ tools/
 
 **Principles:**
 - **The TV is authoritative.** Phones send intents only.
-- The simulation runs at a fixed 30 Hz. The renderer interpolates at 60 fps or more and never changes game state.
+- The simulation runs at a fixed 60 Hz (so input waits at most one 16 ms tick). The renderer interpolates at 60 fps or more and never changes game state.
 - **A state hash every tick** for determinism tests across Chrome, Safari and Firefox.
 - **Content is data:** adding a ship part or an alien part doesn't need code changes.
 - **Tests:** unit tests for the rules, determinism tests, screenshot tests for the gallery, and the simulation targets in design §16.
 
 **Networking:**
-- WebRTC data channels, using a small signaling service to connect phones to the TV (a hosted one to start, our own later), with relay (TURN) fallback.
-- An optional LAN relay for local play.
-- Phones talk only to the TV, never to each other.
-- Phones rejoin the same seat with a secret token.
+Local first (Ethan, 16 Dec: latency matters more with controller play):
+- **The game runs on the PC at the TV.** There is no game server. Phones talk to that PC straight over the home Wi-Fi.
+- **Desktop app as host.** A small desktop shell (Tauri or Electron) runs the game and also serves the controller page on the home network, so the QR code points phones at the PC itself and play works with the internet down. In a plain browser host, WebRTC data channels with a tiny signaling service do the same job; on one Wi-Fi they connect directly (no relay).
+- **Inputs:** the stick at 60 Hz on an unordered, unreliable channel (a late packet is dropped, never queued), and button down/up on a reliable one. The steady stream also keeps the phone's Wi-Fi from napping, which is the main cause of lag spikes.
+- **Input is applied on the very next tick** (60 Hz, so at most 16 ms), stamped with that tick so replays and the state hash stay exact. Characters accelerate a little so small jitter can't be seen.
+- **Feedback on the phone is local and instant:** the button press and the buzz happen before the TV catches up.
+- **Budget:** thumb to PC under 30 ms on home Wi-Fi; thumb to TV picture 50–100 ms in total, most of it the TV itself, so the lobby reminds people to turn on Game Mode. (Estimates until we measure.)
+- **A lobby check** pings each phone and shows a warning on that player's icon if their connection is bad.
+- Phones talk only to the host, never to each other, and rejoin their character with a secret token.
 
 **Audio:**
 - Web Audio for sound effects and the babble synth.

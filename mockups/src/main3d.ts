@@ -2,7 +2,7 @@ import "@fontsource/im-fell-english-sc/400.css";
 import "@fontsource/fredoka/600.css";
 import * as THREE from "three";
 import { InkPipeline } from "./three/ink";
-import { PhonesView } from "./three/phones";
+import { ControllersView } from "./three/controllers";
 import { CrewView, Hud, TVView, View } from "./three/scenes";
 
 const W = 1920, H = 1080;
@@ -21,14 +21,14 @@ async function start() {
   let viewName = pv === "crew" || pv === "phones" ? pv : "tv";
   let view: View;
   let hud: Hud | null = null;
-  let phones = null as PhonesView | null;
+  let ctls = null as ControllersView | null;
   const build = () => {
     hud?.el.remove();
     hud = null;
-    phones?.dispose();
-    phones = null;
-    renderer.domElement.style.display = viewName === "phones" ? "none" : "";
-    if (viewName === "phones") { phones = new PhonesView(stage); view = new CrewView(); }
+    ctls?.dispose();
+    ctls = null;
+    stage.classList.toggle("ctlview", viewName === "phones");
+    if (viewName === "phones") { hud = new Hud(stage); view = new TVView(hud); ctls = new ControllersView(stage); }
     else if (viewName === "tv") { hud = new Hud(stage); view = new TVView(hud); }
     else view = new CrewView();
     fit();
@@ -48,7 +48,6 @@ async function start() {
     // Render at twice the shown size and let the browser scale it down: smooth ink edges.
     const pr = Math.min(crop ? 4 : 2, s * (devicePixelRatio || 1) * 2);
     renderer.setPixelRatio(pr);
-    phones?.fit(Math.min(crop ? 3 : 2, s * (devicePixelRatio || 1) * 2));
     view.scene.traverse((o) => { if (o instanceof THREE.Points) (o.material as THREE.PointsMaterial).size = (o.userData.base as number) * pr; });
     renderer.setSize(W, H, false);
     const v = renderer.getDrawingBufferSize(new THREE.Vector2());
@@ -59,15 +58,15 @@ async function start() {
 
   let t = 0;
   const fixed = Number(params.get("t") || 0);
-  if (fixed) for (let i = 0; i < Math.round(fixed * 30); i++) { const ph = phones as PhonesView | null; if (ph) ph.step(i / 30, 1 / 30); else view!.update(i / 30, 1 / 30); }
+  if (fixed) for (let i = 0; i < Math.round(fixed * 30); i++) view!.update(i / 30, 1 / 30);
   t = fixed;
   const clock = new THREE.Clock();
   renderer.setAnimationLoop(() => {
-    const dt = Math.min(0.05, clock.getDelta());
+    // ?t= holds that exact moment (for reviews); add &play=1 to keep it running from there.
+    const dt = fixed && !params.get("play") ? 0 : Math.min(0.05, clock.getDelta());
     t += dt;
-    const ph = phones as PhonesView | null;
-    if (ph) { ph.frame(t, dt); return; }
     view.update(t, dt);
+    (ctls as ControllersView | null)?.frame(t);
     ink.render(view.scene, view.camera, t);
   });
 }
