@@ -34,6 +34,8 @@ export type TvMsg =
     timer: number | null; gauge: number | null; full: boolean;
     /** Between stops: whether you're marked ready (null when there's nothing to be ready for). */
     ready: boolean | null;
+    /** What the button does right now, by name (rules v2; optional, newer TVs only). */
+    action?: string;
     /** A hold in progress (buying, launching, flying again), 0..1. */
     hold: number;
   }

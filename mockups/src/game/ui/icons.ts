@@ -481,6 +481,146 @@ export const STOP_ICONS: Record<StopKind, string> = {
     `<circle cx="-5" cy="-21" r="1.8" fill="${INK}" stroke="none"/><circle cx="5" cy="-21" r="1.8" fill="${INK}" stroke="none"/>`),
 };
 
+// ------------------------------------------------------------------ places in a star system (rules v2)
+
+/** A ringed planet, tilted. */
+const ringedPlanet = (body: string, band: string, ring: string) =>
+  `<path d="M-46 14 C-40 26 40 6 46 -14" fill="none" stroke-width="13"/>` +
+  `<circle r="27" fill="${body}"/>` +
+  `<path d="M-25 -8 C-10 -2 12 -4 26 -10" fill="none" stroke="${band}" stroke-width="6" stroke-linecap="round"/>` +
+  `<path d="M-22 12 C-8 16 10 14 22 8" fill="none" stroke="${band}" stroke-width="4" stroke-linecap="round"/>` +
+  `<circle r="27" fill="none"/>` +
+  `<path d="M-46 14 C-40 26 40 6 46 -14" fill="none" stroke="${ring}" stroke-width="5" stroke-linecap="round"/>` +
+  `<path d="M-27 4 C-46 10 -48 18 -46 14" fill="none" stroke-width="4.5"/>` +
+  hl(-11, -14, 6, 3.5, -30);
+
+/** A soft nebula swirl in two colors. */
+const nebula = () =>
+  `<path d="${blob(0, 2, [30, 36, 28, 38, 30, 34, 27, 36])}" fill="#7a4fb8" stroke-width="4"/>` +
+  `<path d="${blob(4, 0, [20, 24, 18, 25, 19, 23])}" fill="#3fbfb0" stroke="none" fill-opacity=".9"/>` +
+  `<path d="M-14 6 C-14 -10 12 -12 12 2 C12 12 -2 12 -2 4" fill="none" stroke="${PAPER}" stroke-width="4" stroke-linecap="round"/>` +
+  sparkle(26, -26, 8, PAPER) + sparkle(-30, 22, 6, "#ffd8ff");
+
+/** Icons for the places you can visit (edge markers, the system ring). Same style as the rest. */
+export const PLACE_ICONS: Record<"cloud" | "rock" | "pod" | "trader" | "comet" | "whale" | "pirates" | "nebula" | "planet", string> = {
+  // A scrap cloud: nuts and a bent plate tumbling, with glints.
+  cloud: ink(
+    `<path d="M-38 -2 L-14 -14 L-6 4 L-28 18 Z" fill="${STEEL}"/>` +
+    `<circle cx="-22" cy="4" r="3" fill="${METAL}" stroke-width="2.5"/>` +
+    hexNut(16, -16, 17, BRASS, 4) + hexNut(18, 24, 12, BRASS, 3.5) + hexNut(-16, 32, 9, "#ffcf5a", 3) +
+    sparkle(-34, -32, 9, PAPER) + sparkle(40, 2, 7, YEL)),
+  // An ore rock with gold crystals.
+  rock: ink(
+    `<path d="${blob(-2, 4, [34, 38, 31, 36, 33, 39, 30, 35])}" fill="#a88f7a"/>` +
+    `<ellipse cx="-16" cy="16" rx="7" ry="6" fill="#7a6556" stroke="none"/>` +
+    `<ellipse cx="14" cy="22" rx="5" ry="4" fill="#7a6556" stroke="none"/>` +
+    `<polygon points="-4,-30 6,-14 -2,-2 -12,-14" fill="${YEL}" stroke-width="3.5"/>` +
+    `<polygon points="14,-12 26,-6 22,8 10,2" fill="#ffcf5a" stroke-width="3.5"/>` +
+    `<polygon points="-26,-8 -18,-2 -22,8 -32,2" fill="${YEL}" stroke-width="3"/>` +
+    hl(-22, -16, 5, 2.5, -30)),
+  // A distress pod: a capsule with a lit window, a little alien inside, and a beacon calling.
+  pod: ink(
+    motion("M-26 -40 C-34 -32 -36 -24 -36 -18") + motion("M26 -40 C34 -32 36 -24 36 -18") +
+    `<rect x="-26" y="-20" width="52" height="58" rx="24" fill="#e8dcc0"/>` +
+    `<path d="M-26 22 H26" fill="none" stroke-width="3.5"/>` +
+    `<circle cx="0" cy="2" r="14" fill="${GLASS}"/>` +
+    `<circle cx="-4" cy="2" r="3" fill="${INK}" stroke="none"/><circle cx="5" cy="2" r="3" fill="${INK}" stroke="none"/>` +
+    `<rect x="-5" y="-34" width="10" height="14" rx="3" fill="${METAL_D}"/>` +
+    `<circle cx="0" cy="-38" r="8" fill="${RED}"/>` + hl(-2, -41, 2.5, 1.5) + hl(-16, -4, 3, 7)),
+  // A trader: a little round shop with a striped awning and a lit nut sign.
+  trader: ink(
+    `<ellipse cx="0" cy="30" rx="42" ry="11" fill="${METAL_D}"/>` +
+    `<path d="M-30 28 V-2 H30 V28 Z" fill="#c98a4e"/>` +
+    `<rect x="-10" y="6" width="20" height="22" rx="3" fill="#ffd27a"/>` +
+    `<rect x="-26" y="4" width="11" height="11" rx="2" fill="#ffd27a"/><rect x="15" y="4" width="11" height="11" rx="2" fill="#ffd27a"/>` +
+    `<path d="M-36 -2 L-30 -16 H30 L36 -2 Z" fill="${RED}"/>` +
+    `<path d="M-18 -16 L-22 -2 M-6 -16 L-7 -2 M6 -16 L7 -2 M18 -16 L22 -2" stroke="${PAPER}" stroke-width="5"/>` +
+    `<path d="M-36 -2 L-30 -16 H30 L36 -2 Z" fill="none"/>` +
+    glow("hc-glow-trader", 0, -34, 18, "#ffd27a", 0.8) +
+    hexNut(0, -34, 12, "#ffcf5a", 3.5)),
+  // A comet: a bright head and a sweeping tail.
+  comet: ink(
+    `<path d="M-44 40 C-24 14 -4 -4 14 -14 C2 -2 -10 14 -20 26 C-12 20 0 10 20 -6 C4 12 -18 32 -44 40 Z" fill="${SKY}"/>` +
+    `<path d="M-30 34 C-14 16 2 4 16 -8" fill="none" stroke="${PAPER}" stroke-width="3.5"/>` +
+    glow("hc-glow-comet", 22, -20, 26, "#e8fbff", 0.9) +
+    `<circle cx="22" cy="-20" r="14" fill="#eafcff"/>` + hl(17, -25, 4, 2.5, -30) +
+    sparkle(-8, 30, 6, PAPER) + sparkle(-30, 6, 5, PAPER)),
+  // A space whale: big, round and gentle, with glowing spots and a song.
+  whale: ink(
+    motion("M30 -36 C36 -42 42 -40 44 -34") + motion("M18 -42 C22 -48 28 -48 30 -44") +
+    `<path d="M-44 -6 C-50 -18 -40 -28 -34 -14 C-32 -24 -24 -26 -26 -12 C-10 -30 34 -26 40 2 C44 22 20 34 -6 30 C-26 26 -34 14 -36 2 Z" fill="#4f7fd0"/>` +
+    `<path d="M-6 30 C10 32 28 26 36 14 C26 18 8 20 -12 18 Z" fill="#a8d4ff" stroke-width="3.5"/>` +
+    `<path d="M2 20 C4 30 -2 36 -10 38 C-8 30 -6 24 2 20 Z" fill="#3f68b0" stroke-width="3.5"/>` +
+    `<circle cx="22" cy="0" r="4" fill="${INK}" stroke="none"/><circle cx="21" cy="-1.5" r="1.4" fill="#fff" stroke="none"/>` +
+    `<circle cx="-4" cy="-10" r="3.5" fill="${TEAL}" stroke-width="2.5"/><circle cx="8" cy="-16" r="3" fill="${TEAL}" stroke-width="2.5"/><circle cx="-16" cy="-4" r="2.6" fill="${TEAL}" stroke-width="2.5"/>` +
+    hl(4, -20, 8, 3, -10)),
+  // Pirates: the flag.
+  pirates: ink(pirateFlag()),
+  // A nebula: a soft colored swirl.
+  nebula: ink(nebula()),
+  // A planet (a drop-off point).
+  planet: ink(ringedPlanet("#7cc0a8", "#4f9a84", "#e8dcc0")),
+};
+
+/** What a whole system holds (the sector map's nodes). */
+export const SYSTEM_ICONS: Record<"calm" | "pirate" | "nebula" | "port" | "boss", string> = {
+  calm: ink(ringedPlanet("#e0b070", "#b8844a", "#f6ecd2")),
+  pirate: ink(pirateFlag()),
+  nebula: ink(nebula()),
+  port: STOP_ICONS.port,
+  boss: STOP_ICONS.boss,
+};
+
+/** What's in a box (the delivery pad, the HUD): one pictogram per placeable thing. */
+export const THING_ICONS: Record<"gun" | "hatch" | "crank" | "ammo" | "snacks" | "patches" | "socket" | "lamp" | "bunk", string> = {
+  gun: ink(
+    `<circle cx="-6" cy="10" r="24" fill="${STEEL}"/>` +
+    tube("M2 2 L36 -32", METAL_D, 10) + `<circle cx="-6" cy="10" r="11" fill="${METAL_D}"/>` +
+    `<rect x="-40" y="30" width="68" height="12" rx="4" fill="${METAL_D}"/>` + hl(-16, 0, 6, 3, -30)),
+  hatch: ink(
+    `<rect x="-36" y="-40" width="72" height="80" rx="10" fill="${YEL}"/>` +
+    `<path d="M-36 -24 L-20 -40 M-36 0 L4 -40 M-36 24 L28 -40" stroke="${INK}" stroke-width="6"/>` +
+    `<circle r="24" fill="${STEEL}"/><circle r="15" fill="${GLASS}"/>` +
+    `<path d="M-15 0 H15 M0 -15 V15" stroke="${METAL_D}" stroke-width="4"/>` + hl(-6, -7, 4, 2.5, -30)),
+  crank: ink(
+    `<rect x="-14" y="10" width="28" height="32" rx="4" fill="${METAL_D}"/>` +
+    `<circle cy="-6" r="28" fill="none" stroke-width="15"/><circle cy="-6" r="28" fill="none" stroke="${METAL}" stroke-width="7"/>` +
+    tube("M0 -6 L20 -26", METAL, 5) + tube("M0 -6 L-20 14", METAL, 5) + tube("M-20 -26 L20 14", METAL, 5) +
+    `<circle cx="20" cy="-26" r="7" fill="${RED}"/><circle cy="-6" r="6" fill="${METAL_D}"/>`),
+  ammo: ink(
+    `<rect x="-38" y="-6" width="76" height="40" rx="5" fill="#6d7d42"/>` +
+    `<path d="M-38 8 H38" stroke-width="3.5"/>` +
+    [-22, -8, 6, 20].map((x) => `<path d="M${x - 6} -6 V-26 C${x - 6} -36 ${x + 6} -36 ${x + 6} -26 V-6 Z" fill="${BRASS}" stroke-width="3.5"/>`).join("") +
+    hl(-26, 16, 6, 3)),
+  snacks: ink(
+    `<rect x="-36" y="-36" width="72" height="76" rx="6" fill="${WOOD}"/>` +
+    `<path d="M-36 0 H36" stroke-width="4"/>` +
+    `<rect x="-26" y="-24" width="24" height="16" rx="5" fill="#e8b86a"/><rect x="-26" y="-14" width="24" height="5" fill="#7ec850" stroke="none"/>` +
+    `<rect x="4" y="-26" width="20" height="18" rx="4" fill="${PINK}"/>` +
+    `<rect x="-22" y="10" width="26" height="18" rx="5" fill="#e8b86a"/><rect x="-22" y="19" width="26" height="5" fill="#c8503a" stroke="none"/>` +
+    `<circle cx="18" cy="20" r="9" fill="${ORANGE}"/>`),
+  patches: ink(
+    `<g transform="rotate(-14)"><rect x="-24" y="-38" width="48" height="44" rx="5" fill="${METAL}"/>` +
+    [[-15, -29], [15, -29], [-15, -3], [15, -3]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.5" fill="${METAL_D}" stroke-width="2.5"/>`).join("") + `</g>` +
+    `<rect x="-36" y="2" width="72" height="38" rx="6" fill="#4f6a7a"/>` + hl(-24, 12, 6, 3)),
+  socket: ink(
+    `<rect x="-30" y="12" width="60" height="28" rx="6" fill="${METAL_D}"/>` +
+    glow("hc-glow-socket", 0, -10, 34, "#86f4ff", 0.7) +
+    `<rect x="-16" y="-38" width="32" height="54" rx="14" fill="#3d424b"/>` +
+    `<rect x="-17" y="-18" width="34" height="14" fill="#86f4ff"/>` +
+    `<path d="M4 -32 L-6 -14 L2 -14 L-4 2" fill="none" stroke="${PAPER}" stroke-width="3.5"/>`),
+  lamp: ink(
+    glow("hc-glow-lamp", 0, -18, 36, "#ffd27a", 0.75) +
+    tube("M0 -4 V34", METAL_D, 5) + `<ellipse cx="0" cy="38" rx="20" ry="6" fill="${METAL_D}"/>` +
+    `<path d="M-22 -8 L-12 -36 H12 L22 -8 Z" fill="#e8a04a"/>` +
+    `<circle cx="0" cy="-4" r="7" fill="#fff4c8" stroke-width="3"/>`),
+  bunk: ink(
+    `<rect x="-40" y="-26" width="80" height="58" rx="8" fill="${METAL_D}"/>` +
+    `<rect x="-34" y="-20" width="68" height="46" rx="6" fill="#d24b62"/>` +
+    `<rect x="-34" y="-20" width="24" height="18" rx="6" fill="${PAPER}"/>` +
+    `<path d="M-6 -20 V26" stroke="#a8314a" stroke-width="4"/>` + hl(10, -10, 8, 3)),
+};
+
 // ------------------------------------------------------------------ shop
 
 export const SHOP_ICONS: Record<"repair" | "fuel" | "reroll" | "ready", string> = {
@@ -593,6 +733,14 @@ export const MISC: Record<string, string> = {
     [-30, -15, 0, 15, 30].map((x) => `<path d="M${x - 6} -12 L${x} 0 L${x + 6} -12 Z" fill="${PAPER}" stroke-width="2.5"/>`).join("") +
     [-22, -8, 8, 22].map((x) => `<path d="M${x - 6} 12 L${x} 2 L${x + 6} 12 Z" fill="${PAPER}" stroke-width="2.5"/>`).join("") +
     `<circle cx="-22" cy="-26" r="4" fill="#d8b0ff" stroke="none"/><circle cx="22" cy="-26" r="4" fill="#d8b0ff" stroke="none"/>`),
+  // A free pick: a gift box with a pink ribbon and a sparkle.
+  gift: ink(
+    `<rect x="-34" y="-12" width="68" height="48" rx="6" fill="#7cc8ff"/>` +
+    `<rect x="-40" y="-26" width="80" height="18" rx="5" fill="#9ad8ff"/>` +
+    `<rect x="-8" y="-26" width="16" height="62" fill="${PINK}" stroke-width="4"/>` +
+    `<path d="M0 -26 C-10 -46 -34 -44 -28 -32 C-24 -26 -10 -26 0 -26 Z" fill="${PINK}"/>` +
+    `<path d="M0 -26 C10 -46 34 -44 28 -32 C24 -26 10 -26 0 -26 Z" fill="${PINK}"/>` +
+    hl(-26, -2, 4, 8) + sparkle(36, -38, 10, PAPER)),
   // A gold star.
   star: ink(`<polygon points="${starPts(5, 44, 20, 0, 3)}" fill="${POWER_COLORS.hit}" stroke-width="5"/>` + hl(-8, -10, 4, 7, 30)),
   // A heart.

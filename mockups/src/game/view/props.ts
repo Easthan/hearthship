@@ -1,12 +1,9 @@
-// Things the sim added to the wreck and things crew carry: the four power-cell sockets, the part
-// pedestals and the 22 parts, the patch bin, the snack shelf, the hatch door, shell boxes, patch
-// plates, snacks and power cells. All built from a few toon primitives so the ink pass draws them
-// like the rest of the ship.
+// Small things the crew carry (shell boxes, patch plates, snacks) and the 22 parts. All built from
+// a few toon primitives so the ink pass draws them like the rest of the ship.
 import * as THREE from "three";
-import { boxPx, glow, lit, mesh, PAL, shade, toon, toonGradient } from "../../three/kit";
+import { glow, lit, mesh, PAL, shade, toon, toonGradient } from "../../three/kit";
 import type { PartId } from "../sim/parts.ts";
-import type { ItemKind, SocketId } from "../sim/types.ts";
-import { P, svgTexture } from "./common";
+import type { ItemKind } from "../sim/types.ts";
 
 const cyl = (rt: number, rb: number, h: number, seg = 14) => new THREE.CylinderGeometry(rt, rb, h, seg);
 const sph = (r: number) => new THREE.SphereGeometry(r, 14, 10);
@@ -45,36 +42,10 @@ export function snack() {
   return noShadow(g);
 }
 
-/** A power cell: a stubby capsule with a glowing band. `setDark` dims it when the reactor runs hot. */
-export class CellMesh {
-  root = new THREE.Group();
-  private band: THREE.MeshBasicMaterial;
-  private halo = glow(0x86f4ff, 1.1, 0.7);
-  constructor() {
-    const r = this.root;
-    r.add(mesh(cyl(0.16, 0.16, 0.42, 16), toon(0x3d424b), 0, 0.27, 0));
-    r.add(mesh(sph(0.16), toon(0x3d424b), 0, 0.48, 0));
-    this.band = new THREE.MeshBasicMaterial({ color: 0x86f4ff });
-    r.add(mesh(cyl(0.165, 0.165, 0.16, 16), this.band, 0, 0.3, 0));
-    r.add(mesh(cyl(0.07, 0.09, 0.08, 10), toon(PAL.metal), 0, 0.64, 0));
-    this.halo.position.y = 0.32;
-    r.add(this.halo);
-    noShadow(r);
-  }
-  setDark(dark: boolean, t: number) {
-    this.band.color.setHex(dark ? 0x1f3a40 : 0x86f4ff);
-    (this.halo.material as THREE.SpriteMaterial).opacity = dark ? 0 : 0.55 + Math.sin(t * 3) * 0.12;
-  }
-}
-
 export function carriedItem(kind: ItemKind): THREE.Object3D {
   if (kind === "shells") return shellBox();
   if (kind === "patch") return patchPlate();
-  if (kind === "snack") return snack();
-  const c = new CellMesh();
-  c.root.scale.setScalar(0.8);
-  c.root.position.y = -0.2;
-  return c.root;
+  return snack();
 }
 
 // ------------------------------------------------------------------ the 22 parts
@@ -206,99 +177,4 @@ export function partModel(id: PartId): THREE.Group {
       break;
   }
   return g;
-}
-
-// ------------------------------------------------------------------ socket and slot furniture
-
-const SOCKET_ICON: Record<SocketId, string> = {
-  guns: `<circle r="22" fill="none" stroke="#f6ecd2" stroke-width="7"/><circle r="6" fill="#f6ecd2"/><path d="M0 -38 V-16 M0 16 V38 M-38 0 H-16 M16 0 H38" stroke="#f6ecd2" stroke-width="7" stroke-linecap="round"/>`,
-  shields: `<path d="M0 -36 L30 -24 C30 6 18 26 0 38 C-18 26 -30 6 -30 -24 Z" fill="none" stroke="#f6ecd2" stroke-width="7" stroke-linejoin="round"/>`,
-  engines: `<path d="M0 -36 C14 -18 22 -6 22 10 C22 26 12 36 0 36 C-12 36 -22 26 -22 10 C-22 -2 -14 -10 -8 -18 C-6 -8 -2 -4 2 -4 C4 -16 2 -26 0 -36 Z" fill="#f6ecd2"/>`,
-  lamps: `<circle cy="-8" r="20" fill="none" stroke="#f6ecd2" stroke-width="7"/><path d="M-10 18 H10 M-8 28 H8" stroke="#f6ecd2" stroke-width="7" stroke-linecap="round"/>`,
-};
-const iconSvg = (body: string) => `<svg viewBox="-50 -50 100 100">${body}</svg>`;
-
-export interface SocketFurniture { root: THREE.Group; lamp: THREE.MeshBasicMaterial; halo: THREE.Sprite }
-
-/** A socket pedestal with its system's symbol on the front face; the symbol lights when powered. */
-export function socketPedestal(id: SocketId, rect: readonly number[]): SocketFurniture {
-  const root = new THREE.Group();
-  const [x0, y0, x1, y1] = rect;
-  root.add(boxPx(x0, y0, x1, y1, 0.34, toon(PAL.metalDark)));
-  root.add(boxPx(x0 + 5, y0 + 5, x1 - 5, y1 - 5, 0.04, toon(shade(PAL.metalDark, 0.7)), 0.34));
-  const lamp = new THREE.MeshBasicMaterial({ map: svgTexture(iconSvg(SOCKET_ICON[id]), 128), transparent: true, color: 0x6a6660 });
-  const face = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.42), lamp);
-  const c = P((x0 + x1) / 2, y1 + 0.6, 0.18);
-  face.position.copy(c);
-  face.scale.y = 0.62;
-  face.layers.set(1);
-  root.add(face);
-  const halo = glow(0x86f4ff, 0.9, 0);
-  halo.position.copy(c).add(new THREE.Vector3(0, 0, 0.05));
-  root.add(halo);
-  return { root, lamp, halo };
-}
-
-export function partPedestal(cx: number, cy: number, w: number, d: number, h: number) {
-  const g = new THREE.Group();
-  g.add(boxPx(cx - w / 2, cy - d / 2, cx + w / 2, cy + d / 2, h, toon(PAL.metalDark)));
-  g.add(boxPx(cx - w / 2 + 4, cy - d / 2 + 3, cx + w / 2 - 4, cy + d / 2 - 3, 0.02, toon(PAL.pipe), h));
-  return g;
-}
-
-// ------------------------------------------------------------------ the new stations
-
-/** Patch-plate bin against the hold's north wall: a crate of grey plates standing on edge. */
-export function patchBin() {
-  const g = new THREE.Group();
-  g.add(boxPx(708, 500, 750, 530, 0.45, toon(0x4f6a7a)));
-  g.add(boxPx(710, 502, 748, 528, 0.02, toon(0x2a2d33), 0.45));
-  for (let i = 0; i < 4; i++) {
-    const p = mesh(box(0.62, 0.42, 0.035), toon(i % 2 ? 0x9aa3ad : 0xaab3bd), -0.0 + (i - 1.5) * 0.02, 0.58, 0);
-    p.position.copy(P(729, 506 + i * 6, 0.6));
-    p.rotation.x = -0.15;
-    g.add(p);
-  }
-  return g;
-}
-
-/** Snack shelf on the cockpit's east wall: a little rack of sandwiches and a jar. */
-export function snackShelf() {
-  const g = new THREE.Group();
-  g.add(boxPx(966, 404, 986, 456, 0.75, toon(0x7d5530)));
-  g.add(boxPx(964, 402, 988, 458, 0.04, toon(0x9a6a3c), 0.75));
-  const s1 = snack(); s1.position.copy(P(976, 416, 0.79)); s1.scale.setScalar(0.7); s1.rotation.y = 1.4; g.add(s1);
-  const s2 = snack(); s2.position.copy(P(976, 442, 0.79)); s2.scale.setScalar(0.7); s2.rotation.y = 1.7; g.add(s2);
-  g.add(mesh(cyl(0.09, 0.09, 0.2), toon(0xe8a0b8), P(976, 430).x, 0.89, P(976, 430).z));
-  return g;
-}
-
-/** The hatch door in the hold's west wall; `open` 0..1 slides it north. */
-export class HatchDoor {
-  root = new THREE.Group();
-  private door: THREE.Group;
-  private light = glow(0xffe2a0, 2.2, 0);
-  ring: THREE.Mesh;
-  constructor() {
-    this.root.add(boxPx(668, 598, 704, 604, 1.12, toon(PAL.hazard)));
-    this.root.add(boxPx(668, 700, 704, 706, 1.12, toon(PAL.hazard)));
-    this.door = new THREE.Group();
-    this.door.add(boxPx(670, 604, 702, 700, 1.08, toon(0x5a6470), 0));
-    this.door.add(boxPx(672, 640, 700, 664, 0.02, toon(PAL.hazard), 1.08));
-    this.door.add(at(mesh(new THREE.TorusGeometry(0.16, 0.035, 6, 16), toon(PAL.metal)), P(686, 652).x, 1.12, P(686, 652).z, Math.PI / 2, 0, 0));
-    this.root.add(this.door);
-    this.light.position.copy(P(700, 652, 0.6));
-    this.root.add(this.light);
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.74, 36), new THREE.MeshBasicMaterial({ color: 0xffe2a0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }));
-    this.ring.rotation.x = -Math.PI / 2;
-    this.ring.position.copy(P(726, 652, 0.08));
-    this.ring.layers.set(1);
-    this.root.add(this.ring);
-  }
-  update(open: number, waiting: boolean, t: number) {
-    this.door.position.z = -open * 1.9;
-    (this.light.material as THREE.SpriteMaterial).opacity = open * 0.9;
-    const m = this.ring.material as THREE.MeshBasicMaterial;
-    m.opacity = waiting ? 0.35 + Math.sin(t * 5) * 0.2 : Math.max(0, m.opacity - 0.05);
-  }
 }

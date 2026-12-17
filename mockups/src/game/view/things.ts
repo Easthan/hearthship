@@ -1,0 +1,412 @@
+// The things the crew placed (rules v2): guns and hatches in the walls; crank, ammo crate, snack
+// shelf, patch bin, power socket, lamp and bunk on the floor; parts on the power line. Only what's
+// in `state.things` (the helm, Core and lever are part of the bare ship, ship.ts). Each one pops in
+// with a little bounce and a puff of dust when placed, lifts away when picked up, and pulses a warm
+// ring on the floor where you'd stand to use it when it needs someone (`needsYou`).
+import * as THREE from "three";
+import { glow, lit, mesh, onLayer1, PAL, shade, toon } from "../../three/kit";
+import { PARTS } from "../sim/parts.ts";
+import type { PartId } from "../sim/parts.ts";
+import { T } from "../sim/tuning.ts";
+import type { GameState, Thing, ThingKind } from "../sim/types.ts";
+import { NO_BREAK } from "./breakup";
+import { P, clamp, damp, smooth } from "./common";
+import type { Fx } from "./fx";
+import { partModel, snack } from "./props";
+import { FLOOR_Y, WALL_H } from "./ship";
+
+const cyl = (rt: number, rb: number, h: number, seg = 16) => new THREE.CylinderGeometry(rt, rb, h, seg);
+const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
+
+/** Parts on the line are drawn big enough to read from the couch. */
+const PART_SCALE = 1.45;
+
+export interface ThingModel {
+  /** Everything (positioned at the tile's center, on the floor or on the wall top). */
+  root: THREE.Group;
+  /** Animated bits by name. */
+  bits: Record<string, THREE.Object3D>;
+  mats: Record<string, THREE.Material>;
+}
+
+/** A thing's model, standing on the origin (wall things: on the wall top, facing +Z = out). */
+export function thingModel(kind: ThingKind, part: PartId | null = null): ThingModel {
+  const root = new THREE.Group();
+  const bits: Record<string, THREE.Object3D> = {};
+  const mats: Record<string, THREE.Material> = {};
+  const add = (o: THREE.Object3D) => { root.add(o); return o; };
+  switch (kind) {
+    case "gun": {
+      // A turret on the wall top: a fat base, a dome that turns, a long barrel, ammo lamps.
+      add(mesh(cyl(0.42, 0.48, 0.22, 20), toon(PAL.metal), 0, 0.11, 0));
+      const yaw = new THREE.Group();
+      yaw.position.y = 0.3;
+      yaw.add(mesh(new THREE.SphereGeometry(0.3, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), toon(0x5a6a7a)));
+      yaw.add(mesh(box(0.15, 0.15, 0.95), toon(PAL.metalDark), 0, 0.12, 0.5));
+      yaw.add(mesh(box(0.22, 0.22, 0.18), toon(PAL.metal), 0, 0.12, 0.95));
+      const flash = glow(0xffe2a0, 1.6, 0);
+      flash.position.set(0, 0.12, 1.15);
+      yaw.add(flash);
+      bits.flash = flash;
+      add(yaw);
+      bits.yaw = yaw;
+      const lamps = new THREE.Group();
+      for (let i = 0; i < 6; i++) {
+        const m = new THREE.MeshBasicMaterial({ color: 0x63d97a });
+        mats[`lamp${i}`] = m;
+        const a = Math.PI * 0.6 + (i / 5) * Math.PI * 0.8;
+        const d = mesh(new THREE.SphereGeometry(0.055, 8, 6), m, Math.cos(a) * 0.44, 0.2, Math.sin(a) * 0.44);
+        d.castShadow = false;
+        lamps.add(d);
+      }
+      add(lamps);
+      break;
+    }
+    case "hatch": {
+      // A round airlock door set into the wall, a hazard-striped frame, and the catching arm's
+      // glow outside when it's held open.
+      add(mesh(box(1.0, 0.12, 0.5), toon(PAL.hazard), 0, 0.06, 0));
+      for (let i = 0; i < 4; i++) add(mesh(box(0.1, 0.125, 0.5), toon(0x2a2520), -0.36 + i * 0.24, 0.062, 0));
+      const door = new THREE.Group();
+      door.add(mesh(cyl(0.36, 0.36, 0.14, 24), toon(0x5a6470), 0, 0.14, 0));
+      door.add(mesh(cyl(0.2, 0.2, 0.02, 20), toon(PAL.glass, 0x223344), 0, 0.22, 0));
+      const wheel = mesh(new THREE.TorusGeometry(0.22, 0.035, 6, 20), toon(PAL.metal), 0, 0.24, 0);
+      wheel.rotation.x = Math.PI / 2;
+      door.add(wheel);
+      bits.wheel = wheel;
+      add(door);
+      bits.door = door;
+      const beam = glow(0xffe2a0, 2.4, 0);
+      beam.position.set(0, 0.3, 0.7);
+      add(beam);
+      bits.beam = beam;
+      break;
+    }
+    case "crank": {
+      // A pedestal with a big spoked wheel on top and a little needle dial on its front.
+      add(mesh(box(0.56, 0.5, 0.5), toon(PAL.metalDark), 0, 0.25, 0));
+      add(mesh(box(0.6, 0.06, 0.54), toon(PAL.metal), 0, 0.53, 0));
+      const wheel = new THREE.Group();
+      wheel.position.y = 0.66;
+      const rim = mesh(new THREE.TorusGeometry(0.36, 0.055, 8, 24), toon(PAL.metal));
+      rim.rotation.x = Math.PI / 2;
+      wheel.add(rim);
+      for (let i = 0; i < 3; i++) { const sp = mesh(box(0.72, 0.045, 0.06), toon(PAL.metal)); sp.rotation.y = i * Math.PI / 3; wheel.add(sp); }
+      wheel.add(mesh(cyl(0.05, 0.05, 0.28, 8), toon(0xd24b3a), 0.36, 0.14, 0));
+      wheel.add(mesh(cyl(0.08, 0.08, 0.1, 10), toon(PAL.metalDark)));
+      add(wheel);
+      bits.wheel = wheel;
+      const dial = new THREE.Group();
+      dial.position.set(0, 0.3, 0.26);
+      dial.add(mesh(cyl(0.13, 0.13, 0.03, 20), toon(0x1d1924)).rotateX(Math.PI / 2));
+      const arc = (from: number, len: number, c: number) => {
+        const r = new THREE.Mesh(new THREE.RingGeometry(0.06, 0.12, 14, 1, Math.PI / 2 - from - len, len), lit(c));
+        r.position.z = 0.02;
+        dial.add(r);
+      };
+      arc(-1.2, 0.95, 0x63d97a); arc(-0.25, 0.8, 0xe9b43a); arc(0.55, 0.65, 0xd24b3a);
+      const needle = new THREE.Group();
+      needle.position.z = 0.025;
+      needle.add(mesh(box(0.02, 0.12, 0.01), lit(0xf6ecd2), 0, 0.055, 0));
+      dial.add(needle);
+      add(dial);
+      bits.needle = needle;
+      break;
+    }
+    case "ammo": {
+      // An open olive crate full of brass shells.
+      add(mesh(box(0.74, 0.42, 0.6), toon(0x5d6b3a), 0, 0.21, 0));
+      add(mesh(box(0.78, 0.05, 0.64), toon(shade(0x5d6b3a, 0.7)), 0, 0.43, 0));
+      add(mesh(box(0.06, 0.44, 0.62), toon(shade(0x5d6b3a, 0.8)), 0, 0.22, 0));
+      for (let i = 0; i < 12; i++) {
+        const x = -0.24 + (i % 4) * 0.16, z = -0.16 + Math.floor(i / 4) * 0.16;
+        add(mesh(new THREE.ConeGeometry(0.055, 0.18, 8), toon(0xe9b43a), x, 0.52, z));
+      }
+      break;
+    }
+    case "snacks": {
+      // A little wooden snack shelf with sandwiches and a pink jar.
+      add(mesh(box(0.8, 0.08, 0.5), toon(0x7d5530), 0, 0.04, 0));
+      for (const x of [-0.37, 0.37]) add(mesh(box(0.06, 0.8, 0.46), toon(0x7d5530), x, 0.4, 0));
+      add(mesh(box(0.8, 0.05, 0.5), toon(0x9a6a3c), 0, 0.42, 0));
+      add(mesh(box(0.82, 0.06, 0.52), toon(0x9a6a3c), 0, 0.82, 0));
+      for (const [x, y, r] of [[-0.18, 0.08, 0.3], [0.14, 0.08, -0.4], [-0.16, 0.45, 0.2]] as const) {
+        const sn = snack(); sn.scale.setScalar(0.8); sn.position.set(x, y, 0.02); sn.rotation.y = r; add(sn);
+      }
+      add(mesh(cyl(0.1, 0.1, 0.24), toon(0xe8a0b8), 0.18, 0.57, 0));
+      add(mesh(cyl(0.11, 0.11, 0.04), toon(0xd24b62), 0.18, 0.71, 0));
+      break;
+    }
+    case "patches": {
+      // A blue bin of grey patch plates standing on edge.
+      add(mesh(box(0.7, 0.42, 0.5), toon(0x4f6a7a), 0, 0.21, 0));
+      add(mesh(box(0.66, 0.02, 0.46), toon(0x2a2d33), 0, 0.43, 0));
+      for (let i = 0; i < 4; i++) {
+        const p = mesh(box(0.56, 0.42, 0.04), toon(i % 2 ? 0x9aa3ad : 0xaab3bd), 0, 0.55, -0.15 + i * 0.1);
+        p.rotation.x = -0.18;
+        add(p);
+      }
+      break;
+    }
+    case "socket": {
+      // A pedestal holding a glowing power cell; a lit socket boosts the tiles around it.
+      add(mesh(box(0.56, 0.3, 0.56), toon(PAL.metalDark), 0, 0.15, 0));
+      add(mesh(box(0.6, 0.05, 0.6), toon(PAL.metal), 0, 0.31, 0));
+      add(mesh(cyl(0.17, 0.17, 0.46, 16), toon(0x3d424b), 0, 0.57, 0));
+      add(mesh(new THREE.SphereGeometry(0.17, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), toon(0x3d424b), 0, 0.8, 0));
+      const band = new THREE.MeshBasicMaterial({ color: 0x86f4ff });
+      mats.band = band;
+      add(mesh(cyl(0.175, 0.175, 0.16, 16), band, 0, 0.6, 0));
+      const halo = glow(0x86f4ff, 1.4, 0.6);
+      halo.position.y = 0.62;
+      add(halo);
+      bits.halo = halo;
+      // The 3x3 it boosts: a faint cyan square on the floor.
+      const area = new THREE.Mesh(new THREE.RingGeometry(1.45, 1.6, 4, 1, Math.PI / 4), new THREE.MeshBasicMaterial({ color: 0x86f4ff, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending }));
+      area.rotation.x = -Math.PI / 2;
+      area.position.y = 0.015;
+      onLayer1(area);
+      add(area);
+      bits.area = area;
+      mats.area = area.material as THREE.Material;
+      break;
+    }
+    case "lamp": {
+      // A standing lamp with a warm shade; it lights the tiles round it (and outside further).
+      add(mesh(cyl(0.22, 0.26, 0.06, 18), toon(PAL.metalDark), 0, 0.03, 0));
+      add(mesh(cyl(0.035, 0.035, 1.2, 8), toon(PAL.metalDark), 0, 0.63, 0));
+      add(mesh(cyl(0.14, 0.32, 0.3, 18, ), toon(0xe8a04a), 0, 1.3, 0));
+      const bulb = mesh(new THREE.SphereGeometry(0.09, 12, 10), lit(0xfff4c8), 0, 1.18, 0);
+      bulb.castShadow = false;
+      add(bulb);
+      const halo = glow(0xffc070, 2.2, 0.85);
+      halo.position.y = 1.2;
+      add(halo);
+      bits.halo = halo;
+      break;
+    }
+    case "bunk": {
+      // A cozy bunk with a pillow and a red blanket.
+      add(mesh(box(0.78, 0.3, 0.92), toon(PAL.metalDark), 0, 0.15, 0));
+      add(mesh(box(0.7, 0.12, 0.84), toon(PAL.rugAlt), 0, 0.36, 0));
+      add(mesh(box(0.5, 0.1, 0.22), toon(PAL.trim), 0, 0.46, -0.28));
+      const bl = mesh(box(0.72, 0.07, 0.5), toon(0xd24b62), 0, 0.45, 0.16);
+      bl.rotation.x = 0.04;
+      add(bl);
+      break;
+    }
+    case "part": {
+      const m = partModel(part ?? "sparkPlug");
+      const base = PART_SCALE * (part && PARTS[part].rarity === "legendary" ? 1.15 : 1);
+      m.scale.setScalar(base);
+      m.position.y = 0.04;
+      m.userData.base = base;
+      add(m);
+      bits.model = m;
+      const halo = glow(0xb8fbff, 1.4, 0);
+      halo.position.y = 0.45;
+      add(halo);
+      bits.halo = halo;
+      break;
+    }
+    default: break;
+  }
+  return { root, bits, mats };
+}
+
+/** The model for a box's contents (a small preview of what's inside). */
+export function previewModel(kind: ThingKind, part: PartId | null) {
+  return thingModel(kind, part).root;
+}
+
+// ------------------------------------------------------------------ one placed thing
+
+class ThingView {
+  root = new THREE.Group();
+  model: ThingModel;
+  /** Pop-in (0..1 after it's placed). */
+  pop = 0;
+  ring: THREE.Mesh;
+  ringMat = new THREE.MeshBasicMaterial({ color: 0xffb24d, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  lit = 0;
+  partPop = 0;
+  gunYaw = 0;
+  constructor(public t: Thing, fresh: boolean) {
+    this.model = thingModel(t.kind, t.part);
+    this.root.add(this.model.root);
+    this.root.userData[NO_BREAK] = t.kind === "part";
+    const wall = t.kind === "gun" || t.kind === "hatch";
+    this.root.position.copy(P(t.x, t.y, wall ? WALL_H : FLOOR_Y));
+    // Wall things face out; the rest face the camera.
+    if (wall) this.model.root.rotation.y = Math.atan2(Math.cos(t.facing), Math.sin(t.facing));
+    this.gunYaw = t.facing;
+    this.pop = fresh ? 0 : 1;
+    // The "use me" ring sits on the floor where you'd stand.
+    this.ring = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.5, 0.64, 40), this.ringMat));
+    this.ring.rotation.x = -Math.PI / 2;
+  }
+}
+
+/** Things that were just picked up: they lift and shrink toward the carrier, then go. */
+interface Lifting { root: THREE.Group; from: THREE.Vector3; crew: number; t: number }
+
+export class ThingsView {
+  group = new THREE.Group();
+  private views = new Map<number, ThingView>();
+  private lifting: Lifting[] = [];
+  private lamps: THREE.PointLight[] = [];
+  private fresh = new Set<number>();
+  private placedBy = new Map<number, number>();
+  /** Set by the main view: where a crew member's hands are (world), for the lift. */
+  handsOf: (crew: number) => THREE.Vector3 = () => new THREE.Vector3();
+
+  constructor(private fx: Fx) {
+    // A fixed pool of lamp lights (a fixed light count, so shaders never recompile).
+    for (let i = 0; i < 3; i++) { const l = new THREE.PointLight(0xffc070, 0, 6, 1.6); this.lamps.push(l); this.group.add(l); }
+  }
+
+  /** A thing was just placed: it pops in. */
+  placed(id: number, crew: number) { this.fresh.add(id); this.placedBy.set(id, crew); }
+  /** A thing was picked up: it lifts toward the carrier. */
+  pickedUp(id: number, crew: number) {
+    const v = this.views.get(id);
+    if (!v) return;
+    this.group.remove(v.root, v.ring);
+    this.views.delete(id);
+    this.group.add(v.root);
+    this.lifting.push({ root: v.root, from: v.root.position.clone(), crew, t: 0 });
+    this.fx.burst({ x: v.root.position.x, y: 0.2, z: v.root.position.z, n: 10, color: 0xe8e0d0, speed: 1.6, size: 0.35, life: 0.6, grow: 0.8, drag: 3, solid: true });
+  }
+  /** A part on the line lights as the surge passes. */
+  firePart(slot: number, active: boolean) {
+    for (const v of this.views.values()) if (v.t.kind === "part" && v.t.slot === slot) { v.partPop = active ? 1 : 0.35; v.lit = active ? 1 : 0.4; }
+  }
+  partWorld(slot: number) {
+    for (const v of this.views.values()) if (v.t.kind === "part" && v.t.slot === slot) return v.root.position.clone().add(new THREE.Vector3(0, 0.5, 0));
+    return null;
+  }
+  /** The parts on the line, Core end first (for the wreck). */
+  movers(): THREE.Object3D[] {
+    return [...this.views.values()].filter((v) => v.t.kind === "part").sort((a, b) => a.t.slot - b.t.slot).map((v) => v.root);
+  }
+  /** World position of a thing (by id). */
+  at(id: number) { return this.views.get(id)?.root.position.clone() ?? null; }
+
+  update(s: GameState, t: number, dt: number, frozen: boolean) {
+    const seen = new Set<number>();
+    for (const th of s.things) {
+      if (th.fixed) continue;
+      seen.add(th.id);
+      let v = this.views.get(th.id);
+      if (!v) {
+        v = new ThingView(th, this.fresh.has(th.id));
+        this.fresh.delete(th.id);
+        this.views.set(th.id, v);
+        this.group.add(v.root, v.ring);
+        if (v.pop === 0) this.fx.burst({ x: v.root.position.x, y: 0.1, z: v.root.position.z, n: 14, color: 0xe8e0d0, speed: 2.2, dir: [0, 0.3, 0], spread: 1, size: 0.4, life: 0.7, grow: 0.9, drag: 3, solid: true });
+      }
+      v.t = th;
+      if (!frozen) this.animate(v, s, t, dt);
+    }
+    for (const [id, v] of this.views) if (!seen.has(id)) { this.group.remove(v.root, v.ring); this.views.delete(id); }
+
+    // Lifting: up, shrink, toward the carrier's hands.
+    this.lifting = this.lifting.filter((l) => {
+      l.t += dt / 0.3;
+      const k = smooth(l.t);
+      const to = this.handsOf(l.crew);
+      l.root.position.lerpVectors(l.from, to, k);
+      l.root.position.y += Math.sin(k * Math.PI) * 0.6;
+      l.root.scale.setScalar(Math.max(0.01, 1 - k * 0.85));
+      if (l.t >= 1) { this.group.remove(l.root); return false; }
+      return true;
+    });
+
+    // Lamp lights follow the first few lamps.
+    const lamps = s.things.filter((x) => x.kind === "lamp");
+    this.lamps.forEach((l, i) => {
+      const lp = lamps[i];
+      l.intensity = lp ? (lp.powered ? 9 : 6.5) * (0.95 + Math.sin(t * 13 + i) * 0.02) : 0;
+      if (lp) l.position.copy(P(lp.x, lp.y, 1.4));
+    });
+  }
+
+  private animate(v: ThingView, s: GameState, t: number, dt: number) {
+    const th = v.t, b = v.model.bits, m = v.model.mats;
+    // Pop in: a squash-and-stretch bounce.
+    if (v.pop < 1) {
+      v.pop = Math.min(1, v.pop + dt / 0.45);
+      const k = v.pop;
+      const s1 = k < 0.5 ? smooth(k * 2) * 1.2 : 1.2 - 0.2 * smooth((k - 0.5) * 2);
+      v.model.root.scale.set(s1 * (1 + Math.sin(k * Math.PI) * 0.1), s1, s1 * (1 + Math.sin(k * Math.PI) * 0.1));
+      v.model.root.position.y = Math.sin(k * Math.PI) * 0.35;
+    } else { v.model.root.scale.setScalar(1); v.model.root.position.y = 0; }
+
+    // The "needs you" ring on the floor where you'd stand, and a little bob.
+    const need = th.needsYou && s.phase === "system";
+    const pulse = 0.5 + Math.sin(t * 5 + th.id) * 0.5;
+    v.ringMat.opacity = damp(v.ringMat.opacity, need ? 0.45 + pulse * 0.4 : 0, 5, dt);
+    v.ring.position.copy(P(th.ax, th.ay, FLOOR_Y + 0.02));
+    v.ring.scale.setScalar(1 + pulse * 0.1);
+    v.ring.visible = v.ringMat.opacity > 0.01;
+    if (need && v.pop >= 1) v.model.root.position.y = Math.abs(Math.sin(t * 5 + th.id)) * 0.06;
+    if (th.shorted) v.model.root.rotation.z = Math.sin(t * 40) * 0.02;
+    else if (th.kind !== "gun" && th.kind !== "hatch") v.model.root.rotation.z = 0;
+
+    switch (th.kind) {
+      case "gun": {
+        const g = th.gun!;
+        const d = Math.atan2(Math.sin(g.yaw - v.gunYaw), Math.cos(g.yaw - v.gunYaw));
+        v.gunYaw += d * Math.min(1, dt * 20);
+        // The yaw group is inside the model (which faces out), so turn by the difference.
+        b.yaw.rotation.y = -(v.gunYaw - th.facing);
+        const fm = (b.flash as THREE.Sprite).material as THREE.SpriteMaterial;
+        fm.opacity = g.fired ? 1 : Math.max(0, fm.opacity - dt * 12);
+        const lit6 = Math.ceil((g.ammo / Math.max(1, g.maxAmmo)) * 6);
+        for (let i = 0; i < 6; i++) (m[`lamp${i}`] as THREE.MeshBasicMaterial).color.setHex(g.ammo === 0 ? (Math.sin(t * 8) > 0 ? 0xff4a3a : 0x2a1a18) : i < lit6 ? 0x63d97a : 0x22262a);
+        break;
+      }
+      case "hatch": {
+        const open = clamp(th.user !== null ? 0.4 + th.progress * 0.6 : 0);
+        b.door.position.x = damp(b.door.position.x, open * 0.5, 10, dt);
+        b.wheel.rotation.z += dt * (th.user !== null ? 6 : 0);
+        const bm = (b.beam as THREE.Sprite).material as THREE.SpriteMaterial;
+        bm.opacity = damp(bm.opacity, th.user !== null ? 0.6 + Math.sin(t * 9) * 0.15 : 0, 8, dt);
+        const reach = T.catchReach * (th.powered ? T.hatchSocketReach : 1) / 50;
+        b.beam.scale.setScalar(reach * 1.4);
+        b.beam.position.z = reach * 0.45;
+        break;
+      }
+      case "crank": {
+        if (th.user !== null) b.wheel.rotation.y += 9 * dt;
+        b.needle.rotation.z = 1.2 - s.ship.needle * 2.4;
+        break;
+      }
+      case "socket": {
+        const on = !th.dark && !th.shorted;
+        (m.band as THREE.MeshBasicMaterial).color.setHex(on ? 0x86f4ff : 0x1f3a40);
+        ((b.halo as THREE.Sprite).material as THREE.SpriteMaterial).opacity = on ? 0.5 + Math.sin(t * 2.4) * 0.12 : 0;
+        (m.area as THREE.MeshBasicMaterial).opacity = on ? 0.16 + Math.sin(t * 2) * 0.05 : 0;
+        break;
+      }
+      case "lamp": {
+        ((b.halo as THREE.Sprite).material as THREE.SpriteMaterial).opacity = 0.75 + Math.sin(t * 13 + th.id) * 0.03;
+        b.halo.scale.setScalar(th.powered ? 2.8 : 2.2);
+        break;
+      }
+      case "part": {
+        v.partPop = Math.max(0, v.partPop - dt * 2.5);
+        v.lit = Math.max(0, v.lit - dt * 1.2);
+        const k = v.partPop, base = (b.model.userData.base as number) ?? PART_SCALE;
+        b.model.scale.setScalar(base * (1 + Math.sin(k * Math.PI) * 0.7));
+        b.model.position.y = 0.04 + Math.sin(k * Math.PI) * 0.4;
+        b.model.rotation.y = (th.part === "luckyRivet" ? t * 2 : Math.sin(t * 0.7 + th.slot) * 0.15) + k * 4;
+        const hm = (b.halo as THREE.Sprite).material as THREE.SpriteMaterial;
+        hm.opacity = Math.min(1, v.lit * 1.1);
+        b.halo.scale.setScalar(1.2 + v.lit * 2.4);
+        break;
+      }
+      default: break;
+    }
+  }
+}

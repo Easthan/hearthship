@@ -9,7 +9,9 @@
 // outlines follow the cut.
 import * as THREE from "three";
 import { mesh, toon } from "../../three/kit";
-import { CORE, JUMP_DRIVE } from "../sim/layout.ts";
+import { SPOTS } from "./ship";
+
+const CORE = SPOTS.core, JUMP_DRIVE = SPOTS.drive;
 import { P, clamp, smooth } from "./common";
 import type { Fx } from "./fx";
 
@@ -29,8 +31,8 @@ export class BreakUp {
 
   constructor(private shipRoot: THREE.Group, private inner: THREE.Group, private fx: Fx) {}
 
-  /** Start the break-up. `movers` are the things that leave on their own (parts first, Core end
-   *  first; then the cells), `crew` the crew members' world positions and colors. */
+  /** Start the break-up. `movers` are the things that leave on their own (the parts on the line,
+   *  Core end first), `crew` the crew members' world positions and colors. */
   start(movers: THREE.Object3D[], crew: { at: THREE.Vector3; color: number }[]) {
     if (this.active) return;
     this.active = true;
@@ -66,7 +68,7 @@ export class BreakUp {
         if (o.visible && !this.isUnderMover(o)) { o.visible = false; this.hidden.push(o); }
       }
     });
-    // Parts spin off in order, then the cells.
+    // Parts spin off in order.
     movers.forEach((obj, i) => {
       this.flyers.push({
         obj, home: obj.position.clone(), homeRot: obj.rotation.clone(), homeScale: obj.scale.clone(), at: 0.9 + i * 0.32,
@@ -123,7 +125,7 @@ export class BreakUp {
       h.root.updateMatrixWorld(true);
       h.plane.copy(h.local).applyMatrix4(h.root.matrixWorld);
     }
-    // Parts and cells spin off.
+    // Parts spin off.
     for (const f of this.flyers) {
       const u = t - f.at;
       if (u < 0) continue;

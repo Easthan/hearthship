@@ -132,3 +132,16 @@ Each helper adds a dated line here when it finishes a chunk.
   47%, 2 Easy 24%, busy 83%, systems about 2.5 min. The state for the new TV renderer is
   documented at the top of `sim/types.ts`; `skipTo()` in `bots.ts` jumps straight to a phase. The
   old view still compiles against kept, deprecated fields.
+- 17 Dec 2026: TV picture v2 (`mockups/src/game/view/`). The ship starts bare: hull, walls, floor
+  plates, Helm, Core and lever, plus only the things the crew placed (`things.ts`), which pop in
+  when placed and lift when picked up. Build breaks show pad boxes with nut prices, a gift
+  sparkle while picks are free, a hold-to-buy ring, the box over its carrier, a green or red
+  ghost on the target tile, and ready faces. In systems the camera follows the ship with a
+  lead; each place has its own model and state (`places.ts`: cloud, rock, pod, trader, comet,
+  whale, pirates, nebula, planets, the star). The Devourer is a violet-black front with a
+  breathing edge that eats places and darkens the screen edge on its side (`front.ts`). The HUD
+  shows only the timer, the gauge, edge markers (the goal is bigger), an on-screen goal pin and
+  a corner map. Crew show action bubbles and, unless `&helpers=0`, chevron trails to their
+  helper target. Scrap flies into the ship on placeDone and bigHaul, and bigSurge punches the
+  camera and lights. v1-only view code was removed. Checked with crews of 2, 4 and 8 on seeds
+  3, 7, 11 and 21, in every phase.

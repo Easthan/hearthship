@@ -24,6 +24,8 @@ uniform vec3 ink;
 uniform vec3 devour;
 uniform vec3 devourGlow;
 uniform float devourAmt;
+/** The side the dark comes from (screen uv direction; (-1, 0) = the left edge). */
+uniform vec2 devourDir;
 uniform float hatchAmt;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -75,10 +77,12 @@ void main() {
 
   c = mix(c, ink, clamp(edge, 0.0, 1.0) * 0.95);
 
-  // The Devourer: a ragged, breathing dark edge on the left.
-  float ex = devourAmt * (0.11 + vnoise(vec2(vUv.y * 5.0, time * 0.15)) * 0.09 + sin(vUv.y * 14.0 + time * 0.7) * 0.008 + sin(time * 0.4) * 0.006);
-  float m = smoothstep(ex - 0.05, ex + 0.005, vUv.x);
-  float glow = exp(-abs(vUv.x - ex - 0.01) * 38.0) * m;
+  // The Devourer: a ragged, breathing dark edge on the side it comes from.
+  float eu = 0.5 - dot(vUv - 0.5, devourDir);
+  float ev = 0.5 + dot(vUv - 0.5, vec2(devourDir.y, -devourDir.x));
+  float ex = devourAmt * (0.11 + vnoise(vec2(ev * 5.0, time * 0.15)) * 0.09 + sin(ev * 14.0 + time * 0.7) * 0.008 + sin(time * 0.4) * 0.006);
+  float m = smoothstep(ex - 0.05, ex + 0.005, eu);
+  float glow = exp(-abs(eu - ex - 0.01) * 38.0) * m;
   c = mix(devour, c, m) + devourGlow * glow * 0.35 * devourAmt;
 
   // Vignette
@@ -124,6 +128,7 @@ export class InkPipeline {
       devour: { value: new THREE.Color(0x030205) },
       devourGlow: { value: new THREE.Color(0xb07cff) },
       devourAmt: { value: opts.devour === false ? 0 : 1 },
+      devourDir: { value: new THREE.Vector2(-1, 0) },
       hatchAmt: { value: 1 },
     };
     // Colors in the shader are already in display space; keep three.js from converting them.

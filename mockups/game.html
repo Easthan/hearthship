@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Hearthship</title>
-  <meta name="claude:search" content="Hearthship, the playable couch co-op game on the TV: a battered two-room ship seen from above in an inked storybook style, crew beans and crew robots working stations, power beads flying to the Core and surging up the power line, raiders, hull-leeches, asteroids, fires and breaches, passengers, the hyperspace shop shelf, the route fork, and the Lantern Moth boss. Phones join as controllers." />
+  <meta name="claude:search" content="Hearthship, the playable couch co-op game on the TV: a small ship seen from above in an inked storybook style that the crew fill with guns, hatches and lamps from boxes on the pad, then fly through star systems (scrap clouds, ore rocks, distress pods, traders, comets, space whales, pirates, nebulae) ahead of the dark front of the Devourer; power beads fly to the Core and surge up the power line; the route fork and the Lantern Moth boss. Phones join as controllers." />
   <style>
     html, body { margin: 0; height: 100%; background: #050408; overflow: hidden; font-family: Fredoka, system-ui, sans-serif; }
     #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; transform-origin: 0 0; overflow: hidden; }
@@ -14,7 +14,7 @@
     /* Stepped by hand (window.hs.step): no CSS transitions, so each frame shows where things are. */
     .manual .hud, .manual .hud * { transition: none !important; }
 
-    /* ---- the only two readouts during a stop: the Devourer timer and the jump gauge */
+    /* ---- the only two readouts in a system: the Devourer timer and the jump gauge */
     .plate { position: absolute; left: 660px; top: 978px; width: 600px; height: 72px; box-sizing: border-box; background: rgba(21,18,26,.92);
       border: 3px solid #e8dcc0; border-radius: 10px; box-shadow: inset 0 0 0 5px rgba(21,18,26,.92), inset 0 0 0 6.5px rgba(232,220,192,.55), 0 6px 0 rgba(0,0,0,.35);
       display: flex; align-items: center; padding: 0 24px; gap: 22px; opacity: 0; transition: opacity .5s; transform-origin: 50% 50%; }
@@ -39,15 +39,13 @@
     .tug { position: absolute; width: 64px; height: 64px; filter: drop-shadow(0 3px 0 rgba(0,0,0,.4)) drop-shadow(0 0 8px var(--pc)); }
     .tug svg { width: 100%; height: 100%; }
 
-    /* ---- threats on their way: chevrons at the screen edge */
+    /* ---- raiders chasing and larvae coming, off screen: chevrons at the screen edge */
     .mk { position: absolute; width: 0; height: 0; border-top: 20px solid transparent; border-bottom: 20px solid transparent; border-left: 34px solid #ff6a3a;
       filter: drop-shadow(0 0 8px currentColor); animation: mk .5s ease-in-out infinite alternate; color: #ff6a3a; }
-    .mk.leech, .mk.larva { border-left-color: #c890ff; color: #c890ff; }
-    .mk.rock { border-left-color: #e0b070; color: #e0b070; }
+    .mk.larva { border-left-color: #c890ff; color: #c890ff; }
     @keyframes mk { to { opacity: .55; } }
 
-    /* ---- join corner, between stops */
-    /* Top-left between stops: the shelf has the right side, the ship the middle. */
+    /* ---- join corner, between systems (top-left) */
     .join { position: absolute; left: 16px; top: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 14px; border-radius: 14px; box-sizing: border-box;
       background: rgba(21,18,26,.9); border: 2.5px solid rgba(232,220,192,.75); opacity: 0; transition: opacity .4s; }
     .join.on { opacity: 1; }
@@ -94,58 +92,55 @@
     .cicon { fill: none; stroke: #f6ecd2; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
     .cicon .f { fill: #f6ecd2; }
 
-    /* ---- the shelf and the port */
-    .shop { position: absolute; inset: 0; opacity: 0; transition: opacity .4s; }
-    .shop.on { opacity: 1; }
-    /* The shelf stands at the right of the screen; the ship (and its power line) stays in view on the left. */
-    .shelf { position: absolute; left: 1004px; top: 40px; width: 892px; height: 1000px; border-radius: 26px; box-sizing: border-box;
-      background: radial-gradient(ellipse at 50% 30%, rgba(40,34,52,.95), rgba(16,13,22,.97)); border: 4px solid #e8dcc0;
-      box-shadow: inset 0 0 0 8px rgba(16,13,22,.9), inset 0 0 0 10px rgba(232,220,192,.4), 0 18px 50px rgba(0,0,0,.6); }
-    .shelf.port { background: radial-gradient(ellipse at 50% 30%, rgba(58,44,32,.95), rgba(24,18,14,.97)); }
-    .shelf.port { top: 20px; height: 1040px; }
-    .shelf.port .area { top: 150px; bottom: 150px; }
-    .shelf.port .item { width: 124px; height: 124px; margin: -62px 0 0 -62px; }
-    .shelf.port .item.big { width: 150px; height: 150px; margin: -75px 0 0 -75px; }
-    .shelf.port .info { bottom: 14px; }
-    .shelf.port .meter { margin-top: 44px; }
-    .shelf .head { position: absolute; left: 28px; top: 22px; display: flex; align-items: center; gap: 16px; }
-    .shelf .head > svg { width: 84px; height: 84px; }
-    .scrap { display: flex; flex-wrap: wrap; gap: 2px; max-width: 380px; }
+    /* ---- build break: scrap, free picks and who's ready, along the top */
+    .build { position: absolute; left: 0; right: 0; top: 18px; display: flex; justify-content: center; opacity: 0; transition: opacity .4s; }
+    .build.on { opacity: 1; }
+    .build .bar { display: flex; align-items: center; gap: 26px; padding: 10px 26px; border-radius: 18px; background: rgba(21,18,26,.88);
+      border: 3px solid rgba(232,220,192,.8); box-shadow: inset 0 0 0 6px rgba(21,18,26,.9), inset 0 0 0 7.5px rgba(232,220,192,.35), 0 8px 0 rgba(0,0,0,.3); }
+    .build .porticon { width: 70px; height: 70px; } .build .porticon svg { width: 100%; height: 100%; }
+    .gifts { display: flex; gap: 2px; } .gift { width: 60px; height: 60px; animation: giftbob 1s ease-in-out infinite alternate; } .gift svg { width: 100%; height: 100%; }
+    .gift:nth-child(2n) { animation-delay: -.5s; }
+    @keyframes giftbob { to { transform: translateY(-5px) rotate(4deg); } }
+    .scrap { display: flex; flex-wrap: wrap; gap: 2px; max-width: 420px; align-items: center; }
     .nut { display: inline-block; width: 44px; height: 44px; }
     .nut.big { width: 58px; height: 58px; }
     .nut svg { width: 100%; height: 100%; }
     .nut.none { opacity: .25; }
-    .area { position: absolute; left: 40px; right: 40px; top: 170px; bottom: 190px; }
-    .item { position: absolute; width: 160px; height: 160px; margin: -80px 0 0 -80px; transition: transform .15s, opacity .3s, filter .3s; }
-    .item.big { width: 180px; height: 180px; margin: -90px 0 0 -90px; }
-    .item .disc { position: absolute; inset: 0; border-radius: 50%; background: rgba(246,236,210,.1); border: 3px solid rgba(232,220,192,.45); box-sizing: border-box;
-      display: grid; place-items: center; }
-    .item .disc svg { width: 72%; height: 72%; }
-    .item.over { transform: scale(1.08); }
-    .item.over .disc { border-color: #f6ecd2; background: rgba(246,236,210,.18); box-shadow: 0 0 28px rgba(255,226,160,.35); }
-    .item.poor { filter: grayscale(.8) brightness(.6); }
-    .item.sold { opacity: .45; }
-    .item.ready .disc { background: rgba(99,217,122,.15); border-color: #63d97a; }
-    .item .rings { position: absolute; left: -30%; top: -30%; width: 160%; height: 160%; }
-    .item .price { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 6px; display: flex; gap: 0; white-space: nowrap; }
-    .item .price .nut { width: 36px; height: 36px; } .item .price .nut.big { width: 46px; height: 46px; }
-    .item .faces { position: absolute; left: 50%; bottom: 100%; transform: translateX(-50%); display: flex; gap: 2px; margin-bottom: 4px; }
+    .readyrow { display: flex; gap: 4px; }
     .face { width: 46px; height: 54px; filter: drop-shadow(0 0 6px var(--pc)); } .face svg { width: 100%; height: 100%; }
-    .stamp { position: absolute; right: -6px; top: -6px; width: 70px; height: 70px; } .stamp svg { width: 100%; height: 100%; }
-    .meter { position: absolute; left: 50%; top: 100%; transform: translateX(-50%); margin-top: 52px; display: flex; gap: 4px; }
-    .meter i { width: 14px; height: 24px; border-radius: 4px; background: rgba(232,220,192,.18); border: 2px solid #16120e; }
-    .meter i.on { background: #9aa3ad; }
-    .meter.fuel i { width: 18px; height: 26px; border-radius: 5px 5px 3px 3px; } .meter.fuel i.on { background: #d24b3a; }
-    .ptr { position: absolute; width: 78px; height: 78px; margin: -14px 0 0 -30px; filter: drop-shadow(0 4px 0 rgba(0,0,0,.4)) drop-shadow(0 0 10px var(--pc)); transition: left .05s linear, top .05s linear; z-index: 3; }
-    .ptr svg { width: 100%; height: 100%; }
-    .info { position: absolute; left: 0; right: 0; bottom: 28px; text-align: center; }
-    .pname { font-size: 48px; color: #ffe2a0; line-height: 1; }
-    .pline { font: 600 30px Fredoka, sans-serif; color: rgba(246,236,210,.85); margin-top: 8px; padding: 0 20px; }
-    /* Who's ready: a row of faces in the shelf's header, clear of every item and price. */
-    .readyrow { position: absolute; right: 26px; top: 26px; display: flex; gap: 4px; }
     .who { position: relative; width: 52px; height: 62px; } .who svg { width: 100%; height: 100%; }
-    .who:not(.ok) { opacity: .55; }
+    .who:not(.ok) { opacity: .5; }
+    .who.ok { filter: drop-shadow(0 0 8px var(--pc)); }
     .who b { position: absolute; right: -8px; bottom: -6px; width: 32px; height: 32px; } .who b svg { width: 100%; height: 100%; }
+
+    /* ---- places off screen: an icon disc at the edge with a pointer toward it; the goal big and pulsing */
+    .pm { position: absolute; width: 72px; height: 72px; margin: -36px 0 0 -36px; opacity: .82; }
+    .pm span { position: absolute; inset: 0; border-radius: 50%; background: rgba(21,18,26,.88); border: 3px solid rgba(232,220,192,.75); box-sizing: border-box; display: grid; place-items: center; }
+    .pm span svg { width: 78%; height: 78%; }
+    .pm b { position: absolute; left: 50%; top: 50%; width: 0; height: 0; margin-top: -13px; border-top: 13px solid transparent; border-bottom: 13px solid transparent; border-left: 20px solid rgba(232,220,192,.85); transform-origin: 0 50%; }
+    .pm.goal { width: 118px; height: 118px; margin: -59px 0 0 -59px; opacity: 1; animation: goal .6s ease-in-out infinite alternate; }
+    .pm.goal span { border: 5px solid #ffd27a; box-shadow: 0 0 26px rgba(255,210,122,.7); }
+    .pm.goal b { border-left-color: #ffd27a; border-top-width: 20px; border-bottom-width: 20px; border-left-width: 30px; margin-top: -20px; }
+    @keyframes goal { to { transform: scale(1.1); } }
+    .pin { position: absolute; width: 70px; height: 70px; margin-left: -35px; filter: drop-shadow(0 0 12px rgba(255,210,122,.8)) drop-shadow(0 4px 0 rgba(0,0,0,.45)); }
+    .pin svg { width: 100%; height: 100%; }
+    .pin.up svg { transform: rotate(180deg); }
+
+    /* ---- the corner map: the system, its places, the ship and the dark front */
+    .mini { position: absolute; right: 24px; bottom: 24px; opacity: 0; transition: opacity .5s; filter: drop-shadow(0 8px 0 rgba(0,0,0,.35)); }
+    .mini.on { opacity: 1; }
+    .mini svg { display: block; overflow: hidden; }
+    .mini .sky { fill: rgba(16,14,30,.9); }
+    .mini .frame { fill: none; stroke: #e8dcc0; stroke-width: 3; }
+    .mini .dark { fill: #050309; fill-opacity: .94; }
+    .mini .rim { stroke: #b07cff; stroke-width: 4; filter: drop-shadow(0 0 4px #b07cff); }
+    .mini .star { fill: #ffe2a0; filter: drop-shadow(0 0 6px #ffb060); }
+    .mini .neb { fill: #9a6ae0; fill-opacity: .28; }
+    .mini .pl.done { opacity: .4; }
+    .mini .pl .halo { fill: none; stroke: #ffd27a; stroke-width: 3; }
+    .mini .pl.want { filter: drop-shadow(0 0 5px #63d97a); }
+    .mini .me { fill: rgba(134,244,255,.25); stroke: #86f4ff; stroke-width: 2; }
+    .mini .ship { fill: #f6ecd2; stroke: #16120e; stroke-width: 2; }
 
     /* ---- the sector map flash */
     .map { position: absolute; left: 50%; top: 40px; width: 1240px; margin-left: -620px; padding: 14px 20px; box-sizing: border-box; border-radius: 22px;

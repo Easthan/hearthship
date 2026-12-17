@@ -1,21 +1,30 @@
-// The TV picture, drawn from the game state every frame. Owns the scene, the camera and all the
-// views; turns each tick's events into effects (sparks, pops, flashes, camera beats).
+// The TV picture (rules v2), drawn from the game state every frame. Owns the scene, the camera and
+// all the views; turns each tick's events into effects (sparks, pops, flashes, camera beats).
+//
+// Two frames, like the rules: the ship sits still at the scene's middle (SHIP FRAME, everything
+// inside it uses P(x, y)), and a `world` group slides under it by the ship's position, so places,
+// raiders, flotsam, the Moth and the Devourer's front use P(x, y) in the WORLD FRAME. The camera
+// follows the ship with a little lead toward where it's going; the ship never turns.
 import * as THREE from "three";
-import { GUN, SHIP_CENTER, JUMP_DRIVE, PART_SLOTS } from "../sim/layout.ts";
+import { SHIP_CENTER, tileCenter } from "../sim/grid.ts";
+import { glow } from "../../three/kit";
 import type { BotLevel, Crew, GameEvent, GameState } from "../sim/types.ts";
-import type { PartId } from "../sim/parts.ts";
 import { P, POWER_HEX, X, Z, clamp, damp, smooth } from "./common";
+import { BoxesView } from "./boxes";
 import { BreakUp, NO_BREAK } from "./breakup";
 import { CrewView } from "./crew";
 import { DamageView } from "./damage";
 import { FerryView } from "./ferry";
+import { FrontView } from "./front";
 import { Fx } from "./fx";
 import { Hud } from "./hud";
 import { MothView } from "./moth";
 import { OutsideView } from "./outside";
+import { PlacesView, pickGoal } from "./places";
 import { PowerView } from "./power";
-import { ShipView } from "./ship";
+import { SPOTS, ShipView } from "./ship";
 import { SpaceView } from "./space";
+import { ThingsView } from "./things";
 
 export interface ViewOpts {
   robot: (c: Crew) => boolean;
@@ -25,82 +34,131 @@ export interface ViewOpts {
   botLevel: () => BotLevel;
   again: () => number;
   shake: boolean;
+  /** Helper trails on the floor (default on). */
+  helpers?: boolean;
 }
 
-const BASE_TARGET = new THREE.Vector3(0.6, 0, 1.9);
+/** Little glowing bits that fly from a point outside into the ship (a catch, a haul). */
+interface Flyer { s: THREE.Sprite; from: THREE.Vector3; to: () => THREE.Vector3; t: number; dur: number; arc: number }
 
 export class GameView {
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.5, 400);
+  camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.5, 600);
+  /** Effects in the ship frame (inside), and out in the world. */
   fx = new Fx();
+  fxWorld = new Fx();
+  /** Slides under the ship by its position: everything in the WORLD FRAME lives here. */
+  world = new THREE.Group();
   ship = new ShipView();
+  things = new ThingsView(this.fx);
+  boxes = new BoxesView(this.fx);
   crew = new CrewView();
   power = new PowerView(this.fx);
   outside = new OutsideView();
-  moth = new MothView(this.fx);
+  places = new PlacesView(this.fxWorld);
+  front = new FrontView();
+  moth = new MothView(this.fxWorld);
   damage = new DamageView(this.fx);
   ferry = new FerryView();
   space: SpaceView;
   hud: Hud;
   breakup: BreakUp;
-  /** The Devourer's edge for the ink pass (0 = none). */
-  devour = 0.2;
-  private camTarget = BASE_TARGET.clone();
-  private camDist = 31;
+  /** The Devourer's edge for the ink pass (0 = none), and the side it comes from (screen uv). */
+  devour = 0.15;
+  devourDir = new THREE.Vector2(-1, 0);
+  private hemi: THREE.HemisphereLight;
+  private key: THREE.DirectionalLight;
+  private camTarget = new THREE.Vector3(0, 0, 0.6);
+  private camDist = 32;
+  /** Where the camera looks, in ship-frame px relative to the ship's middle (the lead). */
+  private lead = new THREE.Vector2();
   private push = { focus: new THREE.Vector3(), k: 0, until: 0, amount: 0 };
   private shakeAmt = 0;
+  private swell = 0;
   private time = 0;
   private flash = 0;
   private lastPartShake = 0;
-  private lens = 0;
-  private canvas: HTMLCanvasElement | null;
   private dmgAt = new Map<number, { x: number; y: number }>();
+  private flyers: Flyer[] = [];
+  private flyerPool: THREE.Sprite[] = [];
+  private goal = -1;
+  private goalT = 0;
+  private lastPos = { x: 0, y: 0 };
 
   constructor(stage: HTMLElement, private o: ViewOpts) {
     const s = this.scene;
-    this.canvas = stage.querySelector("canvas");
     this.space = new SpaceView(s);
-    s.add(new THREE.HemisphereLight(0x5a5478, 0x0c0b14, 0.35));
-    const moonLight = new THREE.DirectionalLight(0xb8c4ff, 0.4);
-    moonLight.position.set(-14, 16, -8);
-    moonLight.castShadow = true;
-    moonLight.shadow.mapSize.set(2048, 2048);
-    moonLight.shadow.radius = 3;
-    Object.assign(moonLight.shadow.camera, { left: -14, right: 14, top: 14, bottom: -14, near: 1, far: 60 });
-    moonLight.shadow.bias = -0.0015;
-    s.add(moonLight);
+    this.hemi = new THREE.HemisphereLight(0x5a5478, 0x0c0b14, 0.4);
+    s.add(this.hemi);
+    const key = this.key = new THREE.DirectionalLight(0xb8c4ff, 0.45);
+    key.position.set(-12, 18, -6);
+    key.castShadow = true;
+    key.shadow.mapSize.set(2048, 2048);
+    key.shadow.radius = 3;
+    Object.assign(key.shadow.camera, { left: -10, right: 10, top: 10, bottom: -10, near: 1, far: 60 });
+    key.shadow.bias = -0.0015;
+    s.add(key);
     s.add(this.ship.root);
-    // Everything that rides the ship turns with it at the fork.
-    this.ship.inner.add(this.crew.group, this.power.group, this.damage.group, this.ferry.group);
-    for (const g of [this.crew.group, this.power.group, this.damage.group, this.ferry.group]) g.userData[NO_BREAK] = true;
+    // Everything inside rides the ship.
+    const inside = [this.things.group, this.boxes.group, this.crew.group, this.power.group, this.damage.group, this.ferry.group, this.fx.group];
+    this.ship.inner.add(...inside);
+    for (const g of [this.boxes.group, this.crew.group, this.power.group, this.damage.group, this.ferry.group, this.fx.group]) g.userData[NO_BREAK] = true;
     this.breakup = new BreakUp(this.ship.root, this.ship.inner, this.fx);
-    s.add(this.outside.group, this.moth.root, this.ferry.outside, this.fx.group);
+    this.world.add(this.places.group, this.outside.group, this.moth.root, this.front.mesh, this.fxWorld.group);
+    s.add(this.world);
     this.moth.root.visible = false;
     this.hud = new Hud(stage);
-    this.ship.onLand = (p) => { this.fx.pop(p, 0xffffff, 2.6); this.fx.sparks(p, 0xffd27a, 30, 5); this.shake(0.12); };
+    this.things.handsOf = (crew) => this.crew.head(crew).add(new THREE.Vector3(0, -0.5, 0));
+    this.crew.helpers = o.helpers !== false;
+    this.crew.boxModel = (id) => this.boxes.carried.get(id) ?? null;
     this.placeCamera(0, true);
   }
 
-  // ------------------------------------------------------------------ events -> effects
+  setScale(px: number) { this.fx.setScale(px); this.fxWorld.setScale(px); }
+
+  // ------------------------------------------------------------------ helpers
 
   private camPush(focus: THREE.Vector3, amount: number, secs: number) {
     if (this.push.until > this.time && this.push.amount > amount) return;
     this.push.focus.copy(focus); this.push.amount = amount; this.push.until = this.time + secs;
   }
   private shake(a: number) { if (this.o.shake) this.shakeAmt = Math.min(0.5, this.shakeAmt + a); }
+  /** A WORLD FRAME point (px) as a scene point. */
+  private w(x: number, y: number, h = 0) { return this.world.localToWorld(P(x, y, h)); }
+
+  /** Bits of something caught fly from outside into the hatch, the pad or the Core. */
+  private fly(from: THREE.Vector3, to: () => THREE.Vector3, color: number, n = 1, dur = 0.55) {
+    for (let i = 0; i < n; i++) {
+      let sp = this.flyerPool.pop();
+      if (!sp) { sp = glow(color, 0.9, 1); this.scene.add(sp); }
+      (sp.material as THREE.SpriteMaterial).color.setHex(color);
+      sp.visible = true;
+      const jitter = new THREE.Vector3((Math.random() - 0.5) * 1.2, Math.random() * 0.6, (Math.random() - 0.5) * 1.2);
+      this.flyers.push({ s: sp, from: from.clone().add(jitter), to, t: -i * 0.05, dur: dur + Math.random() * 0.2, arc: 1 + Math.random() * 1.5 });
+    }
+  }
+  private hatchTo(by: number) {
+    return () => {
+      const h = this.lastState?.things.find((t) => t.kind === "hatch" && t.user === by) ?? this.lastState?.things.find((t) => t.kind === "hatch");
+      return h ? P(h.x, h.y, 0.9) : P(SPOTS.core.x, SPOTS.core.y, 1);
+    };
+  }
+  private lastState: GameState | null = null;
+
+  // ------------------------------------------------------------------ events -> effects
 
   onEvents(s: GameState, events: GameEvent[]) {
-    const fx = this.fx;
+    const fx = this.fx, fw = this.fxWorld;
+    this.lastState = s;
     for (const e of events) {
       switch (e.type) {
         case "bead": fx.pop(P(e.x, e.y, 0.9), POWER_HEX[e.kind], 0.6); break;
         case "partFired": {
           const st = s.surge?.steps.find((x) => x.slot === e.slot);
           const act = st?.active ?? true;
-          this.ship.firePart(e.slot, act);
-          const pw = this.ship.partWorld(e.slot);
+          this.things.firePart(e.slot, act);
+          const pw = this.things.partWorld(e.slot) ?? P(SPOTS.core.x, SPOTS.core.y, 0.6);
           if (act) {
-            // Each part pops as the surge passes: a flash, a ring of sparks, and a bolt up into the surge.
             fx.pop(pw, 0xffffff, 2.4);
             fx.sparks(pw.clone().add(new THREE.Vector3(0, 0.3, 0)), 0xb8fbff, 26, 5);
             for (let i = 0; i < 8; i++) fx.burst({ x: pw.x, y: pw.y + i * 0.2, z: pw.z, n: 1, color: 0xb8fbff, speed: 0, size: 0.5, life: 0.35, grow: -1 });
@@ -110,43 +168,62 @@ export class GameView {
         }
         case "surgeLanded": {
           this.ship.flare = 1;
-          fx.pop(P(JUMP_DRIVE.x, JUMP_DRIVE.y, 1.6), 0xffffff, 3.2);
-          fx.sparks(P(JUMP_DRIVE.x, JUMP_DRIVE.y, 1.8), 0xb8fbff, 30, 6);
+          const d = this.ship.driveWorld();
+          fx.pop(d, 0xffffff, 3.2);
+          fx.sparks(d.clone().add(new THREE.Vector3(0, 0.2, 0)), 0xb8fbff, 30, 6);
           this.hud.leap(e.total / Math.max(1, s.jump.target));
           if (e.lance && s.moth) {
             const eyes = this.moth.eyesWorld();
-            this.power.fireLance(P(JUMP_DRIVE.x, JUMP_DRIVE.y, 2.0), eyes, e.eyes);
-            fx.explosion(eyes, e.eyes ? 1.8 : 1.0);
-            fx.sparks(eyes, e.eyes ? 0xffd070 : 0xb8fbff, 30, 7);
+            this.power.fireLance(d.clone().add(new THREE.Vector3(0, 0.6, 0)), eyes, e.eyes);
+            fw.explosion(this.world.worldToLocal(eyes.clone()), e.eyes ? 1.8 : 1.0);
+            fw.sparks(this.world.worldToLocal(eyes.clone()), e.eyes ? 0xffd070 : 0xb8fbff, 30, 7);
             this.moth.hit();
             this.shake(e.eyes ? 0.22 : 0.1);
             if (e.eyes) this.camPush(eyes, 0.8, 1.2);
           }
           break;
         }
-        case "surge": {
-          // A big surge gets a short camera push onto the power line (1.5 s at most, never in a tell).
-          const big = e.total >= Math.max(40, s.jump.target * 0.25);
-          if (big && !s.moth) this.camPush(P(880, 520), 0.9, 1.4);
+        case "bigSurge": {
+          // A cheer: the camera punches in on the power line and the light swells.
+          if (!s.moth) this.camPush(P(SHIP_CENTER.x, 456), 1, 1.4);
+          this.swell = 1;
+          this.shake(0.12);
+          for (let i = 0; i < 4; i++) fx.sparks(P(SHIP_CENTER.x, 600 - i * 70, 1.2), 0xb8fbff, 14, 5);
           break;
         }
-        case "gaugeFull": fx.pop(P(806, 742, 1.4), 0xff9a6a, 2); fx.sparks(P(806, 742, 1.3), 0xffd27a, 24, 5); break;
-        case "shot": fx.burst({ x: X(e.x), y: 1.6, z: Z(e.y), n: 1, color: 0xfff0c0, speed: 0, size: 1.0, life: 0.08 }); break;
-        case "enemyShot": fx.burst({ x: X(e.x), y: 0.6, z: Z(e.y), n: 1, color: 0xff6a3a, speed: 0, size: 1.4, life: 0.15 }); break;
+        case "gaugeFull": {
+          const l = P(SPOTS.lever.x, SPOTS.lever.y, 1.2);
+          fx.pop(l, 0xff9a6a, 2.2); fx.sparks(l, 0xffd27a, 24, 5);
+          break;
+        }
+        case "shot": fw.burst({ x: P(e.x, e.y).x, y: 1.0, z: P(e.x, e.y).z, n: 1, color: 0xfff0c0, speed: 0, size: 1.2, life: 0.08 }); break;
+        case "enemyShot": fw.burst({ x: P(e.x, e.y).x, y: 0.6, z: P(e.x, e.y).z, n: 1, color: 0xff6a3a, speed: 0, size: 1.4, life: 0.15 }); break;
         case "hit": {
           const p = P(e.x, e.y, 0.8);
           fx.explosion(p, e.source === "bite" ? 1.8 : 0.7);
           this.shake(0.08 + Math.min(0.25, e.damage * 0.03));
           break;
         }
-        case "shieldBlock": this.ship.shieldHit(); fx.pop(P(e.x, e.y, 1), 0x7cc8ff, 2); break;
-        case "enemyHit": if (e.id === -1) this.moth.hit(); fx.sparks(P(e.x, e.y, 0.6), 0xffd27a, 10, 4); break;
-        case "kill":
-          if (e.kind === "rock") {
-            fx.burst({ x: X(e.x), y: 0.3, z: Z(e.y), n: 16, color: 0x7a6a5a, speed: 5, size: 0.3, life: 1.0, drag: 1, solid: true });
-            fx.pop(P(e.x, e.y, 0.3), 0xffd27a, 1);
-          } else fx.explosion(P(e.x, e.y, 0.5), e.kind === "raider" ? 1.3 : 0.8);
+        case "shieldBlock": fx.pop(P(e.x, e.y, 1), 0x7cc8ff, 2); break;
+        case "enemyHit": {
+          if (e.id === -1) this.moth.hit();
+          const rock = s.system?.places.find((p) => p.id === e.id && p.kind === "rock" && Math.hypot(p.x - e.x, p.y - e.y) < p.r + 80);
+          if (rock) { this.places.hit(rock.id); fw.burst({ x: P(e.x, e.y).x, y: 0.6, z: P(e.x, e.y).z, n: 10, color: 0x8a7464, speed: 3, size: 0.3, life: 0.8, drag: 1.5, solid: true }); }
+          fw.sparks(P(e.x, e.y, 0.6), 0xffd27a, 10, 4);
           break;
+        }
+        case "kill":
+          if (e.kind === "rock") fw.pop(P(e.x, e.y, 0.3), 0xffd27a, 2);
+          else fw.explosion(P(e.x, e.y, 0.5), e.kind === "raider" ? 1.3 : 0.8);
+          break;
+        case "pirateDown": {
+          // A raider down: a big bang, a ring of gold, a little shake.
+          const p = P(e.x, e.y, 0.5);
+          fw.explosion(p, 1.8);
+          fw.burst({ x: p.x, y: 0.8, z: p.z, n: 26, color: 0xffd27a, speed: 7, size: 0.35, life: 0.9, drag: 2 });
+          this.shake(0.12);
+          break;
+        }
         case "latch": fx.sparks(P(e.x, e.y, 0.4), 0xffd27a, 10, 3); this.shake(0.05); break;
         case "dodge": fx.burst({ x: X(e.x), y: 0.5, z: Z(e.y), n: 10, color: POWER_HEX.dodge, speed: 3, size: 0.18, life: 0.5 }); break;
         case "fireStarted": case "breachOpened": case "shortStarted":
@@ -160,31 +237,86 @@ export class GameView {
           break;
         }
         case "plated": { const at = this.dmgAt.get(e.id); if (at) fx.sparks(P(at.x, at.y, 0.2), 0xd8dee6, 10, 2); break; }
-        case "loaded": fx.sparks(P(GUN.x, GUN.y + 30, 1.3), 0xe9b43a, 12, 3); break;
-        case "cellDark": { const c = s.cells[e.cell]; if (c) fx.sparks(P(c.x, c.y, 0.6), 0x86f4ff, 16, 3); break; }
+        case "loaded": fx.sparks(this.crew.head(e.crew), 0xe9b43a, 12, 3); break;
         case "served": case "dropoff": {
           const p = s.passengers.find((x) => x.id === e.passenger);
           if (p) fx.burst({ x: X(p.x), y: 1.3, z: Z(p.y), n: 10, color: 0xff6f9a, speed: 1.6, dir: [0, 1, 0], spread: 0.7, size: 0.22, life: 0.9, gravity: -0.5 });
           break;
         }
+        case "board": {
+          const p = s.passengers.find((x) => x.id === e.passenger);
+          if (p) fx.pop(P(p.x, p.y, 0.8), 0xffe2a0, 1.6);
+          break;
+        }
         case "grumpy": { const p = s.passengers.find((x) => x.id === e.passenger); if (p) fx.smoke(P(p.x, p.y, 1.4), 4, 0x55505a); break; }
-        case "crateCracked": fx.burst({ x: X(1020), y: 1.2, z: Z(652), n: 14, color: 0xc8924f, speed: 3, size: 0.18, life: 0.8, gravity: 6, solid: true }); break;
-        case "hatchOpened": fx.burst({ x: X(690), y: 0.8, z: Z(652), n: 14, color: 0xf6ecd2, speed: 2, size: 0.3, life: 0.8, grow: 0.5, solid: true }); break;
+        case "caught": {
+          // The piece zips in through the hatch.
+          const col = e.kind === "spark" ? 0xfff4b0 : e.kind === "ore" ? 0xffcf5a : e.kind === "loot" ? 0x7cc8ff : 0xe8c890;
+          this.fly(this.w(e.x, e.y, 0.4), this.hatchTo(e.by), col, e.scrap > 0 ? 3 : 2);
+          fw.sparks(P(e.x, e.y, 0.4), col, 8, 2.5);
+          break;
+        }
+        case "bigHaul": {
+          const from = this.w(e.x, e.y, 0.8);
+          this.fly(from, () => P(SPOTS.core.x, SPOTS.core.y, 1.2), 0xffd27a, Math.min(14, 4 + e.count), 0.9);
+          this.swell = Math.max(this.swell, 0.6);
+          break;
+        }
+        case "placeDone": {
+          // A place finished: a burst of gold there, and its scrap streaming into the ship.
+          const at = P(e.x, e.y, 0.8);
+          fw.burst({ x: at.x, y: 1, z: at.z, n: 40, color: 0xffd27a, speed: 8, size: 0.45, life: 1.2, drag: 1.6 });
+          fw.burst({ x: at.x, y: 1, z: at.z, n: 18, color: 0xffffff, speed: 5, size: 0.3, life: 0.8, drag: 2 });
+          this.fly(this.w(e.x, e.y, 0.8), () => P(SPOTS.core.x, SPOTS.core.y, 1.2), 0xffd27a, Math.min(12, 3 + e.scrap * 2), 1.0);
+          this.swell = Math.max(this.swell, 0.8);
+          this.shake(0.06);
+          break;
+        }
+        case "placeActive": {
+          const p = s.system?.places.find((x) => x.id === e.place);
+          if (p) fw.pop(P(p.x, p.y, 0.8), 0xffe2a0, 3);
+          break;
+        }
+        case "whaleSong": {
+          const at = P(e.x, e.y, 1);
+          fw.burst({ x: at.x, y: 1.4, z: at.z, n: 24, color: 0x9ffff0, speed: 3, dir: [0, 1, 0], spread: 1, size: 0.6, life: 2, grow: -0.3, drag: 0.6 });
+          this.fly(this.w(e.x, e.y, 1), () => P(SPOTS.core.x, SPOTS.core.y, 1.2), 0x9ffff0, 8, 1.4);
+          this.swell = Math.max(this.swell, 0.9);
+          break;
+        }
+        case "bump": fw.burst({ x: P(e.x, e.y).x, y: 0.4, z: P(e.x, e.y).z, n: 16, color: 0xc8b8a0, speed: 3, size: 0.5, life: 0.9, grow: 0.6, drag: 2, solid: true }); this.shake(0.15); break;
+        case "frontNear": this.shake(0.1); break;
+        case "placed": {
+          this.things.placed(e.thing, e.crew);
+          const c = tileCenter(e.tx, e.ty);
+          fx.sparks(P(c.x, c.y, 0.4), 0xffe2a0, 14, 3);
+          this.shake(0.03);
+          break;
+        }
+        case "pickedUp": this.things.pickedUp(e.thing, e.crew); break;
+        case "boxTaken": fx.pop(this.crew.head(e.crew).add(new THREE.Vector3(0, 0.4, 0)), e.free ? 0xff9ac0 : 0xffd27a, 1.8); fx.sparks(this.crew.head(e.crew), e.free ? 0xff9ac0 : 0xffd27a, 16, 3); break;
+        case "repairBought":
+          for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; fx.sparks(P(880 + Math.cos(a) * 230, 540 + Math.sin(a) * 360, 0.6), 0xd8dee6, 6, 2); }
+          break;
         case "mothAttack":
           if (!e.countered && (e.attack === "gust" || e.attack === "lunge" || e.attack === "grab")) this.shake(0.3);
           if (e.attack === "gust") for (let i = 0; i < 6; i++) fx.burst({ x: X(SHIP_CENTER.x) - 8, y: 1.5, z: Z(SHIP_CENTER.y) + (i - 3) * 2, n: 6, color: 0xcfe0f0, speed: 14, dir: [1, 0, 0], spread: 0.08, size: 0.2, life: 0.6, drag: 0 });
           break;
-        case "mothPhase": if (s.moth) { this.camPush(P(s.moth.x, s.moth.y), 0.9, 1.4); this.shake(0.2); } break;
-        case "eyesOpen": if (s.moth) fx.pop(this.moth.eyesWorld(), 0xffd070, 2.5); break;
+        case "mothPhase": if (s.moth) { this.camPush(this.w(s.moth.x, s.moth.y), 0.9, 1.4); this.shake(0.2); } break;
+        case "eyesOpen": if (s.moth) fw.pop(this.world.worldToLocal(this.moth.eyesWorld()), 0xffd070, 2.5); break;
         case "grabFree": this.shake(0.2); fx.pop(P(880, 160, 1), 0xff6f9a, 3); break;
-        case "bite": this.shake(0.5); fx.explosion(P(880, 880, 0.5), 2.2); fx.burst({ x: X(880), y: 0.6, z: Z(900), n: 40, color: 0xb07cff, speed: 7, size: 0.4, life: 1.0 }); break;
-        case "buy": if (e.item === "part" && e.part) this.partBought(s, e.part); break;
-        case "jump": this.ship.boost = 1; this.camPush(P(880, 400), 0.5, 1.0); break;
+        case "bite":
+          // The dark lunges and takes a bite out of the stern.
+          this.front.bite();
+          this.shake(0.5);
+          fx.explosion(P(880, 900, 0.5), 2.2);
+          fx.burst({ x: X(880), y: 0.6, z: Z(920), n: 40, color: 0xb07cff, speed: 7, size: 0.4, life: 1.0 });
+          this.devour = Math.max(this.devour, 1.6);
+          break;
+        case "jump": this.ship.boost = 1; this.camPush(P(880, 400), 0.5, 1.0); this.swell = 1; break;
         case "arrive":
           this.hud.showMap(this.time);
-          this.fx.clear();
-          this.outside.clear();
-          if (e.kind === "boss") this.camPush(P(400, 300), 0.6, 1.5);
+          this.settle();
           break;
         case "won": this.camPush(P(880, 560), 1, 99); break;
         case "lost": this.shake(0.4); break;
@@ -195,119 +327,172 @@ export class GameView {
     if (this.dmgAt.size > 200) this.dmgAt.clear();
   }
 
-  /** A part was bought: it flies from its spot on the shelf onto its slot on the power line. */
-  private partBought(s: GameState, part: PartId) {
-    const slot = s.parts.lastIndexOf(part);
-    const k = s.shop?.items.findIndex((it) => it.kind === "part" && it.part === part && it.sold) ?? -1;
-    const at = this.hud.itemScreen(k);
-    if (slot < 0 || !at) return;
-    // From the shelf's spot on screen, out along the camera ray to a point well above the deck.
-    const ndc = new THREE.Vector3((at.x + this.lens) / 960 - 1, 1 - at.y / 540, 0.5).unproject(this.camera);
-    const dir = ndc.sub(this.camera.position).normalize();
-    const h = 4;
-    const from = this.camera.position.clone().addScaledVector(dir, (this.camera.position.y - h) / -dir.y);
-    this.ship.flyIn(slot, from);
+  /** Jumped straight into a phase (reviews), or arrived: tidy up and snap the camera. */
+  settle() {
+    this.fx.clear(); this.fxWorld.clear(); this.outside.clear();
+    for (const f of this.flyers) { f.s.visible = false; this.flyerPool.push(f.s); }
+    this.flyers = [];
+    this.lead.set(0, 0);
+    this.goal = -1;
   }
-
-  /** Jumped straight into a phase (reviews): tidy up like an arrival, without the map flash. */
-  settle() { this.fx.clear(); this.outside.clear(); }
 
   // ------------------------------------------------------------------ frame
 
   update(s: GameState, dt: number) {
     this.time += dt;
     const t = this.time;
-    this.space.update(s, t, dt);
-    this.ship.update(s, t, dt);
+    this.lastState = s;
+    const pos = s.ship.pos;
+    // The world slides under the ship.
+    this.world.position.set((SHIP_CENTER.x - pos.x) / 50, 0, (SHIP_CENTER.y - pos.y) / 50);
+    this.world.visible = !!s.system || !!s.moth;
+    const moved = { x: pos.x - this.lastPos.x, y: pos.y - this.lastPos.y };
+    this.lastPos = { x: pos.x, y: pos.y };
+    const jumpMove = Math.hypot(moved.x, moved.y) > 400; // a new system: don't streak the stars
+    this.space.update(s, t, dt, this.camTarget, jumpMove ? { x: 0, y: 0 } : moved);
+
+    const carryingWall = s.crew.some((c) => {
+      if (c.carryBox === null) return false;
+      const b = s.boxes.find((x) => x.id === c.carryBox);
+      return !!b && (b.item === "gun" || b.item === "hatch");
+    });
+    this.ship.update(s, t, dt, carryingWall);
     // At the fork the nose turns toward the lane the crew is pulling to.
     this.ship.root.rotation.y = damp(this.ship.root.rotation.y, s.fork ? -s.fork.nose : 0, 6, dt);
+    const frozen = this.breakup.active;
+    this.things.update(s, t, dt, frozen);
+    this.boxes.update(s, t, dt);
     this.crew.update(s, t, dt, this.o.robot, this.o.minded);
     this.power.update(s, t, dt);
+    this.places.update(s, t, dt);
     this.outside.update(s, t, dt);
     const mothDead = s.phase === "won" && !!s.moth;
-    this.moth.root.visible = !!s.moth && (s.phase === "stop" || (mothDead && s.phaseTime < 3.4));
+    this.moth.root.visible = !!s.moth && (s.phase === "system" || (mothDead && s.phaseTime < 3.4));
     if (s.moth) this.moth.update(s.moth, t, dt, mothDead ? s.phaseTime : -1);
+    // Steering puffs from the little thrusters.
+    const pf = this.ship.puff;
+    if (Math.abs(pf.x) > 0.25 && Math.random() < dt * 30) {
+      const side = ShipView.thruster(pf.x > 0 ? "left" : "right");
+      this.fx.burst({ x: X(side.x), y: 0.6, z: Z(side.y), n: 2, color: 0xe8e4dc, speed: 3, dir: [pf.x > 0 ? -1 : 1, 0.1, 0], spread: 0.3, size: 0.5, life: 0.5, grow: 1.2, drag: 3, solid: true });
+    }
+    if (pf.y > 0.25 && Math.random() < dt * 30) {
+      const n = ShipView.thruster("nose");
+      this.fx.burst({ x: X(n.x), y: 0.6, z: Z(n.y), n: 2, color: 0xe8e4dc, speed: 3, dir: [0, 0.1, -1], spread: 0.3, size: 0.5, life: 0.5, grow: 1.2, drag: 3, solid: true });
+    }
     // The wreck: the ship breaks along the power line, parts spin off, pods tumble away.
     if (s.phase === "lost") {
       if (!this.breakup.active) {
-        this.ship.frozen = true;
-        this.breakup.start(this.ship.movers(), this.crew.positions(s));
-        this.power.group.visible = this.damage.group.visible = this.ferry.group.visible = false;
+        this.breakup.start(this.things.movers(), this.crew.positions(s));
+        this.power.group.visible = this.damage.group.visible = this.ferry.group.visible = this.boxes.group.visible = false;
       }
       this.crew.podded = this.breakup.update(s.phaseTime, dt);
     } else if (this.breakup.active) {
       this.breakup.reset();
-      this.ship.frozen = false;
       this.crew.podded = 0;
-      this.power.group.visible = this.damage.group.visible = this.ferry.group.visible = true;
+      this.power.group.visible = this.damage.group.visible = this.ferry.group.visible = this.boxes.group.visible = true;
     }
     this.damage.update(s, t, dt);
     this.ferry.update(s, t);
     this.fx.update(dt);
+    this.fxWorld.update(dt);
+    this.updateFlyers(dt);
 
-    // The Devourer's dark edge creeps in as its time runs out.
-    let dev = 0.15;
-    if (s.phase === "stop" && s.devourer.total) dev = 0.3 + Math.pow(1 - s.devourer.timeLeft / s.devourer.total, 1.6) * 1.5;
+    // Light swells on a big moment.
+    this.swell = Math.max(0, this.swell - dt * 0.9);
+    const dimK = 1 - this.ship.dimK * 0.75;
+    this.hemi.intensity = (0.4 + this.swell * 0.9) * dimK;
+    this.key.intensity = (0.45 + this.swell * 0.6) * dimK;
+
+    // The Devourer's dark edge creeps in from its side as its time runs out.
+    let dev = 0.12;
+    if (s.phase === "system" && s.devourer.total) dev = 0.15 + Math.pow(1 - clamp(s.devourer.timeLeft / s.devourer.total), 2) * 1.4;
     else if (s.phase === "lost") dev = 1.8 + clamp(s.phaseTime / 4) * 3;
     else if (s.phase === "won") dev = Math.max(0, 0.3 - s.phaseTime * 0.1);
     else if (s.phase === "jump") dev = 0.25 * (1 - clamp(s.phaseTime));
+    else if (s.phase === "build" || s.phase === "lobby" || s.phase === "launch" || s.phase === "fork") dev = 0;
     this.devour = damp(this.devour, dev, 2, dt);
 
     // Jump flash.
-    const jf = s.phase === "jump" ? Math.max(0, 1 - Math.abs(s.phaseTime - 0.5) / 0.5) : 0;
-    this.flash = jf;
+    this.flash = s.phase === "jump" ? Math.max(0, 1 - Math.abs(s.phaseTime - 0.5) / 0.5) : 0;
     this.placeCamera(dt, false, s);
+    this.front.update(s, t, dt, this.world.worldToLocal(this.camTarget.clone()));
+    this.devourDir.copy(FrontView.screenDir(s, this.camera, this.world));
+
+    // One clear goal at a time (re-picked every couple of seconds, sticky).
+    this.goalT -= dt;
+    if (s.phase !== "system" || !s.system) this.goal = -1;
+    else if (this.goalT <= 0 || !s.system.places.some((p) => p.id === this.goal && p.state !== "done" && p.state !== "eaten")) {
+      this.goalT = 2; this.goal = pickGoal(s, this.goal);
+    }
 
     const cam = this.camera;
     this.hud.update(s, {
       robot: this.o.robot, joinUrl: this.o.joinUrl(), online: this.o.online(), botLevel: this.o.botLevel(), camera: cam,
-      incoming: this.outside.incoming, flash: this.flash, again: this.o.again(),
-      fork: s.fork && this.space.forkBest ? { icon: this.stagePx(this.space.forkBest), nose: this.stagePx(this.ship.inner.localToWorld(P(880, 190, 1.2))) } : null,
-      toScreen: (x, y) => {
-        const v = P(x, y, 0.4).project(cam);
+      goal: this.goal, flash: this.flash, again: this.o.again(),
+      fork: s.fork && this.space.forkBest ? { icon: this.stagePx(this.space.forkBest), nose: this.stagePx(this.ship.inner.localToWorld(P(880, 160, 1.2))) } : null,
+      toScreen: (x, y, h = 0.4) => {
+        const v = this.w(x, y, h).project(cam);
         const sx = (v.x + 1) / 2 * 1920, sy = (1 - v.y) / 2 * 1080;
-        return { x: sx, y: sy, on: sx > 0 && sx < 1920 && sy > 0 && sy < 1080 };
+        return { x: sx, y: sy, on: sx > 90 && sx < 1830 && sy > 110 && sy < 990 };
       },
     }, t, dt);
   }
 
-  /** A world point in stage px (the 1920x1080 frame). */
+  private updateFlyers(dt: number) {
+    this.flyers = this.flyers.filter((f) => {
+      f.t += dt / f.dur;
+      if (f.t < 0) { f.s.visible = false; return true; }
+      f.s.visible = true;
+      const k = smooth(Math.min(1, f.t));
+      const to = f.to();
+      f.s.position.lerpVectors(f.from, to, k);
+      f.s.position.y += Math.sin(k * Math.PI) * f.arc;
+      f.s.scale.setScalar(0.9 * (1 - k * 0.5));
+      if (f.t >= 1) {
+        this.fx.burst({ x: to.x, y: to.y, z: to.z, n: 3, color: (f.s.material as THREE.SpriteMaterial).color.getHex(), speed: 2, size: 0.3, life: 0.4 });
+        f.s.visible = false; this.flyerPool.push(f.s); return false;
+      }
+      return true;
+    });
+  }
+
+  /** A WORLD FRAME point (px) in stage px (for reviews). */
+  screenOf(x: number, y: number, h = 0.5) { return this.stagePx(this.w(x, y, h)); }
+
+  /** A scene point in stage px (the 1920x1080 frame). */
   private stagePx(p: THREE.Vector3) {
     const v = p.clone().project(this.camera);
-    return { x: (v.x + 1) / 2 * 1920 - this.lens, y: (1 - v.y) / 2 * 1080 };
+    return { x: (v.x + 1) / 2 * 1920, y: (1 - v.y) / 2 * 1080 };
   }
 
   private placeCamera(dt: number, snap = false, s?: GameState) {
-    let target = BASE_TARGET.clone(), dist = 31;
-    if (s?.phase === "fork") { target = new THREE.Vector3(0.6, 0, -0.9); dist = 41; } // lanes ahead and the stern both in frame
-    // Shopping: the shelf stands on the right, so the ship slides left and stays in view.
-    else if (s?.phase === "shop" || s?.phase === "port") { target = new THREE.Vector3(0.6, 0, 1.6); dist = 33; }
-    else if (s?.stop?.kind === "boss" && (s.phase === "stop" || s.phase === "won")) {
-      // Up the frame a little while she is out past the nose (clutching it), so all of her stays in shot.
-      target = new THREE.Vector3(0.6, 0, s.moth && s.moth.y < 40 ? -1.4 : 0.2); dist = 39;
-    }
-    else if (s?.phase === "lost") { target = P(880, 600); dist = 36; }
-    // A small crew on an ordinary stop: closer in, leaning toward where they are (design §3.1).
-    else if (s && (s.phase === "stop" || s.phase === "launch") && s.crew.length <= 3) {
-      dist = s.crew.length <= 2 ? 27 : 29;
-      let cx = 0, cz = 0;
-      for (const c of s.crew) { cx += X(c.x); cz += Z(c.y); }
-      cx /= s.crew.length; cz /= s.crew.length;
-      target.x += THREE.MathUtils.clamp((cx - target.x) * 0.35, -1.2, 1.2);
-      target.z += THREE.MathUtils.clamp((cz - target.z) * 0.35, -1.6, 1.2);
-    }
+    // Lead: a little ahead of where the ship is going (ship-frame px from its middle).
+    const v = s?.ship.vel ?? { x: 0, y: 0 };
+    const flying = s?.phase === "system";
+    const want = new THREE.Vector2(flying ? v.x * 0.6 : 0, flying ? v.y * 0.6 : 0);
+    if (want.length() > 240) want.setLength(240);
+    this.lead.x = snap ? want.x : damp(this.lead.x, want.x, 1.2, dt);
+    this.lead.y = snap ? want.y : damp(this.lead.y, want.y, 1.2, dt);
+    let target = P(SHIP_CENTER.x + this.lead.x, SHIP_CENTER.y + this.lead.y + 20);
+    let dist = 40;
+    const ph = s?.phase;
+    if (!s || ph === "lobby" || ph === "build" || ph === "launch") { target = P(SHIP_CENTER.x, SHIP_CENTER.y + 30); dist = 31; }
+    else if (ph === "fork") { target = new THREE.Vector3(0, 0, -2.8); dist = 47; } // lanes ahead and the stern both in frame
+    else if (s.moth && (ph === "system" || ph === "won")) dist = 45;
+    else if (ph === "lost") { target = P(880, 600); dist = 38; }
+    else if (ph === "jump") dist = 38;
     // A short push-in for big moments (never during a tell).
     const tell = !!s?.moth?.attack && s.moth.attack.stage === "tell";
-    const want = this.push.until > this.time && !tell ? 1 : 0;
-    this.push.k = snap ? want : damp(this.push.k, want, want ? 3 : 1.5, dt);
+    const wantPush = this.push.until > this.time && !tell ? 1 : 0;
+    this.push.k = snap ? wantPush : damp(this.push.k, wantPush, wantPush ? 3 : 1.5, dt);
     const pk = smooth(this.push.k) * this.push.amount;
     target.lerp(this.push.focus, pk * 0.22);
-    dist -= pk * 3;
-    this.camTarget.lerp(target, snap ? 1 : 1 - Math.exp(-dt * 2.2));
-    this.camDist = snap ? dist : damp(this.camDist, dist, 2.2, dt);
+    dist -= pk * 3.5;
+    this.camTarget.lerp(target, snap ? 1 : 1 - Math.exp(-dt * 3));
+    this.camDist = snap ? dist : damp(this.camDist, dist, 1.6, dt);
     const pitch = THREE.MathUtils.degToRad(56);
     const c = this.camera, tg = this.camTarget;
-    c.position.set(tg.x + Math.sin(this.time * 0.21) * 0.25, tg.y + Math.sin(pitch) * this.camDist, tg.z + Math.cos(pitch) * this.camDist);
+    c.position.set(tg.x + Math.sin(this.time * 0.21) * 0.2, tg.y + Math.sin(pitch) * this.camDist, tg.z + Math.cos(pitch) * this.camDist);
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 1.2);
     if (this.shakeAmt > 0) {
       const a = this.shakeAmt * this.shakeAmt;
@@ -315,13 +500,8 @@ export class GameView {
       c.position.z += (Math.random() - 0.5) * a * 1.2;
     }
     c.lookAt(tg);
-    // Shopping: the whole picture slides left (the ship keeps its straight-on look) so the shelf on
-    // the right never covers the ship.
-    const shift = s?.phase === "shop" || s?.phase === "port" ? 470 : 0;
-    this.lens = snap ? shift : damp(this.lens, shift, 3, dt);
-    if (Math.abs(this.lens - shift) < 0.5) this.lens = shift;
-    if (this.canvas) this.canvas.style.transform = this.lens ? `translateX(${-this.lens.toFixed(1)}px)` : "";
+    // The key light's shadow box follows what the camera sees of the ship.
+    this.key.target.position.set(0, 0, 0);
+    this.key.target.updateMatrixWorld();
   }
 }
-
-export { PART_SLOTS };

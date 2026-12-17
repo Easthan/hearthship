@@ -6,11 +6,13 @@
 // URL:   game.html                     lobby; phones join at the address on screen
 //        ?bots=4                       four bots play a whole run by themselves (no phones needed)
 //        &level=easy|normal|hard       their skill        &seed=7     a fixed run
-//        &at=stop|shop|fork|port|boss|won|lost            start straight in that phase
+//        &at=build|system1|break|system2|port|boss|moth|fork|won|lost   start straight there
 //        &speed=2                      run the game faster     &shake=0   no screen shake
+//        &helpers=0                    no helper trails on the floor
 // Hooks: window.hs.step(seconds)       advance the game by hand and draw one frame (the built-in
 //                                      browser pane doesn't animate while it's hidden)
 //        window.hs.state               the game state         hs.at("boss")  jump to a phase
+//        hs.crop(x, y, w)              magnify part of the stage            hs.restart(seed)
 // Keys:  in the lobby B adds a bot, Backspace removes one; arrows/WASD + Space (+ E to shout,
 //        R ready) let someone at the PC play too.
 // Pads:  game controllers join like phones (net/gamepads.ts); the controller app joins through the
@@ -20,8 +22,8 @@ import "@fontsource/fredoka/600.css";
 import * as THREE from "three";
 import { InkPipeline } from "../three/ink";
 import { GameAudio } from "./audio/index.ts";
-import { makeBrain, makeTeam, teamInputs } from "./bots.ts";
-import type { Team } from "./bots.ts";
+import { makeBrain, makeTeam, skipTo, teamInputs } from "./bots.ts";
+import type { SkipTarget, Team } from "./bots.ts";
 import { Gamepads } from "./net/gamepads.ts";
 import { Host } from "./net/host.ts";
 import { addCrew, newGame, setControl, startRun, step } from "./sim/index.ts";
@@ -121,15 +123,14 @@ function holdOf(crew: number) {
   if (!c) return 0;
   if (s.phase === "lobby") return s.startHold / 1.5;
   if (s.phase === "won" || s.phase === "lost") return againHold / 1.5;
-  if (s.shop) {
-    const it = s.shop.items[s.shop.over[crew]];
-    return it ? Math.max(0, s.shop.hold[crew]) / (it.kind === "ready" ? T.readyHold : T.buyHold) : 0;
-  }
+  if (c.buying !== null) return s.boxes.find((b) => b.id === c.buying)?.buy ?? 0;
   const j = c.job;
   if (!j) return 0;
-  if (j.kind === "fire" || j.kind === "breach" || j.kind === "short") return s.damage.find((d) => d.id === j.id)?.progress ?? 0;
-  const st = { crank: "crank", core: "core", lever: "lever", crack: "crates", hatch: "hatch", ready: null }[j.kind];
-  return st ? s.stations[st as "crank"].progress : 0;
+  if (j.kind === "fire" || j.kind === "breach" || j.kind === "short") {
+    if (j.prise) return s.enemies.find((e) => e.id === j.id)?.prise ?? 0;
+    return s.damage.find((d) => d.id === j.id)?.progress ?? 0;
+  }
+  return s.things.find((t) => t.id === j.id)?.progress ?? 0;
 }
 
 // ------------------------------------------------------------------ the keyboard (someone at the PC)
@@ -180,9 +181,11 @@ function tick() {
   for (const e of s.events) {
     if (e.type === "hit" || e.type === "shieldBlock") host.buzzAll("hit");
     else if (e.type === "bite" || e.type === "mothAttack" && !e.countered && e.attack !== "dust") host.buzzAll("big");
-    else if (e.type === "pickup" || e.type === "loaded") host.buzz(e.crew, "tick");
+    else if (e.type === "pickup" || e.type === "loaded" || e.type === "placed" || e.type === "pickedUp") host.buzz(e.crew, "tick");
     else if (e.type === "plated" || e.type === "repaired") host.buzz(e.by, "tick");
-    else if (e.type === "buy") host.buzz(e.crew, "buy");
+    else if (e.type === "caught" && e.by >= 0) host.buzz(e.by, "tick");
+    else if (e.type === "buy" || e.type === "boxTaken") host.buzz(e.crew, "buy");
+    else if (e.type === "bigSurge" || e.type === "placeDone") host.buzzAll("buy");
     else if (e.type === "jump") host.buzzAll("jump");
   }
   // The lobby starts itself for a bots-only run; the end card waits for someone to hold the button.
@@ -205,33 +208,39 @@ function flyAgain() {
 
 // ------------------------------------------------------------------ jumping straight to a phase (reviews)
 
+const SKIPS: Record<string, SkipTarget> = {
+  build: "build", system1: "system1", break: "break", system2: "system2", port: "port", boss: "boss", moth: "moth",
+  stop: "system1", shop: "break", // the old names
+};
+
 function jumpTo(at: string) {
   fastForward = true;
   if (s.phase === "lobby") startRun(s);
-  const limit = s.time + 60 * 40;
-  const until = (done: () => boolean) => {
-    while (!done() && s.time < limit && s.phase !== "won" && s.phase !== "lost") {
-      tick();
-      if (s.ship.hull < 45) s.ship.hull = 45; // keep it alive on the way there
-    }
-  };
-  switch (at) {
-    case "stop": until(() => s.phase === "stop" && (s.stop?.t ?? 0) > 6); break;
-    case "shop": until(() => s.phase === "shop" && (s.shop?.t ?? 0) > 2.6); break;
-    case "fork": until(() => s.phase === "fork" && s.phaseTime > 2); break;
-    case "port": until(() => s.phase === "port" && (s.shop?.t ?? 0) > 2.6); break;
-    case "boss": until(() => s.stop?.kind === "boss" && s.stop.t > 8); break;
-    case "won":
-      until(() => s.stop?.kind === "boss" && s.stop.t > 8);
-      if (s.moth) s.moth.hp = 0;
-      tick();
-      if (s.phase !== "won") end(s, "won", "boss beaten");
-      break;
-    case "lost":
-      until(() => s.phase === "stop" && (s.stop?.index ?? 0) >= 2 && (s.stop?.t ?? 0) > 10);
-      s.ship.hull = 0;
-      tick();
-      break;
+  const play = (secs: number) => { for (let i = 0; i < secs * 60 && s.phase !== "won" && s.phase !== "lost"; i++) tick(); };
+  const keepAlive = () => { if (s.ship.hull < s.ship.maxHull * 0.5) s.ship.hull = Math.round(s.ship.maxHull * 0.5); };
+  const where = SKIPS[at];
+  if (where) {
+    skipTo(s, where, seed);
+    keepAlive();
+    // In a system, a few seconds in (so things are going on); in a build break, the boxes are down.
+    play(where === "moth" ? 4 : where.startsWith("system") || where === "boss" ? 6 : 2.5);
+    keepAlive();
+  } else if (at === "fork") {
+    skipTo(s, "break", seed);
+    for (let i = 0; i < 60 * 120 && s.phase === "build"; i++) { for (const c of s.crew) if (s.build) s.build.ready[c.id] = true; tick(); }
+    play(2);
+  } else if (at === "won") {
+    skipTo(s, "moth", seed);
+    play(2);
+    if (s.moth) s.moth.hp = 0;
+    tick();
+    if (s.phase !== "won") end(s, "won", "boss beaten");
+  } else if (at === "lost") {
+    skipTo(s, "system2", seed);
+    play(10);
+    s.ship.hull = 0;
+    tick();
+    if (s.phase !== "lost") end(s, "lost", "hull");
   }
   fastForward = false;
   view.settle(); // (no map flash: that belongs to a real arrival)
@@ -261,6 +270,7 @@ async function start() {
     minded: (c) => people.has(c.id) && c.control === "bot",
     joinUrl: () => joinUrl, online: () => host.online, botLevel: () => botLevel, again: () => againHold / 1.5,
     shake: params.get("shake") !== "0",
+    helpers: params.get("helpers") !== "0",
   });
   view.hud.onSlot = (slot, act) => {
     if (s.phase !== "lobby") return;
@@ -285,7 +295,7 @@ async function start() {
     renderer.setSize(W, H, false);
     const v = renderer.getDrawingBufferSize(new THREE.Vector2());
     ink.setSize(v.x, v.y);
-    view.fx.setScale(v.y / (2 * Math.tan(THREE.MathUtils.degToRad(15))));
+    view.setScale(v.y / (2 * Math.tan(THREE.MathUtils.degToRad(15))));
   };
   addEventListener("resize", fit);
   fit();
@@ -295,6 +305,7 @@ async function start() {
 
   const render = () => {
     ink.uniforms.devourAmt.value = view.devour;
+    (ink.uniforms.devourDir.value as THREE.Vector2).copy(view.devourDir);
     ink.render(view.scene, view.camera, performance.now() / 1000);
   };
   let acc = 0;
@@ -324,13 +335,15 @@ async function start() {
       for (let i = 0; i < ticks; i++) { tick(); view.update(s, T.dt); }
       host.frame(seconds);
       render();
-      return { phase: s.phase, stop: s.stop?.kind ?? null, t: +(s.stop?.t ?? s.phaseTime).toFixed(1), hull: Math.round(s.ship.hull), gauge: Math.round(s.jump.gauge), target: s.jump.target };
+      return { phase: s.phase, system: s.stop?.system ?? s.build?.kind ?? null, t: +(s.stop?.t ?? s.phaseTime).toFixed(1), hull: Math.round(s.ship.hull), gauge: Math.round(s.jump.gauge), target: s.jump.target };
     },
     at(phase: string) { jumpTo(phase); view.update(s, T.dt); render(); return s.phase; },
     render,
     /** Magnify a part of the 1920x1080 stage to fill the window (x, y, width), or no args to fit. */
     crop(x?: number, y?: number, w?: number) { crop = x === undefined ? undefined : [x, y ?? 0, w ?? 640]; fit(); view.update(s, 0); render(); },
     restart(sd?: number) { if (sd !== undefined) seed = sd; newRun(); },
+    /** Where a WORLD FRAME point is on the stage (px). */
+    screenOf(x: number, y: number) { return view.screenOf(x, y); },
   };
 }
 

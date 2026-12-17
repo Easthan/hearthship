@@ -1,11 +1,16 @@
 // The crew: one Bean per crew member in their color and accessory (robots for filler bots), with
-// a floor ring, what they carry, working animations, sitting at the helm and the gun, Shout hops
+// a floor ring, what they carry (a box held up over their head), working animations, Shout hops
 // with a babble bubble, and a small robot badge when a bot is minding someone's character.
+// Clarity aids: a tiny icon bubble over someone standing by something they can use (what their
+// button does now), and each one's helper: a soft trail of chevrons on the floor in their color
+// toward the most useful job for them (on by default; `&helpers=0` turns it off).
 import * as THREE from "three";
-import { Accessory, Bean } from "../../three/kit";
-import type { Crew, GameState, ItemKind } from "../sim/types.ts";
-import { MISC } from "../ui/icons.ts";
-import { P, hexStr, picture, svgTexture, yawOf } from "./common";
+import { Accessory, Bean, onLayer1 } from "../../three/kit";
+import { navStep } from "../sim/nav.ts";
+import { buttonIcon } from "../sim/crew.ts";
+import type { ButtonAction, Crew, GameState, ItemKind } from "../sim/types.ts";
+import { BUTTON_ICONS, MISC } from "../ui/icons.ts";
+import { P, damp, hexStr, picture, svgTexture, yawOf } from "./common";
 import { carriedItem } from "./props";
 
 export const ACCESSORIES: Exclude<Accessory, "none">[] = ["scarf", "antenna", "beanie", "propeller", "sprout", "bow", "headphones", "goggles"];
@@ -13,9 +18,86 @@ export const ACCESSORIES: Exclude<Accessory, "none">[] = ["scarf", "antenna", "b
  *  beanie, red propeller cap, green sprout, pink bow, pink headphones, brass goggles. */
 export const ACC_COLORS = [0xf6ecd2, 0xffd27a, 0xf6ecd2, 0xe2483c, 0, 0xff6f9a, 0xff6f9a, 0xeab24c];
 export const BEAN_SCALE = 1.0;
-const JOB_AT: Partial<Record<string, { x: number; y: number }>> = {
-  crank: { x: 744, y: 802 }, core: { x: 880, y: 772 }, lever: { x: 806, y: 742 }, crack: { x: 1020, y: 652 }, hatch: { x: 690, y: 652 },
+/** Actions worth a bubble (the button does something here that isn't obvious already). */
+const BUBBLE: Partial<Record<ButtonAction, true>> = {
+  "take-helm": true, "take-gun": true, load: true, serve: true, return: true, "pick-item": true, grab: true, crank: true, surge: true,
+  lever: true, hatch: true, fire: true, weld: true, fix: true, prise: true, "pick-box": true, buy: true, place: true, "pick-up-thing": true,
 };
+const iconCache = new Map<string, THREE.Texture>();
+function actionTexture(icon: string) {
+  let tx = iconCache.get(icon);
+  if (!tx) {
+    const body = (BUTTON_ICONS as Record<string, string>)[icon] ?? "";
+    tx = svgTexture(`<svg viewBox="-60 -60 120 120"><circle r="54" fill="#f6ecd2" stroke="#16120e" stroke-width="7"/>
+      <g fill="none" stroke="#16120e" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" transform="scale(.82)"><style>.f{fill:#16120e}</style>${body}</g></svg>`, 128);
+    iconCache.set(icon, tx);
+  }
+  return tx;
+}
+
+/** A helper trail: chevrons on the floor from a crew member toward their job. */
+class Trail {
+  group = new THREE.Group();
+  private marks: THREE.Mesh[] = [];
+  private mat: THREE.MeshBasicMaterial;
+  private end: THREE.Mesh;
+  private pts: { x: number; y: number }[] = [];
+  private age = 99;
+  private key = "";
+  alpha = 0;
+  constructor(color: number) {
+    this.mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+    const sh = new THREE.Shape();
+    sh.moveTo(-0.16, -0.1); sh.lineTo(0, 0.08); sh.lineTo(0.16, -0.1); sh.lineTo(0.16, 0.0); sh.lineTo(0, 0.18); sh.lineTo(-0.16, 0.0); sh.closePath();
+    const geo = new THREE.ShapeGeometry(sh);
+    geo.rotateX(-Math.PI / 2);
+    for (let i = 0; i < 18; i++) { const m = onLayer1(new THREE.Mesh(geo, this.mat)); m.visible = false; this.marks.push(m); this.group.add(m); }
+    this.end = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.42, 0.52, 32), this.mat));
+    this.end.rotation.x = -Math.PI / 2;
+    this.group.add(this.end);
+  }
+  update(s: GameState, c: Crew, t: number, dt: number, on: boolean) {
+    const h = c.helper;
+    const far = h && h.kind !== "ready" ? Math.hypot(h.x - c.x, h.y - c.y) : 0;
+    const want = on && !!h && h.kind !== "ready" && far > 70 && !c.working;
+    this.alpha = damp(this.alpha, want ? 1 : 0, want ? 3 : 6, dt);
+    this.mat.opacity = this.alpha * 0.55;
+    this.group.visible = this.alpha > 0.02;
+    if (!this.group.visible || !h) return;
+    // Re-trace the path a few times a second (or when the target moves).
+    const key = `${Math.round(h.x)},${Math.round(h.y)}`;
+    this.age += dt;
+    if (this.age > 0.2 || key !== this.key) {
+      this.age = 0; this.key = key;
+      this.pts = [];
+      let x = c.x, y = c.y;
+      for (let i = 0; i < 60; i++) {
+        const st = navStep(s, x, y, h.x, h.y);
+        if (st.dist < 30 || (st.dx === 0 && st.dy === 0)) break;
+        x += st.dx * 14; y += st.dy * 14;
+        this.pts.push({ x, y });
+      }
+    }
+    // A chevron every ~42 px, flowing toward the target.
+    const flow = (t * 1.6) % 1;
+    let used = 0;
+    for (let i = 0; i < this.marks.length; i++) {
+      const at = Math.floor((i + flow) * 3) + 2;
+      const m = this.marks[i];
+      if (at >= this.pts.length - 1) { m.visible = false; continue; }
+      const p = this.pts[at], q = this.pts[Math.min(this.pts.length - 1, at + 1)];
+      m.visible = true;
+      m.position.copy(P(p.x, p.y, 0.09));
+      m.rotation.y = Math.atan2(-(q.x - p.x), -(q.y - p.y));
+      const fadeIn = Math.min(1, (i + flow) / 1.5);
+      m.scale.setScalar(1.25 * fadeIn);
+      used++;
+    }
+    void used;
+    this.end.position.copy(P(h.x, h.y, 0.08));
+    this.end.scale.setScalar(1 + Math.sin(t * 5) * 0.12);
+  }
+}
 
 function bubbleSvg(color: number) {
   const c = hexStr(color);
@@ -27,8 +109,13 @@ interface CrewMesh {
   root: THREE.Group;
   bean: Bean;
   carrying: ItemKind | null;
+  box: number | null;
   bubble: THREE.Sprite;
   badge: THREE.Sprite;
+  act: THREE.Sprite;
+  actIcon: string;
+  actK: number;
+  trail: Trail;
   robot: boolean;
   color: number;
 }
@@ -43,7 +130,7 @@ export class CrewView {
       const robot = robots(c);
       const cur = this.list[i];
       if (cur && cur.robot === robot && cur.color === c.color) return;
-      if (cur) this.group.remove(cur.root);
+      if (cur) this.group.remove(cur.root, cur.trail.group);
       const acc = ACCESSORIES[i % ACCESSORIES.length];
       const bean = new Bean(c.color, acc, ACC_COLORS[i] || c.color, c.color, robot);
       const root = new THREE.Group();
@@ -55,49 +142,73 @@ export class CrewView {
       const badge = picture(svgTexture(`<svg viewBox="-50 -50 100 100">${MISC.bot}</svg>`, 128), 0.55, 0);
       badge.position.set(-0.45, 1.75, 0);
       root.add(badge);
+      const act = picture(actionTexture("hand"), 0.62, 0);
+      act.position.set(0, 2.05, 0);
+      act.renderOrder = 8;
+      root.add(act);
       root.position.copy(P(c.x, c.y));
-      this.group.add(root);
-      this.list[i] = { root, bean, carrying: null, bubble, badge, robot, color: c.color };
+      const trail = new Trail(c.color);
+      this.group.add(root, trail.group);
+      this.list[i] = { root, bean, carrying: null, box: null, bubble, badge, act, actIcon: "", actK: 0, trail, robot, color: c.color };
     });
-    while (this.list.length > s.crew.length) this.group.remove(this.list.pop()!.root);
+    while (this.list.length > s.crew.length) { const m = this.list.pop()!; this.group.remove(m.root, m.trail.group); }
   }
+
+  /** Helper trails on/off (`&helpers=0`). */
+  helpers = true;
+  /** The model for a carried box (set by the main view from the boxes view). */
+  boxModel: (id: number) => THREE.Object3D | null = () => null;
 
   update(s: GameState, t: number, dt: number, robots: (c: Crew) => boolean, minded: (c: Crew) => boolean) {
     this.ensure(s, robots);
-    const ship = s.phase === "lobby" || s.phase === "launch" || s.phase === "stop" || s.phase === "jump" || s.phase === "won" || s.phase === "lost";
-    this.group.visible = ship || s.phase === "fork" || s.phase === "shop" || s.phase === "port";
+    this.group.visible = s.phase !== "jump" || s.phaseTime < 9;
     s.crew.forEach((c, i) => {
       const m = this.list[i];
       const b = m.bean;
-      let h = 0.06;
-      if (c.station === "helm") h = 0.42;
-      else if (c.station === "gun") h = 0.44;
-      m.root.position.copy(P(c.x, c.y, h + c.hop / 50));
+      m.root.position.copy(P(c.x, c.y, 0.06 + c.hop / 50));
       if (c.station === "helm") b.faceYaw(Math.PI);
-      else if (c.station === "gun") b.faceYaw(yawOf(c.facing));
-      else if (c.job && c.working) {
-        // Face the job: the damage being worked, or the station.
+      else if (c.station === "gun") {
+        const g = s.things.find((x) => x.id === c.stationThing);
+        b.faceYaw(yawOf(g ? Math.atan2(g.y - c.y, g.x - c.x) : c.facing));
+      } else if (c.job && c.working) {
+        // Face the job: the damage being worked, or the thing.
         const d = s.damage.find((x) => x.id === c.job!.id);
-        const at = d ?? JOB_AT[c.job.kind];
+        const th = d ? null : s.things.find((x) => x.id === c.job!.id);
+        const at = d ?? th;
         b.faceYaw(yawOf(at ? Math.atan2(at.y - c.y, at.x - c.x) : c.facing));
       } else b.faceYaw(yawOf(c.facing));
       b.walking = c.walking && !c.station;
       b.working = c.working ? 1 : 0;
       if (s.phase === "won") { b.hop = Math.max(0, Math.sin(t * 6 + i)) * 0.25; b.working = 0; }
       else b.hop = 0;
-      if (c.carrying !== m.carrying) {
+      // What's in hand: a box held up over the head, or a small thing in the mittens.
+      if (c.carryBox !== m.box || (c.carryBox === null && c.carrying !== m.carrying)) {
+        m.box = c.carryBox;
         m.carrying = c.carrying;
-        b.carry(c.carrying ? carriedItem(c.carrying) : null);
+        const boxObj = c.carryBox !== null ? this.boxModel(c.carryBox) : null;
+        b.carry(boxObj ?? (c.carrying ? carriedItem(c.carrying) : null));
+        if (boxObj) { boxObj.position.set(0, 1.42, 0.05); boxObj.scale.setScalar(0.85); }
       }
       b.update(t, dt);
       // Babble bubble after a Shout.
       const bm = m.bubble.material as THREE.SpriteMaterial;
       bm.opacity = c.sinceShout < 1.3 ? Math.min(1, (1.3 - c.sinceShout) * 3) : 0;
       m.bubble.position.y = 2.0 + Math.min(0.2, c.sinceShout * 0.4);
+      // What the button does here (a small icon over them), once they've stopped by something.
+      const ready = s.phase === "build" && c.helper?.kind === "ready" && !s.build?.ready[c.id];
+      const show = (BUBBLE[c.action] && !c.walking) || ready;
+      const icon = ready ? "ready" : show ? buttonIcon(s, c.id) : m.actIcon;
+      if (icon !== m.actIcon && show) { m.actIcon = icon; (m.act.material as THREE.SpriteMaterial).map = actionTexture(icon); (m.act.material as THREE.SpriteMaterial).needsUpdate = true; }
+      m.actK = damp(m.actK, show && bm.opacity < 0.1 ? 1 : 0, show ? 8 : 12, dt);
+      const am = m.act.material as THREE.SpriteMaterial;
+      am.opacity = m.actK;
+      m.act.scale.setScalar(0.62 * (0.6 + m.actK * 0.4) * (ready ? 1 + Math.sin(t * 6) * 0.08 : 1));
+      m.act.position.y = (c.carryBox !== null ? 2.55 : 2.0) + Math.sin(t * 3 + i) * 0.04;
       // A person's character that a bot is minding (phone dropped).
       (m.badge.material as THREE.SpriteMaterial).opacity = minded(c) ? 0.95 : 0;
       b.ring.visible = s.phase !== "won" && s.phase !== "lost";
       m.root.visible = !(s.phase === "lost" && i < this.podded);
+      m.trail.update(s, c, t, dt, this.helpers && (s.phase === "system" || s.phase === "build"));
     });
   }
 

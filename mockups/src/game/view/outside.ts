@@ -1,12 +1,12 @@
-// The ring of space around the ship: raiders (little pirate skiffs), hull-leeches, moth larvae,
-// asteroids, shots and tracers. Every attack has a tell: a raider's cannon glows and its nose dips
+// Space around the ship (WORLD FRAME): raiders (little pirate skiffs), moth larvae, shots and
+// tracers, and the flotsam to catch. Every attack has a tell: a raider's cannon glows and its nose dips
 // for 1.5 s before it fires; leeches open their mouths as they close in.
 import * as THREE from "three";
 import { Gnawer3D, glow, mesh, onLayer1, PAL, shade, toon } from "../../three/kit";
-import { SHIP_CENTER } from "../sim/layout.ts";
+import { SHIP_CENTER, toWorld } from "../sim/grid.ts";
 import { T } from "../sim/tuning.ts";
-import type { Enemy, GameState, Rock, Shot } from "../sim/types.ts";
-import { Keyed, P, X, Z, additive, rnd } from "./common";
+import type { Enemy, Flotsam, GameState, Shot } from "../sim/types.ts";
+import { Keyed, P, additive, rnd } from "./common";
 
 // ------------------------------------------------------------------ raider
 
@@ -53,6 +53,7 @@ class Raider {
     this.barrelGlow.position.set(0, -0.05, 1.3);
     b.add(this.barrelGlow);
     this.root.add(b);
+    this.root.scale.setScalar(1.5); // read from the couch
   }
   update(e: Enemy, t: number) {
     this.root.position.copy(P(e.x, e.y, 0.4));
@@ -86,12 +87,13 @@ class Leech {
       this.g.root.add(pod);
     } else this.g.root.scale.setScalar(1.05);
   }
-  update(e: Enemy, t: number, dt: number) {
+  update(e: Enemy, s: GameState, t: number, dt: number) {
     if (e.mode === "latched") {
-      // Mouth on the hull, body pointing out into space.
+      // Mouth on the hull, body pointing out into space (the latch spot is SHIP FRAME).
       const inward = Math.atan2(SHIP_CENTER.y - e.latchY, SHIP_CENTER.x - e.latchX);
       const len = this.larva ? 0.45 : 0.75;
-      this.root.position.copy(P(e.latchX - Math.cos(inward) * len * 50, e.latchY - Math.sin(inward) * len * 50, 0.05));
+      const w = toWorld(s, e.latchX - Math.cos(inward) * len * 50, e.latchY - Math.sin(inward) * len * 50);
+      this.root.position.copy(P(w.x, w.y, 0.05));
       this.root.rotation.y = Math.atan2(Math.cos(inward), Math.sin(inward));
       this.g.biting = Math.min(1, this.g.biting + dt * 3);
     } else {
@@ -101,38 +103,6 @@ class Leech {
     }
     if (e.hurt < 0.05) this.g.hurt = 1;
     this.g.update(t + e.id, dt);
-  }
-}
-
-// ------------------------------------------------------------------ rocks
-
-class RockMesh {
-  root = new THREE.Group();
-  private m: THREE.Mesh;
-  constructor(r: Rock) {
-    const geo = new THREE.DodecahedronGeometry(1, 1);
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const v = new THREE.Vector3().fromBufferAttribute(pos, i);
-      const k = 0.78 + rnd(r.id, Math.round((v.x * 3 + v.y * 7 + v.z * 11) * 10)) * 0.38;
-      pos.setXYZ(i, v.x * k, v.y * k * 0.85, v.z * k);
-    }
-    geo.computeVertexNormals();
-    this.m = mesh(geo, toon([0x7a6a5a, 0x6a6058, 0x8a7460][r.id % 3]));
-    this.m.scale.setScalar(r.r / 50);
-    this.root.add(this.m);
-    // A few lighter craters on top.
-    for (let i = 0; i < 3; i++) {
-      const c = mesh(new THREE.SphereGeometry(0.18, 8, 6), toon(0x9a8a76), 0, 0, 0);
-      const a = rnd(r.id, i) * Math.PI * 2;
-      c.position.set(Math.cos(a) * 0.5, 0.55, Math.sin(a) * 0.5).multiplyScalar(r.r / 50);
-      c.scale.set(1, 0.3, 1).multiplyScalar(r.r / 50);
-      this.m.add(c);
-    }
-  }
-  update(r: Rock, t: number) {
-    this.root.position.copy(P(r.x, r.y, 0.2));
-    this.m.rotation.set(t * r.spin * 0.5, t * r.spin, 0);
   }
 }
 
@@ -161,25 +131,95 @@ class ShotMesh {
   }
 }
 
+// ------------------------------------------------------------------ flotsam
+
+/** Pieces floating outside to catch with a hatch: scrap (bent plates and nuts that glint), salvage
+ *  (a strapped crate), ore (a gold chunk), sparks (a bright star of power) and loot (a gift box). */
+class FlotsamMesh {
+  root = new THREE.Group();
+  private body = new THREE.Group();
+  private glint: THREE.Sprite;
+  private ring: THREE.Mesh;
+  private ph: number;
+  constructor(f: Flotsam) {
+    this.ph = rnd(f.id) * 10;
+    const b = this.body;
+    switch (f.kind) {
+      case "scrap": {
+        const plate = mesh(new THREE.BoxGeometry(0.55, 0.06, 0.4), toon([0x9aa3ad, 0x8a7a6a, 0xb08a5a][f.id % 3]));
+        plate.rotation.set(0.3, 0, 0.2);
+        b.add(plate);
+        const nut = mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.1, 6), toon(0xd9a441), 0.18, 0.1, 0.1);
+        b.add(nut);
+        b.add(mesh(new THREE.BoxGeometry(0.06, 0.06, 0.4), toon(PAL.metalDark), -0.2, 0.06, 0).rotateY(0.6));
+        break;
+      }
+      case "salvage": {
+        b.add(mesh(new THREE.BoxGeometry(0.6, 0.45, 0.5), toon(0x7a8a5a)));
+        b.add(mesh(new THREE.BoxGeometry(0.62, 0.08, 0.52), toon(PAL.hazard), 0, 0.1, 0));
+        break;
+      }
+      case "ore": {
+        const o = mesh(new THREE.DodecahedronGeometry(0.3, 0), toon(0x8a7464));
+        b.add(o);
+        for (let i = 0; i < 3; i++) { const c = mesh(new THREE.OctahedronGeometry(0.12), toon(0xffcf5a, 0xb07a10, 0.6), Math.cos(i * 2) * 0.2, 0.2, Math.sin(i * 2) * 0.2); c.scale.y = 1.6; b.add(c); }
+        break;
+      }
+      case "spark": {
+        const st = new THREE.Mesh(new THREE.OctahedronGeometry(0.22), new THREE.MeshBasicMaterial({ color: 0xfff4b0 }));
+        onLayer1(st);
+        b.add(st, glow(0xffe27a, 1.6, 0.9));
+        break;
+      }
+      default: {
+        b.add(mesh(new THREE.BoxGeometry(0.5, 0.4, 0.5), toon(0x7cc8ff)));
+        b.add(mesh(new THREE.BoxGeometry(0.52, 0.42, 0.1), toon(0xff6f9a)));
+        b.add(mesh(new THREE.BoxGeometry(0.1, 0.42, 0.52), toon(0xff6f9a)));
+      }
+    }
+    this.root.add(b);
+    this.glint = glow(0xffffff, 0.8, 0);
+    this.glint.position.y = 0.35;
+    this.root.add(this.glint);
+    // In reach of an open hatch: a warm ring round it (it's about to be pulled in).
+    this.ring = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.42, 0.52, 24), additive(0xffe2a0, 0)));
+    this.ring.rotation.x = -Math.PI / 2;
+    this.root.add(this.ring);
+  }
+  update(f: Flotsam, t: number) {
+    this.root.position.copy(P(f.x, f.y, 0.3 + Math.sin(t * 1.2 + this.ph) * 0.08));
+    this.body.rotation.set(t * f.spin * 0.6 + this.ph, t * f.spin + this.ph, 0);
+    // A glint every so often (scrap catches the light).
+    const g = Math.max(0, Math.sin(t * 1.7 + this.ph * 3) - 0.9) * 10;
+    (this.glint.material as THREE.SpriteMaterial).opacity = Math.min(1, g);
+    this.glint.scale.setScalar(0.6 + g * 0.5);
+    const rm = this.ring.material as THREE.MeshBasicMaterial;
+    rm.opacity = f.inReach ? 0.6 + Math.sin(t * 10) * 0.3 : 0;
+    this.ring.visible = f.inReach;
+    // Fading out (sparks and loot don't last).
+    const fade = f.life < 1.5 ? Math.max(0.05, f.life / 1.5) : 1;
+    this.root.scale.setScalar(1.5 * fade);
+  }
+}
+
 // ------------------------------------------------------------------ all of it
 
+/** Everything outside, in the WORLD FRAME (this group lives in the view's world group). */
 export class OutsideView {
   group = new THREE.Group();
   private raiders: Keyed<Raider>;
   private leeches: Keyed<Leech>;
-  private rocks: Keyed<RockMesh>;
   private shots: Keyed<ShotMesh>;
+  private flotsam: Keyed<FlotsamMesh>;
   private shotsById = new Map<number, Shot>();
-  private rockById = new Map<number, Rock>();
-  /** Off-screen threats on their way: [screen-edge marker positions] filled in by the HUD. */
-  incoming: { x: number; y: number; kind: "raider" | "leech" | "rock" | "larva" }[] = [];
+  private flotById = new Map<number, Flotsam>();
 
   constructor() {
     const g = this.group;
     this.raiders = new Keyed(g, (id) => new Raider(id));
     this.leeches = new Keyed(g, (id) => new Leech(id < 0));
-    this.rocks = new Keyed(g, (id) => new RockMesh(this.rockById.get(id)!));
     this.shots = new Keyed(g, (id) => new ShotMesh(this.shotsById.get(id)!));
+    this.flotsam = new Keyed(g, (id) => new FlotsamMesh(this.flotById.get(id)!));
   }
 
   update(s: GameState, t: number, dt: number) {
@@ -187,20 +227,12 @@ export class OutsideView {
     this.raiders.sync(s.enemies.filter((e) => e.kind === "raider").map((e) => e.id), (v, id) => v.update(byId.get(id)!, t));
     // Larvae use negative keys so the factory knows which look to build.
     this.leeches.sync(s.enemies.filter((e) => e.kind !== "raider").map((e) => (e.kind === "larva" ? -e.id : e.id)),
-      (v, key) => v.update(byId.get(Math.abs(key))!, t, dt));
-    this.rockById = new Map(s.rocks.map((r) => [r.id, r]));
-    this.rocks.sync(s.rocks.map((r) => r.id), (v, id) => v.update(this.rockById.get(id)!, t));
+      (v, key) => v.update(byId.get(Math.abs(key))!, s, t, dt));
     this.shotsById = new Map(s.shots.map((x) => [x.id, x]));
     this.shots.sync(s.shots.map((x) => x.id), (v, id) => v.update(this.shotsById.get(id)!));
-
-    // Threats still off screen but on their way: the HUD draws markers at the screen edge.
-    this.incoming = [];
-    for (const e of s.enemies) if (e.mode === "approach") this.incoming.push({ x: e.x, y: e.y, kind: e.kind });
-    for (const r of s.rocks) if (r.vy > 0 && Math.abs(r.x - SHIP_CENTER.x) < 320) this.incoming.push({ x: r.x, y: r.y, kind: "rock" });
+    this.flotById = new Map(s.flotsam.map((x) => [x.id, x]));
+    this.flotsam.sync(s.flotsam.map((x) => x.id), (v, id) => v.update(this.flotById.get(id)!, t));
   }
 
-  clear() { this.raiders.clear(); this.leeches.clear(); this.rocks.clear(); this.shots.clear(); }
-
-  /** World position of an enemy by id (for effects). */
-  static at(x: number, y: number, h = 0.5) { return new THREE.Vector3(X(x), h, Z(y)); }
+  clear() { this.raiders.clear(); this.leeches.clear(); this.shots.clear(); this.flotsam.clear(); }
 }

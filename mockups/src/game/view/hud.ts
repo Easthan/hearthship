@@ -1,16 +1,15 @@
 // Everything drawn flat over the 3D picture (DOM, in the 1920x1080 stage):
-// - during a stop, only the Devourer timer and the jump gauge (tech.md §3 rule 7);
-// - edge markers for threats still off screen;
-// - between stops: the hyperspace shelf and the port (pointers, hold rings, wishes, ready marks),
-//   the sector map flash, the join corner;
+// - in a system, only the Devourer timer and the jump gauge (tech.md §3 rule 7), plus a small
+//   corner map (the ship, the places, the dark front) and markers at the screen edge for places
+//   off screen: the one place worth going to now (the goal) big and pulsing, the rest small;
+// - in a build break: the scrap you have (nuts), the free picks left (gifts) and who's ready;
+// - the sector map flash on arrival, the join corner between systems;
 // - the lobby (join address, QR, crew slots) and the end cards (wreck / win, a short logbook).
-// Icons and pictures, not text; a few big words only on cards between stops.
+// Icons and pictures, not text.
 import * as THREE from "three";
-import { PARTS } from "../sim/parts.ts";
 import { T } from "../sim/tuning.ts";
-import type { BotLevel, Crew, GameState, ShopItem } from "../sim/types.ts";
-import { canBuy } from "../sim/shop.ts";
-import { MISC, PART_ICONS, SHOP_ICONS, STOP_ICONS, BUTTON_ICONS, portraitSvg } from "../ui/icons.ts";
+import type { BotLevel, Crew, GameState, Place } from "../sim/types.ts";
+import { MISC, PLACE_ICONS, SYSTEM_ICONS, BUTTON_ICONS, portraitSvg } from "../ui/icons.ts";
 import { qrSvg } from "../ui/qr.ts";
 import { ACCESSORIES } from "./crew";
 import { clamp, hexStr } from "./common";
@@ -56,15 +55,16 @@ export interface HudCtx {
   /** Lobby: the level new filler bots get. */
   botLevel: BotLevel;
   camera: THREE.Camera;
-  incoming: { x: number; y: number; kind: string }[];
+  /** The place worth going to now (its id), or -1. */
+  goal: number;
   /** The 3D view's jump flash, 0..1. */
   flash: number;
   /** End card: how far someone has held the button to fly again (0..1). */
   again: number;
   /** The fork: where the chosen lane's icon is and where the nose is (stage px). */
   fork: { icon: { x: number; y: number }; nose: { x: number; y: number } } | null;
-  /** World -> stage px. */
-  toScreen: (x: number, y: number) => { x: number; y: number; on: boolean };
+  /** A WORLD FRAME point (px, h meters up) -> stage px. */
+  toScreen: (x: number, y: number, h?: number) => { x: number; y: number; on: boolean };
 }
 
 export class Hud {
@@ -76,7 +76,8 @@ export class Hud {
   private markers: HTMLDivElement;
   private jflash: HTMLDivElement;
   private lobby: HTMLDivElement;
-  private shop: HTMLDivElement;
+  private build: HTMLDivElement;
+  private mini: HTMLDivElement;
   private map: HTMLDivElement;
   private end: HTMLDivElement;
   private fade: HTMLDivElement;
@@ -99,13 +100,13 @@ export class Hud {
       <div class="plate"><div class="timer"><i></i></div><div class="track"><div class="fill"></div><div class="jump"></div></div></div>
       <div class="fade"></div><div class="markers"></div>
       <div class="join"><div class="qr"></div><div class="addr"></div></div>
-      <div class="lobby"></div><div class="shop"></div><div class="map"></div><div class="end"></div>
+      <div class="lobby"></div><div class="build"></div><div class="mini"></div><div class="map"></div><div class="end"></div>
       <div class="forkui"></div><div class="jflash"></div>`;
     parent.appendChild(el);
     const q = (s: string) => el.querySelector(s) as HTMLDivElement;
     this.plate = q(".plate"); this.ringEl = q(".timer"); this.fill = q(".fill");
     this.join = q(".join"); this.markers = q(".markers"); this.jflash = q(".jflash");
-    this.lobby = q(".lobby"); this.shop = q(".shop"); this.map = q(".map"); this.end = q(".end"); this.fade = q(".fade"); this.forkUi = q(".forkui");
+    this.lobby = q(".lobby"); this.build = q(".build"); this.mini = q(".mini"); this.map = q(".map"); this.end = q(".end"); this.fade = q(".fade"); this.forkUi = q(".forkui");
     this.lobby.addEventListener("click", (e) => this.lobbyClick(e));
     this.lobby.addEventListener("contextmenu", (e) => { e.preventDefault(); const s = (e.target as HTMLElement).closest("[data-slot]") as HTMLElement | null; if (s) this.onSlot(+s.dataset.slot!, "remove"); });
   }
@@ -117,15 +118,6 @@ export class Hud {
     el.innerHTML = html;
   }
 
-  /** Where shop item k is drawn, in stage px (for the bought part's flight), or null. */
-  itemScreen(k: number) {
-    const el = this.shop.querySelectorAll(".item")[k] as HTMLElement | undefined;
-    if (!el) return null;
-    const st = this.el.getBoundingClientRect(), r = el.getBoundingClientRect();
-    const sc = st.width / W;
-    return { x: (r.left + r.width / 2 - st.left) / sc, y: (r.top + r.height / 2 - st.top) / sc };
-  }
-
   /** A surge landed: the gauge leaps (a spring with a little overshoot, a flash and a bump). */
   leap(size: number) { this.leapK = Math.min(1, 0.45 + size * 2); this.gaugeVel += 1.2 + size * 6; }
 
@@ -134,7 +126,7 @@ export class Hud {
 
   update(s: GameState, ctx: HudCtx, time: number, dt: number) {
     const ph = s.phase;
-    const stop = ph === "stop";
+    const stop = ph === "system" && !!s.system;
     // ---- timer + gauge plate
     this.plate.classList.toggle("on", stop);
     if (stop) {
@@ -155,18 +147,19 @@ export class Hud {
       this.plate.style.transform = this.leapK > 0 ? `scale(${1 + this.leapK * 0.07})` : "";
       // The gauge's length is how much power the stop needs (design §6.5): a short bar for an easy
       // stop, a long one for a hard one. The boss's bar (her life) is always the full length.
-      const nodes = s.map.nodes.filter((n) => n.kind !== "boss" && n.kind !== "port" && n.target > 0);
+      const nodes = s.map.nodes.filter((n) => n.system !== "boss" && n.system !== "port" && n.target > 0);
       const most = Math.max(1, ...nodes.map((n) => n.target));
       const here = s.map.nodes[s.stop!.node];
-      const len = s.stop!.kind === "boss" ? 640 : 150 + 450 * clamp((here?.target ?? most) / most);
+      const boss = s.stop!.system === "boss";
+      const len = boss ? 640 : 150 + 450 * clamp((here?.target ?? most) / most);
       this.trackLen += (len - this.trackLen) * Math.min(1, dt * 4);
       const width = this.trackLen + 160;
       this.plate.style.width = `${width}px`;
       this.plate.style.left = `${960 - width / 2}px`;
       const over = s.jump.gauge > s.jump.target;
-      this.plate.classList.toggle("ready", s.jump.full && s.stop?.kind !== "boss");
-      this.plate.classList.toggle("over", over && s.stop?.kind !== "boss");
-      this.plate.classList.toggle("boss", s.stop?.kind === "boss");
+      this.plate.classList.toggle("ready", s.jump.full && !boss);
+      this.plate.classList.toggle("over", over && !boss);
+      this.plate.classList.toggle("boss", boss);
     }
     // ---- the fork: the timer rings the lane the nose points at, and everyone's pull shows as
     // their mitten tugging left or right at the nose (so a tie reads as a tie, and straight on wins).
@@ -183,19 +176,14 @@ export class Hud {
         <circle r="104" fill="none" stroke="rgba(0,0,0,.45)" stroke-width="16"/>${ring(104, k, "#86f4ff", 12)}</svg>${mitts}`;
     } else if (this.forkUi.innerHTML) this.forkUi.innerHTML = "";
 
-    // ---- markers for threats on their way, at the screen edge
-    let mk = "";
-    if (stop) for (const it of ctx.incoming) {
-      const p = ctx.toScreen(it.x, it.y);
-      if (p.on) continue;
-      const x = clamp(p.x, 46, W - 46), y = clamp(p.y, 46, H - 46);
-      const a = Math.atan2(p.y - y, p.x - x) * 180 / Math.PI;
-      mk += `<i class="mk ${it.kind}" style="left:${x}px;top:${y}px;transform:translate(-50%,-50%) rotate(${a}deg)"></i>`;
-    }
-    this.markers.innerHTML = mk;
+    // ---- markers at the screen edge: places off screen (the goal big), raiders and larvae coming
+    this.markers.innerHTML = stop ? this.drawMarkers(s, ctx, time) : "";
+    // ---- the corner map
+    this.mini.classList.toggle("on", stop && s.stop?.system !== "boss");
+    if (stop && s.stop?.system !== "boss") this.drawMini(s, ctx, time);
 
     // ---- join corner (between stops, while there's room aboard)
-    const between = ph === "shop" || ph === "fork" || ph === "port";
+    const between = ph === "build" || ph === "fork";
     this.join.classList.toggle("on", between && ctx.online && s.crew.length < 8);
     this.set("joinqr", this.join, `<div class="qr">${ctx.online ? qrSvg(ctx.joinUrl) : ""}</div><div class="addr">${addrLines(ctx.joinUrl)}</div>`);
 
@@ -205,14 +193,13 @@ export class Hud {
     this.lobby.classList.toggle("on", ph === "lobby");
     if (ph === "lobby") this.drawLobby(s, ctx);
 
-    // ---- shop / port
-    const shopping = (ph === "shop" || ph === "port") && !!s.shop;
-    this.shop.classList.toggle("on", shopping);
-    this.shop.classList.toggle("port", ph === "port");
-    if (shopping) this.drawShop(s, ctx);
+    // ---- build break: scrap, free picks, who's ready
+    const building = ph === "build" && !!s.build;
+    this.build.classList.toggle("on", building);
+    if (building) this.drawBuild(s, ctx);
 
     // ---- sector map flash
-    const showMap = (time < this.mapUntil && ph === "stop") || ph === "launch";
+    const showMap = (time < this.mapUntil && ph === "system") || ph === "launch";
     this.map.classList.toggle("on", showMap);
     this.map.classList.toggle("mini", ph !== "launch");
     if (showMap && this.mapShownFor !== s.map.current + 100 * s.map.visited.length) { this.mapShownFor = s.map.current + 100 * s.map.visited.length; this.drawMap(s); }
@@ -263,48 +250,100 @@ export class Hud {
     if (act === "add" || act === "cycle") this.onSlot(+slot.dataset.slot!, act);
   }
 
-  // ------------------------------------------------------------------ shop
+  // ------------------------------------------------------------------ edge markers
 
-  private itemIcon(it: ShopItem) {
-    if (it.kind === "part") return PART_ICONS[it.part];
-    return SHOP_ICONS[it.kind];
+  private drawMarkers(s: GameState, ctx: HudCtx, time: number) {
+    const sys = s.system!;
+    let out = "";
+    const edge = (p: { x: number; y: number }) => {
+      let x = clamp(p.x, 76, W - 76), y = clamp(p.y, 76, H - 150);
+      // Keep clear of the corner map.
+      if (x > W - 480 && y > H - 360) { if (p.x - x > p.y - y) y = H - 370; else x = W - 490; }
+      return { x, y, a: Math.atan2(p.y - y, p.x - x) * 180 / Math.PI };
+    };
+    for (const p of sys.places) {
+      if (p.state === "done" || p.state === "eaten") continue;
+      const goal = p.id === ctx.goal;
+      // Planets are only worth a marker when someone wants to go there; nebulae are big enough to see.
+      if (p.kind === "planet" && !goal && !this.wanted(s, p)) continue;
+      const sp = ctx.toScreen(p.x, p.y, 0.5);
+      if (sp.on) {
+        // On screen: the goal gets a bouncing pin above it.
+        if (goal) {
+          const bob = Math.abs(Math.sin(time * 4)) * 18;
+          const above = sp.y > 260;
+          out += `<i class="pin${above ? "" : " up"}" style="left:${sp.x}px;top:${above ? sp.y - 170 - bob : sp.y + 100 + bob}px">${svg(PIN)}</i>`;
+        }
+        continue;
+      }
+      const e = edge(sp);
+      out += `<i class="pm${goal ? " goal" : ""}" style="left:${e.x}px;top:${e.y}px"><b style="transform:rotate(${e.a}deg) translateX(${goal ? 62 : 40}px)"></b><span>${svg(PLACE_ICONS[p.kind])}</span></i>`;
+    }
+    for (const en of s.enemies) {
+      if (!(en.kind === "raider" && en.mode === "chase") && !(en.kind === "larva" && en.mode === "approach")) continue;
+      const sp = ctx.toScreen(en.x, en.y, 0.4);
+      if (sp.on) continue;
+      const e = edge(sp);
+      out += `<i class="mk ${en.kind}" style="left:${e.x}px;top:${e.y}px;transform:translate(-50%,-50%) rotate(${e.a}deg)"></i>`;
+    }
+    return out;
   }
 
-  private drawShop(s: GameState, ctx: HudCtx) {
-    const shop = s.shop!;
-    const port = shop.kind === "port";
-    // Items.
-    const items = shop.items.map((it, k) => {
-      const ready = it.kind === "ready";
-      const afford = ready || canBuy(s, it);
-      const big = it.kind === "part";
-      const overs = s.crew.filter((c) => shop.over[c.id] === k);
-      const faces = overs.map((c) => `<i class="face" style="--pc:${hexStr(c.color)}">${portrait(c, ctx.robot(c))}</i>`).join("");
-      // Hold rings: one per crew holding on it, in their color.
-      const rings = overs.filter((c) => shop.hold[c.id] > 0).map((c, j) =>
-        ring(94 + j * 12, shop.hold[c.id] / (ready ? T.readyHold : T.buyHold), hexStr(c.color), 10)).join("");
-      const count = ready && shop.countdown !== null ? ring(108, shop.countdown / T.shelfCountdown, "#86f4ff", 6) : "";
-      const extra = it.kind === "repair" ? `<div class="meter">${hullBar(s.ship.hull, s.ship.maxHull)}</div>`
-        : it.kind === "fuel" ? `<div class="meter fuel">${Array.from({ length: 6 }, (_, i) => `<i class="${i < s.ship.fuel ? "on" : ""}"></i>`).join("")}</div>` : "";
-      return `<div class="item${big ? " big" : ""}${it.sold ? " sold" : ""}${afford ? "" : " poor"}${ready ? " ready" : ""}${overs.length ? " over" : ""}" style="left:${it.x * 100}%;top:${it.y * 100}%">
-        <svg class="rings" viewBox="-130 -130 260 260">${count}${rings}</svg>
-        <div class="disc">${svg(this.itemIcon(it))}</div>
-        ${ready ? "" : `<div class="price">${it.sold ? "" : nuts(it.price)}</div>`}${extra}
-        <div class="faces">${faces}</div>${it.sold ? `<div class="stamp">${svg(MISC.check)}</div>` : ""}</div>`;
-    }).join("");
-    // Pointers.
-    const ptrs = s.crew.filter((c) => c.control === "human").map((c) =>
-      `<i class="ptr" style="left:${c.pointer.x * 100}%;top:${c.pointer.y * 100}%;--pc:${hexStr(c.color)}">${MITT}</i>`).join("");
-    // Who's ready.
-    const readyRow = s.crew.filter((c) => c.control === "human").map((c) =>
-      `<i class="who${shop.ready[c.id] ? " ok" : ""}" style="--pc:${hexStr(c.color)}">${portrait(c, ctx.robot(c))}${shop.ready[c.id] ? `<b>${svg(MISC.check)}</b>` : ""}</i>`).join("");
-    // The part someone is pointing at: its name and its one line.
-    const hov = s.crew.map((c) => shop.items[shop.over[c.id] ?? -1]).find((it) => it?.kind === "part");
-    const info = hov && hov.kind === "part" ? `<div class="pname">${PARTS[hov.part].name}</div><div class="pline">${PARTS[hov.part].line}</div>` : "";
-    const html = `<div class="shelf${port ? " port" : ""}">
-      <div class="head">${port ? svg(STOP_ICONS.port) : ""}<div class="scrap">${nuts(s.ship.scrap)}</div></div>
-      <div class="area">${items}${ptrs}</div><div class="info">${info}</div><div class="readyrow">${readyRow}</div></div>`;
-    this.set("shop", this.shop, html);
+  private wanted(s: GameState, p: Place) {
+    return s.passengers.some((x) => x.mode !== "gone" && x.want === "dropoff" && x.dest === p.id);
+  }
+
+  // ------------------------------------------------------------------ the corner map
+
+  private drawMini(s: GameState, ctx: HudCtx, time: number) {
+    const sys = s.system!;
+    const MW = 340, MH = Math.min(230, Math.round(MW * sys.h / sys.w));
+    const k = MW / sys.w;
+    const mx = (x: number) => x * k, my = (y: number) => y * (MH / sys.h);
+    // The dark: the rectangle clipped to the eaten side of the front.
+    const f = sys.front;
+    const corners = [[0, 0], [sys.w, 0], [sys.w, sys.h], [0, sys.h]];
+    const side = (c: number[]) => c[0] * f.nx + c[1] * f.ny - f.edge;
+    const poly: number[][] = [];
+    for (let i = 0; i < 4; i++) {
+      const a = corners[i], b = corners[(i + 1) % 4], da = side(a), db = side(b);
+      if (da < 0) poly.push(a);
+      if ((da < 0) !== (db < 0)) { const t = da / (da - db); poly.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+    }
+    const dark = poly.length ? `<path class="dark" d="M${poly.map((c) => `${mx(c[0]).toFixed(1)} ${my(c[1]).toFixed(1)}`).join(" L")} Z"/>` : "";
+    // The front's edge line (a violet rim).
+    let rim = "";
+    if (poly.length) {
+      const pts = poly.filter((c) => Math.abs(side(c)) < 1);
+      if (pts.length >= 2) rim = `<path class="rim" d="M${mx(pts[0][0])} ${my(pts[0][1])} L${mx(pts[1][0])} ${my(pts[1][1])}"/>`;
+    }
+    const st = sys.star;
+    let body = `<circle class="star" cx="${mx(st.x)}" cy="${my(st.y)}" r="${Math.max(7, st.r * k)}"/>`;
+    for (const p of sys.places) {
+      if (p.state === "eaten") continue;
+      const x = mx(p.x), y = my(p.y), goal = p.id === ctx.goal;
+      if (p.kind === "nebula") { body += `<circle class="neb" cx="${x}" cy="${y}" r="${Math.max(10, p.r * k)}"/>`; continue; }
+      const sz = goal ? 46 : p.kind === "planet" ? 26 : 32;
+      const cls = `pl${p.state === "done" ? " done" : ""}${goal ? " goal" : ""}${p.kind === "planet" && this.wanted(s, p) ? " want" : ""}`;
+      body += `<g class="${cls}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">${goal ? `<circle r="${sz * 0.62 + Math.sin(time * 5) * 3}" class="halo"/>` : ""}<svg x="${-sz / 2}" y="${-sz / 2}" width="${sz}" height="${sz}" viewBox="-50 -50 100 100">${PLACE_ICONS[p.kind]}</svg>${p.state === "done" ? `<svg x="2" y="-${sz / 2 + 2}" width="18" height="18" viewBox="-50 -50 100 100">${MISC.check}</svg>` : ""}</g>`;
+    }
+    const sh = s.ship;
+    const ship = `<g transform="translate(${mx(sh.pos.x).toFixed(1)} ${my(sh.pos.y).toFixed(1)})"><circle r="15" class="me"/><path class="ship" d="M0 -11 C6 -6 7 2 6 9 L0 6 L-6 9 C-7 2 -6 -6 0 -11 Z"/></g>`;
+    this.mini.innerHTML = `<svg viewBox="0 0 ${MW} ${MH}" width="${MW}" height="${MH}"><defs><clipPath id="mclip"><rect width="${MW}" height="${MH}" rx="14"/></clipPath></defs>
+      <g clip-path="url(#mclip)"><rect class="sky" width="${MW}" height="${MH}"/>${body}${dark}${rim}${ship}</g><rect class="frame" width="${MW}" height="${MH}" rx="14"/></svg>`;
+  }
+
+  // ------------------------------------------------------------------ build break
+
+  private drawBuild(s: GameState, ctx: HudCtx) {
+    const b = s.build!;
+    const people = s.crew.filter((c) => c.control === "human" && !ctx.robot(c));
+    const who = (people.length ? people : s.crew).map((c) =>
+      `<i class="who${b.ready[c.id] ? " ok" : ""}" style="--pc:${hexStr(c.color)}">${portrait(c, ctx.robot(c))}${b.ready[c.id] ? `<b>${svg(MISC.check)}</b>` : ""}</i>`).join("");
+    const gifts = b.freeLeft > 0 ? `<div class="gifts">${Array.from({ length: Math.min(8, b.freeLeft) }, () => `<i class="gift">${svg(MISC.gift)}</i>`).join("")}</div>` : "";
+    const port = b.kind === "port" ? `<i class="porticon">${svg(SYSTEM_ICONS.port)}</i>` : "";
+    const html = `<div class="bar">${port}<div class="scrap">${nuts(s.ship.scrap)}</div>${gifts}<div class="readyrow">${who}</div></div>`;
+    this.set("build", this.build, html);
   }
 
   // ------------------------------------------------------------------ the sector map
@@ -329,7 +368,7 @@ export class Hud {
       const here = n.id === cur, been = visited.has(n.id);
       const gone = n.col < curCol && !been;
       dots += `<g transform="translate(${cx(n.col)} ${cy(n)})" class="node${here ? " here" : ""}${been ? " been" : ""}${gone ? " gone" : ""}">
-        <circle r="${n.kind === "boss" ? 46 : 38}" class="plate"/><g transform="scale(${n.kind === "boss" ? 0.8 : 0.62})">${STOP_ICONS[n.kind]}</g></g>`;
+        <circle r="${n.system === "boss" ? 46 : 38}" class="plate"/><g transform="scale(${n.system === "boss" ? 0.8 : 0.62})">${SYSTEM_ICONS[n.system]}</g></g>`;
     }
     const dark = curCol >= 1 ? cx(curCol - 1) - 40 : 0; // the Devourer has eaten all but the last hop
     const html = `<svg viewBox="0 0 ${110 * 2 + (cols - 1) * 250} 260">
@@ -342,7 +381,7 @@ export class Hud {
 
   private drawEnd(s: GameState, ctx: HudCtx) {
     const L = s.log, won = s.phase === "won";
-    const path = s.map.visited.map((id) => `<i class="pnode">${svg(STOP_ICONS[s.map.nodes[id].kind])}</i>`).join(`<i class="dash"></i>`);
+    const path = s.map.visited.map((id) => `<i class="pnode">${svg(SYSTEM_ICONS[s.map.nodes[id].system])}</i>`).join(`<i class="dash"></i>`);
     const row = (icon: string, n: number) => n > 0 ? `<div class="row"><i class="ic">${svg(icon)}</i>${tally(n)}</div>` : "";
     const rows = [
       row(MISC.kill, L.kills), row(MISC.flame, L.firesOut), row(MISC.hull, L.breachesWelded), row(MISC.passenger, L.passengersServed),
@@ -354,7 +393,7 @@ export class Hud {
     // at zero, or the Devourer's maw when its time ran out).
     const why = L.endReason === "devourer" ? MISC.devourer : MISC.hullZero;
     const hero = won
-      ? `<div class="hero won">${svg(`<defs><radialGradient id="wonglow"><stop offset="0" stop-color="#ffd27a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient></defs><circle r="50" fill="url(#wonglow)"/>` + STOP_ICONS.boss)}</div>`
+      ? `<div class="hero won">${svg(`<defs><radialGradient id="wonglow"><stop offset="0" stop-color="#ffd27a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient></defs><circle r="50" fill="url(#wonglow)"/>` + SYSTEM_ICONS.boss)}</div>`
       : `<div class="hero">${svg(MISC.wreck)}<i class="why">${svg(why)}</i></div>`;
     const html = `<div class="card">
       ${hero}
@@ -376,7 +415,5 @@ function addrLines(url: string) {
   return `<span>${host}</span>${path ? `<span>${path}</span>` : ""}`;
 }
 
-function hullBar(hull: number, max: number) {
-  const n = 10, k = Math.round((hull / max) * n);
-  return Array.from({ length: n }, (_, i) => `<i class="${i < k ? "on" : ""}"></i>`).join("");
-}
+/** The goal pin over a place on screen: a warm downward arrow. */
+const PIN = `<path d="M-22 -40 H22 V0 H38 L0 40 L-38 0 H-22 Z" fill="#ffd27a" stroke="#16120e" stroke-width="7" stroke-linejoin="round"/>`;

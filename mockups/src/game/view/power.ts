@@ -1,6 +1,6 @@
 // Power you can see (design §6.1–6.2): every bead flies from where it was made into the Core in its
 // kind's color and shape, banked beads circle the Core, and a surge braids them up the power line,
-// swelling at each part it passes, then bursts into the jump drive (or, at the boss, the Lance).
+// swelling at each part it passes, then bursts into the jump drive on the helm (or, at the boss, the Lance).
 import * as THREE from "three";
 import { glow } from "../../three/kit";
 import { CORE, JUMP_DRIVE } from "../sim/layout.ts";
@@ -59,8 +59,8 @@ class BeadMesh {
   }
 }
 
-const CORE_P = P(CORE.x, CORE.y, 1.0);
-const LINE_BOTTOM = 716, LINE_TOP = JUMP_DRIVE.y;
+const CORE_P = P(CORE.x, CORE.y, 0.95);
+const LINE_BOTTOM = CORE.y, LINE_TOP = JUMP_DRIVE.y - 14;
 /** How high the surge climbs above the line (over the crew's heads). */
 const SURGE_H = 2.0;
 
@@ -138,7 +138,7 @@ export class PowerView {
       const b = this.take(bk.kind);
       const ring = Math.floor(i / 10), j = i % 10, per = Math.min(10, n - ring * 10);
       const a = t * (1.6 - ring * 0.3) + (j / per) * Math.PI * 2 + ring;
-      const r = 1.0 + ring * 0.26;
+      const r = 0.78 + ring * 0.24;
       b.root.position.set(CORE_P.x + Math.cos(a) * r, CORE_P.y + 0.05 + ring * 0.24 + Math.sin(a * 2 + i) * 0.06, CORE_P.z + Math.sin(a) * r);
       b.mesh.rotation.set(t * 1.5, t * 2 + i, 0);
       b.root.scale.setScalar(1.25);
@@ -232,5 +232,5 @@ export class PowerView {
   }
 
   /** Where the surge lands (the jump drive under the cockpit console). */
-  static driveWorld() { return new THREE.Vector3(X(JUMP_DRIVE.x), 0.9, Z(JUMP_DRIVE.y)); }
+  static driveWorld() { return new THREE.Vector3(X(JUMP_DRIVE.x), 1.05, Z(JUMP_DRIVE.y - 14)); }
 }

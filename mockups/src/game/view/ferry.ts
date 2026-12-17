@@ -1,18 +1,17 @@
-// Ferry runs: shuttles and salvage pods docking at the hatch, and the passengers: small, round,
+// Passengers picked up from distress pods: small, round,
 // friendly aliens (six species) with a thought bubble showing what they want, its rim draining as
 // they lose patience, and a little storm cloud once they turn grumpy.
 import * as THREE from "three";
-import { glow, mesh, PAL, shade, toon } from "../../three/kit";
-import { HATCH } from "../sim/layout.ts";
-import type { Dock, GameState, Passenger } from "../sim/types.ts";
-import { Keyed, P, X, Z, lerp, picture, rnd, smooth } from "./common";
+import { mesh, shade, toon } from "../../three/kit";
+import type { GameState, Passenger } from "../sim/types.ts";
+import { Keyed, P, X, Z, picture, rnd } from "./common";
 
 // ------------------------------------------------------------------ passengers
 
 const SPECIES_COLOR = [0x8fd06a, 0xf09ac0, 0xf2c94d, 0x7ac8e8, 0xe89a5a, 0xb49af0];
 
 /** Build one of the six species: a body, a face, and one odd feature each. */
-function alien(species: number, id: number) {
+export function alien(species: number, id: number) {
   const g = new THREE.Group();
   const c = SPECIES_COLOR[species % 6], cd = shade(c, 0.7);
   const body = new THREE.Group();
@@ -120,7 +119,7 @@ class PassengerMesh {
     this.root.add(this.bubble);
   }
   update(p: Passenger, t: number) {
-    const at = P(p.x, p.y, 0.06);
+    const at = P(p.x, p.y, p.mode === "seated" && p.bunk >= 0 ? 0.5 : 0.06);
     const moving = at.distanceTo(this.prev) > 0.001;
     if (moving) this.root.rotation.y = Math.atan2(at.x - this.prev.x, at.z - this.prev.z);
     else if (p.mode === "seated") this.root.rotation.y = damp1(this.root.rotation.y, Math.atan2(X(880) - at.x, Z(640) - at.z));
@@ -139,56 +138,15 @@ class PassengerMesh {
 }
 const damp1 = (a: number, b: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * 0.1;
 
-// ------------------------------------------------------------------ docks
-
-function shuttle() {
-  const g = new THREE.Group();
-  const body = mesh(new THREE.CapsuleGeometry(0.7, 1.6, 8, 18), toon(0x7ab0d8));
-  body.rotation.z = Math.PI / 2;
-  g.add(body);
-  g.add(mesh(new THREE.BoxGeometry(2.6, 0.12, 1.42), toon(0xf6ecd2), 0, 0.05, 0));
-  for (let i = 0; i < 3; i++) {
-    const w = mesh(new THREE.CircleGeometry(0.18, 16), new THREE.MeshBasicMaterial({ color: 0xffe2a0 }), -0.7 + i * 0.6, 0.35, 0.62);
-    w.rotation.x = -0.6;
-    g.add(w);
-  }
-  g.add(mesh(new THREE.ConeGeometry(0.3, 0.5, 12), toon(PAL.metalDark), -1.55, 0, 0).rotateZ(Math.PI / 2));
-  const flame = glow(0xffa040, 1.6, 0.8); flame.position.set(-1.9, 0, 0); g.add(flame);
-  g.add(mesh(new THREE.BoxGeometry(0.5, 0.5, 0.9), toon(PAL.hazard), 1.35, 0, 0));
-  return g;
-}
-function pod() {
-  const g = new THREE.Group();
-  const b = mesh(new THREE.CapsuleGeometry(0.42, 0.9, 6, 16), toon(PAL.pod));
-  b.rotation.z = Math.PI / 2;
-  g.add(b);
-  for (const s of [-0.3, 0.3]) { const band = mesh(new THREE.TorusGeometry(0.43, 0.05, 6, 20), toon(shade(PAL.pod, 0.6)), s, 0, 0); band.rotation.y = Math.PI / 2; g.add(band); }
-  const beacon = glow(0x63d97a, 0.9, 0.8); beacon.position.set(0, 0.5, 0); g.add(beacon);
-  return g;
-}
-
 export class FerryView {
   group = new THREE.Group();
-  /** Docks fly in outside, so they don't turn with the ship (kept in world space). */
-  outside = new THREE.Group();
   private passengers: Keyed<PassengerMesh>;
   private byId = new Map<number, Passenger>();
-  private dock: { kind: Dock["kind"]; g: THREE.Group } | null = null;
   constructor() {
     this.passengers = new Keyed(this.group, (id) => new PassengerMesh(this.byId.get(id)!));
   }
   update(s: GameState, t: number) {
     this.byId = new Map(s.passengers.map((p) => [p.id, p]));
     this.passengers.sync(s.passengers.filter((p) => p.mode !== "gone").map((p) => p.id), (v, id) => v.update(this.byId.get(id)!, t));
-    const d = s.dock;
-    if (!d || this.dock?.kind !== d.kind) { if (this.dock) this.outside.remove(this.dock.g); this.dock = null; }
-    if (d && !this.dock) { this.dock = { kind: d.kind, g: d.kind === "shuttle" ? shuttle() : pod() }; this.outside.add(this.dock.g); }
-    if (d && this.dock) {
-      const len = d.kind === "shuttle" ? 1.6 : 0.9;
-      const k = smooth(d.arrive);
-      const x = lerp(HATCH.outside.x - 900, HATCH.outside.x - len * 50 - 10, k);
-      this.dock.g.position.copy(P(x, HATCH.outside.y + (1 - k) * -180, 0.35 + Math.sin(t * 1.5) * 0.05 * (1 - k)));
-      this.dock.g.rotation.y = (1 - k) * 0.4;
-    }
   }
 }

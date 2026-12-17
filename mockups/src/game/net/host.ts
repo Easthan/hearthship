@@ -118,13 +118,14 @@ export class Host {
       if (p.gone) continue;
       const c = s.crew[p.crew];
       if (!c) continue;
-      const stop = s.phase === "stop";
+      const stop = s.phase === "system";
       const msg: TvMsg = {
         k: "state", to: p.id, color: c.color, acc: this.game.accessory(p.crew), icon: buttonIcon(s, p.crew), carry: c.carrying, phase: s.phase,
         timer: stop && s.devourer.total ? +(s.devourer.timeLeft / s.devourer.total).toFixed(3) : null,
         gauge: stop ? +Math.min(1, s.jump.gauge / Math.max(1, s.jump.target)).toFixed(3) : null,
-        full: s.jump.full && s.stop?.kind !== "boss",
-        ready: s.shop ? s.shop.ready[p.crew] ?? false : null,
+        full: stop && s.jump.full && s.stop?.system !== "boss",
+        ready: s.phase === "build" && s.build ? s.build.ready[p.crew] ?? false : null,
+        action: c.action,
         hold: +this.game.hold(p.crew).toFixed(2),
       };
       const key = JSON.stringify({ ...msg, timer: msg.timer === null ? null : Math.round(msg.timer * 60), gauge: msg.gauge === null ? null : Math.round(msg.gauge * 60) });
