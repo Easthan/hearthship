@@ -102,13 +102,13 @@ export const T = {
   startScrap: 0,
   partSlots: 3,
   arrival: 2,
-  stopTime: { 1: 75, 2: 80, 3: 90 } as Record<number, number>,
+  stopTime: { 1: 95, 2: 105, 3: 115 } as Record<number, number>,
   bossTime: 240,
   targets: { 1: 150, 2: 300, 3: 450 } as Record<number, number>,
   /** Design §6.5 says 800; at that a crew beats her in about a minute, and bosses should take about 4. */
   bossHp: 2000,
   /** Stop targets x this (design values are starting points). */
-  targetScale: 1,
+  targetScale: 1.3,
   clearScrap: { 1: 3, 2: 4, 3: 5 } as Record<number, number>,
   bossScrap: 8,
   biteMax: 40,
@@ -152,7 +152,7 @@ export const T = {
  * bots; the sim found bigger crews make far more power than that (more hands on more stations),
  * so it's a table by effective crew size (a filler bot counts as half a person), interpolated.
  */
-export const CREW_FACTOR = [0.75, 0.75, 1, 1.4, 1.85, 2.05, 2.25, 2.45, 2.65];
+export const CREW_FACTOR = [0.75, 0.75, 1, 1.5, 2.05, 2.2, 2.35, 2.5, 2.65];
 export function crewFactor(humans: number, bots: number) {
   const n = Math.max(1, Math.min(8, humans + 0.5 * bots));
   const i = Math.floor(n), k = n - i;

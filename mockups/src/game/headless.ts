@@ -133,7 +133,28 @@ const rate = (xs: boolean[]) => (xs.length ? xs.filter(Boolean).length / xs.leng
 
 /** What's still off, written by hand after reading the numbers (kept here so reruns keep it). */
 const NOTES = `
-_No notes yet._
+Written after the 17 Dec tuning pass (200 runs per crew). The numbers above may drift from these notes as tuning changes.
+
+**Where the balance is now.** 2 Normal bots reach the boss a bit over half the time and win about 4 runs in 10; 2 Easy reach her about half the time and win 1 in 5; two toddlers almost never get there. 8 Normal wins about as often as 2 Normal, which is the target, but **4 crew is the easy spot (about 65–70% wins)**: the crew-factor table in \`tuning.ts\` (\`CREW_FACTOR\`) is flat-ish between 2 and 8 and should get one more push at 3–5.
+
+**Changes from the design's numbers, and why.**
+- *Breaches leak 0.2 hull/s, not 1.* At 1/s with a 60-hull ship a single unnoticed breach ended runs; bots (and probably people) can't keep up while flying through rocks.
+- *Boss HP 2000, not 800,* and her attacks come every 9.5 s, not 8. At 800 a 4-crew beat her in about a minute; now the fight lasts about 1.5 min.
+- *Crew factor is a table, not 1 + 0.15 per extra player.* Bigger crews make far more power than 15% per head (more hands on more stations), so 8 crew needs about 2.6× the 2-crew target, not 1.9×.
+- *Hits from outside land softer for small crews* (\`threatDamage\`: 0.85× at 2 crew, 1.3× at 8). Without it 2 crew lost almost every hazard stop.
+- *Targets ×1.3 and stop clocks 95/105/115 s* (design 75/80/90): runs were 4.5 min a sector; now about 6.
+- *Three part slots* on the power line, not two, so the shop has somewhere to put things in a one-sector run.
+
+**What's off.**
+- **Big crews stand around.** 8 crew: about 60% busy and every run has someone idle for more than 8 s (median 30 s+). There are only so many stations, and the director's extra shorts and pods for big crews only help a bit. This needs design, not tuning: more parallel jobs (a second gun, a cargo hold, the lounge), or stations that want two people.
+- **Hazard stops are the killers for small crews** (a third of 2-crew losses; about 20–25 hull per hazard stop). One person flies, the other runs between fires and breaches, and the gun sits empty. Rocks need to be fewer and bigger-telegraphed, or shooting rocks should be the main way through.
+- **8 crews die to shots.** Raiders' fire scales with crew (more raiders, harder hits) and one nose gun can't keep up; about 25–30 hull a run from shots at 8 crew.
+- **Losses at the boss are about 30%,** below the 40–60% the design wants: stops still kill too many runs first.
+- **3+ kind surges are too common for 4+ crews (about 90%).** Lots of hands make every kind at once; for 2 crew it's about 65% (in range). A bigger boost gap between 2 and 3 kinds, or a stricter "kind" rule (2 beads of a kind to count), would fix it.
+- **Hot stations with 2 crew:** about 78% of the time 3 or fewer are hot (target 90%). Damage counts as hot, and fires spread.
+- **Hard bots lose more than Normal at 2 crew.** They stay longer to overcharge and get bitten or burnt; the leave-the-stop rule in \`bots.ts\` (\`wantsToLeave\`) is the place to fix it.
+- **Parts:** Pen Pal Antenna, Close Shave, Hot Streak, Scrap Magnet and Autopilot look weak (owning them goes with losing, though bots pick them rarely, so samples are small). Bots buy by a simple value table (\`partValue\`), so pick rates say more about the bots than about the parts.
+- **Not built yet:** Catch power (floating scrap at the airlock, §6.1) never happens, so surges are made from six kinds. Legendaries aren't offered in Sector 1. Ferry passengers are simplified (one want, a snack); no lounge.
 `;
 
 export function report(results: RunResult[], runs: number, seconds: number): string {

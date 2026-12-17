@@ -61,3 +61,10 @@ All in `mockups/` (it already has Vite, Three.js, the ink renderer and the ship)
 ## Log
 
 Each helper adds a dated line here when it finishes a chunk.
+
+- 17 Dec 2026: Rules engine, bots and headless runner built (`mockups/src/game/sim/`, `bots.ts`,
+  `headless.ts`). Deterministic 60 Hz `step()` with seeded RNG and `hash()`; one Sector-1 map
+  (3 stops, port, Lantern Moth boss); Easy/Normal/Hard/Toddler bots. `npm run sim` plays 200 seeded
+  runs per crew size and skill and writes `docs/sim-report.md` (2 Normal: reach the boss 57%, win
+  39%; 8 Normal wins about as often as 2). Off-design numbers and open problems (big crews idle,
+  hazard stops too deadly for 2, 4 crew too easy, Catch power not built) are listed in the report.
