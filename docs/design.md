@@ -201,6 +201,7 @@ The point of a run is to keep the wreck alive and keep it growing. You start in 
 General rules:
 - **Off-station:** the phone shows the ship from above, exactly as on the TV, with your character highlighted. Tap a room and your character runs there. Alert icons sit on the rooms. Tap a teammate's face to **follow** them and help.
 - **On-station:** the control fills the screen, with a small "Leave" chip and an alert strip at the top. Everything is playable with one thumb.
+- **Same look as the TV, in 3D.** Each phone draws a small inked 3D scene of its own: the ship map from above, or a close camera on the station (a gun-cam over the turret, the Core from just above). The top of every phone shows only the Devourer timer and the jump gauge, with no numbers. A finger gesture always lands on a real thing in the scene: the crew member, the Core, the lever.
 - **Lag-proof:** phones send *intents* (a drag vector, an aim nudge, a tap), never positions. The ship's weight and aim assist hide 150 ms of lag.
 - **No mashing anywhere.** Any job that would be mashing becomes a trace, a hold, a timed release or a circle.
 

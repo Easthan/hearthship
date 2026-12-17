@@ -32,7 +32,7 @@ function dot() {
   return dotTexture;
 }
 
-function space(scene: THREE.Scene) {
+export function space(scene: THREE.Scene) {
   scene.background = new THREE.Color(0x0b0a12);
   const stars: THREE.Points[] = [];
   const mk = (n: number, y: number, size: number, spread: number) => {

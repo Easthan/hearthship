@@ -14,7 +14,7 @@
 | Desktop / Steam (later) | Wrap the same web build in a desktop shell (Tauri or Electron) |
 | Godot | The fallback. See §2 for why it wasn't chosen and what would change that |
 
-**Update (16 Dec):** Ethan picked the inked storybook look and asked to try it in **top-down 3D**. The 3D test uses **Three.js** (WebGL 2): cel-shaded materials, real lamp light and shadows, and one full-screen ink pass that draws outlines (with a slight hand-drawn wobble), hatches the shadows and adds paper grain. The host is assumed to be a PC or laptop driving the TV, not a Fire Stick-class device. Ethan then chose 3D ("3d looks better"), with one rule: **it must look clean.** So rooms carry only stations and a few cozy pieces, lines are steady (no wobbling "boil"), hatching is light and only in deep shadow, and the frame is rendered at twice the screen size so edges stay smooth. Three.js replaces PixiJS on the TV; phones can stay 2D.
+**Update (16 Dec):** Ethan picked the inked storybook look and asked to try it in **top-down 3D**. The 3D test uses **Three.js** (WebGL 2): cel-shaded materials, real lamp light and shadows, and one full-screen ink pass that draws outlines (with a slight hand-drawn wobble), hatches the shadows and adds paper grain. The host is assumed to be a PC or laptop driving the TV, not a Fire Stick-class device. Ethan then chose 3D ("3d looks better"), with one rule: **it must look clean.** So rooms carry only stations and a few cozy pieces, lines are steady (no wobbling "boil"), hatching is light and only in deep shadow, and the frame is rendered at twice the screen size so edges stay smooth. Three.js replaces PixiJS on the TV. **Phones use it too (16 Dec):** each phone renders one small inked 3D scene (map, gun-cam or Core close-up) with the same ink pass, with lower shadow and render resolution so mid-range phones hold 60 fps.
 
 The visual gap is **not** caused by the browser. How a game looks comes from art direction, animation, light and juice. Balatro is built on LÖVE, a small 2D framework, and gets its look from a strong palette, a CRT shader and very careful motion. §3 turns "much better" into a checklist we can test against.
 
@@ -62,6 +62,9 @@ Every screen has to pass this checklist before it ships.
 | 9 | **Performance:** 60 fps at 1080p on a 5-year-old laptop's built-in graphics. 4K supported. Lower-detail tiers kick in automatically. | Automated benchmark scene |
 | 10 | **Sharp at any size.** All art comes from vectors or is drawn at 2× or more. | 4K screenshot test |
 | 11 | **Generated content never looks generated.** Everything passes the no-jank rules (design §9.8). | Validators and contact sheets |
+| 12 | **Nothing clips or floats.** Characters never pass through props, creatures only walk on surfaces (they may drift in open space with their legs tucked), and HUD markers sit on what they point at. | The critic pass (below) |
+
+**The critic pass (Ethan, 16 Dec).** Before any build is shown, a separate reviewer agent ([.claude/agents/critic.md](../.claude/agents/critic.md)) screenshots fixed moments on the TV and phones and goes through the checklist above. It also reviews the design against [design.md](design.md) and [benchmarks.md](benchmarks.md). It reports ranked problems with screenshots; it doesn't fix them. It looks at the build fresh, without the builder's reasoning, so it catches what the builder stopped seeing.
 
 ---
 
