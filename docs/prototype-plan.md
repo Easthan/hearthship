@@ -114,3 +114,11 @@ Each helper adds a dated line here when it finishes a chunk.
   The nose gun covers only the forward half, and raiders patrol in front. Damage never starts in
   the cut-off pocket behind the helm. The fork's nose springs back to straight ahead. Self-checks
   run before every `npm run sim`. The design doc notes the prototype's boss HP (2,200) and its 3 slots.
+- 17 Dec 2026: Controllers. A new Expo app in `controller/` (Expo SDK 58, runs in Expo Go):
+  landscape, floating stick, big context button with the TV's icon and a hold ring, Shout,
+  portrait and what you hold, timer and gauge, Ready, a "can't find the ship" card, haptics, and
+  joining by scanning the TV's QR or typing the address. The Vite dev server bridges a plain
+  WebSocket (`/hs-ws`) to the game relay. Game controllers on the PC join through the Gamepad API.
+  pad.html no longer selects, highlights, zooms or shows callouts on iOS. Checked with a Node
+  pretend phone and with the app's web build driving the TV; a real iPhone still has to confirm
+  touch feel and haptics.

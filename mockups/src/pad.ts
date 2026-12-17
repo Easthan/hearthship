@@ -234,15 +234,20 @@ const release = (e: PointerEvent) => {
 };
 addEventListener("pointerup", release);
 addEventListener("pointercancel", release);
-// No rubber-banding, pinch zoom or text magnifier while you play.
-document.addEventListener("touchmove", (e) => e.preventDefault(), { passive: false });
-document.addEventListener("gesturestart", (e) => e.preventDefault());
-document.addEventListener("contextmenu", (e) => e.preventDefault());
+// No rubber-banding, pinch or double-tap zoom, text selection, magnifier or callouts while you
+// play. iOS Safari ignores user-scalable=no and starts a selection on a long press, so the touch
+// itself is cancelled: pointer events (which everything here uses) still arrive, clicks don't.
+const quiet = (e: Event) => { if (e.cancelable) e.preventDefault(); };
+for (const ev of ["touchstart", "touchmove", "touchend"]) document.addEventListener(ev, quiet, { passive: false });
+for (const ev of ["gesturestart", "gesturechange", "contextmenu", "selectstart", "dblclick", "dragstart"]) document.addEventListener(ev, quiet);
+document.addEventListener("selectionchange", () => { const sel = getSelection(); if (sel && !sel.isCollapsed) sel.removeAllRanges(); });
 
 // ------------------------------------------------------------------ joining
 let joined = false;
 if (!LAG) $("full").innerHTML = `<div>${FULL_ICON}</div>`;
-$("go").addEventListener("click", async () => {
+// pointerup, not click: touches are cancelled above, so iOS never makes a click from them.
+$("go").addEventListener("pointerup", async () => {
+  if (joined) return;
   tick(); // the first tick from a real tap also wakes up iPhone haptics
   joined = true;
   $("join").classList.remove("on");
@@ -255,4 +260,4 @@ $("go").addEventListener("click", async () => {
 });
 addEventListener("pagehide", () => send({ k: "bye", id }));
 // Reviews: pad.html?auto=1 joins without the tap.
-if (params.has("auto")) $("go").click();
+if (params.has("auto")) $("go").dispatchEvent(new PointerEvent("pointerup"));

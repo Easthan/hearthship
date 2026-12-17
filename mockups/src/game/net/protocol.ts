@@ -3,6 +3,10 @@
 // the big button, Shout and Ready. The TV runs the game and tells each phone what it needs to
 // draw: its color and accessory, its button icon, what it carries, the two readouts and buzzes.
 // Kept free of 3D code so the phone page stays light.
+// The controller app (controller/) speaks the same messages as plain JSON over a WebSocket at
+// ws://<PC>:5173/hs-ws (bridged by vite.config.ts), and its copy of these types lives in
+// controller/src/protocol.ts: change both together. Game controllers on the PC (gamepads.ts)
+// hand the Host the same PadMsg without any network.
 import type { ButtonIcon, ItemKind, Phase } from "../sim/types.ts";
 import type { Accessory } from "../ui/icons.ts";
 

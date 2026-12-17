@@ -130,6 +130,16 @@ Local first (Ethan, 16 Dec: latency matters more with controller play):
 - **A lobby check** pings each phone and shows a warning on that player's icon if their connection is bad.
 - Phones talk only to the host, never to each other, and rejoin their character with a secret token.
 
+**Controllers today (prototype, 17 Dec):** three ways in, all sending the same intents to the
+same `Host` (`mockups/src/game/net/`):
+- **The controller app** (`controller/`, Expo Go on iPhone or Android): native multitouch and real
+  haptics. It opens a plain WebSocket to `ws://<PC>:5173/hs-ws`, which the Vite dev server bridges
+  to the TV page's relay events, so the app looks exactly like a phone page to the game. It finds
+  the PC from where Expo Go loaded it, a scan of the TV's QR code, or a typed address.
+- **pad.html** in the phone's browser, the no-install fallback, over Vite's HMR socket.
+- **Game controllers** on the PC through the browser's Gamepad API (`net/gamepads.ts`), with rumble.
+The dev server stands in for the desktop host app until there is one.
+
 **Audio:**
 - Web Audio for sound effects and the babble synth.
 - **Adaptive music:** stems that layer in as the Devourer gets closer and drop out in calm moments.

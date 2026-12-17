@@ -44,7 +44,18 @@ export class Host {
   }
   dispose() { this.hot?.off?.(PAD_CHANNEL, this.onMsg); }
 
-  private send(m: TvMsg) { this.hot?.send(TV_CHANNEL, m); }
+  /** Controllers plugged into this PC (net/gamepads.ts): their messages skip the network. */
+  private local = new Map<string, (m: TvMsg) => void>();
+  /** A controller on this PC joins like a phone: `hear` gets the messages addressed to it. */
+  attachLocal(id: string, hear: (m: TvMsg) => void) { this.local.set(id, hear); }
+  /** A message from a controller on this PC (the same intents a phone sends). */
+  fromLocal(m: PadMsg) { this.onMsg(m); }
+
+  private send(m: TvMsg) {
+    const local = "to" in m ? this.local.get(m.to) : undefined;
+    if (local) local(m);
+    else this.hot?.send(TV_CHANNEL, m);
+  }
 
   private onMsg = (m: PadMsg) => {
     if (m.k === "ping") {

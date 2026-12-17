@@ -17,7 +17,9 @@
     "three": "^0.187.0"
   },
   "devDependencies": {
+    "@types/ws": "^8.18.2",
     "typescript": "~5.9.3",
-    "vite": "^8.4.4"
+    "vite": "^8.4.4",
+    "ws": "^8.23.3"
   }
 }

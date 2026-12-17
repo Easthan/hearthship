@@ -12,6 +12,11 @@
     html, body { margin: 0; position: fixed; inset: 0; overflow: hidden; background: #15121a; color: #f6ecd2;
       font: 600 16px Fredoka, system-ui, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none;
       -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+    /* No selecting, callouts, tap highlights, dragging or double-tap zoom on anything (iOS Safari
+       otherwise starts a text selection or magnifier when a thumb rests on the pad). */
+    *, *::before, *::after { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none !important;
+      -webkit-tap-highlight-color: transparent; -webkit-user-drag: none; touch-action: none; }
+    ::selection { background: transparent; }
     #pad { position: absolute; inset: 0; --pc: #ff6fae;
       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
       background: radial-gradient(ellipse at 50% 120%, color-mix(in srgb, var(--pc) 16%, transparent), transparent 60%), #15121a; }

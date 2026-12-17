@@ -13,6 +13,8 @@
 //        window.hs.state               the game state         hs.at("boss")  jump to a phase
 // Keys:  in the lobby B adds a bot, Backspace removes one; arrows/WASD + Space (+ E to shout,
 //        R ready) let someone at the PC play too.
+// Pads:  game controllers join like phones (net/gamepads.ts); the controller app joins through the
+//        dev server's /hs-ws bridge (vite.config.ts) and looks just like a phone here.
 import "@fontsource/im-fell-english-sc/400.css";
 import "@fontsource/fredoka/600.css";
 import * as THREE from "three";
@@ -20,6 +22,7 @@ import { InkPipeline } from "../three/ink";
 import { GameAudio } from "./audio/index.ts";
 import { makeBrain, makeTeam, teamInputs } from "./bots.ts";
 import type { Team } from "./bots.ts";
+import { Gamepads } from "./net/gamepads.ts";
 import { Host } from "./net/host.ts";
 import { addCrew, newGame, setControl, startRun, step } from "./sim/index.ts";
 import { end } from "./sim/flow.ts";
@@ -93,6 +96,8 @@ const host = new Host({
   accessory: (crew) => ACCESSORIES[crew % 8],
   hold: (crew) => holdOf(crew),
 });
+
+const pads = new Gamepads(host);
 
 /** A person wants to play: a new crew member in the lobby, or take over a bot's spot mid-run. */
 function joinCrew(_who: string): number {
@@ -298,6 +303,7 @@ async function start() {
     const now = performance.now();
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
+    pads.poll();
     acc += dt * speed;
     let n = 0;
     while (acc >= T.dt && n < 30) { tick(); acc -= T.dt; n++; }
@@ -313,6 +319,7 @@ async function start() {
     /** Advance the game by `seconds` of game time (bots and phones keep playing), then draw a frame. */
     step(seconds = 1) {
       document.body.classList.add("manual");
+      pads.poll();
       const ticks = Math.round(seconds / T.dt);
       for (let i = 0; i < ticks; i++) { tick(); view.update(s, T.dt); }
       host.frame(seconds);
