@@ -53,12 +53,12 @@ If it doesn't, we leave it out, however good it is in its own game.
 | **Building the restaurant layout** | Spatial puzzle, ownership | Spine order only | 🔁 **Bolt-on rooms** placed on sockets as the ship grows, plus **room swap** at ports |
 | A blueprint choice each day | Steady new options | Shop shelf | ✅ |
 | **Cards that add difficulty for reward** | The crew picks its challenge | Nothing | 🔁 **Contracts** at sector start, picked with the tug-of-war |
-| **A walk-around HQ as the lobby** | You learn the controls while choosing settings | A plain lobby | ➕ **Hangar lobby** |
-| A practice area | Learn a station without pressure | Nothing | ➕ **Simulator room** in the hangar |
+| **A walk-around HQ as the lobby** | You learn the controls while choosing settings | A plain lobby | ➕ **Junkyard lobby** |
+| A practice area | Learn a station without pressure | Nothing | ➕ **Practice heap** in the Junkyard |
 | **XP and cosmetic unlocks** | Steady progress even after losing | Achievement unlocks only | ➕ **Crew XP track** and **cosmetics** |
 | Scaling with player count | Fair at any size | Director plus targets | ✅ |
 | Continuing past the win | Long-tail play | Endless mode | ✅ |
-| Carrying something into the next run (franchise) | Long-term goal | — | ⏭ Power carry-over weakens the fresh start each run. XP and unlocks give long-term goals instead. |
+| Carrying something into the next run (franchise) | Long-term goal | — | 🔁 **Junkyard blueprints**: kept forever, mostly new options, plus a capped set of upgrades to the starting wreck. That's what makes the early runs hard and the first win earned. |
 | Hundreds of appliances to place | Depth for its players | — | ⏭ Too much building for families on a couch. Room swap is enough. |
 
 ## Jackbox: what makes the party work
@@ -85,5 +85,5 @@ If it doesn't, we leave it out, however good it is in its own game.
 - **Engine:** Tune-ups, Gadgets, Crates, Refits (§6.7)
 - **Shopping:** Ready-up shops (§6.6)
 - **Run:** Shortcut lanes, Contracts (§7.2); a ship that grows with bolt-on rooms (§3.4); Room swap at ports (§7.3)
-- **Meta:** Challenges, crew XP and cosmetics, crew awards, ship log, one-tap restart (§13)
-- **Hosting a game night:** Hangar lobby, simulator room, Captain phone, Mission Control audience, Family mode, Cozy setting, hide room code (§15)
+- **Meta:** the Junkyard and its blueprints, the Logbook, Challenges, crew XP and cosmetics, crew awards, ship log, one-tap restart (§13)
+- **Hosting a game night:** Junkyard lobby, practice heap, Captain phone, Mission Control audience, Family mode, Cozy setting, hide room code (§15)

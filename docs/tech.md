@@ -55,7 +55,7 @@ Every screen has to pass this checklist before it ships.
 | 4 | **Motion.** Everything moves with anticipation, follow-through, and squash and stretch. Tails, antennae and cables follow on springs. Nothing just pops in. | Slow-motion review |
 | 5 | **Juice budget.** Freeze frames of 80 ms at most on big moments. Screen shake is capped and can be turned off. Particle counts are budgeted. | Debug overlay |
 | 6 | **The pulse readout** is the one loud thing: its own display font, outline, glow and roll-up, with rising pitch. | Review |
-| 7 | **Little UI.** Gauges are part of the ship where possible. At most 2 fonts. No text smaller than 28 px at 1080p on the TV. | Lint |
+| 7 | **Clean screens.** No subheadings, labels or explanatory text on the TV. Icons, numbers and the ship itself carry the information, and gauges are part of the ship where possible. At most 2 fonts. No text smaller than 28 px at 1080p on the TV. | Lint, plus a "count the words" check per screen |
 | 8 | **The phone** uses the same art direction, with big shapes, 60 fps, haptics and no scrolling. | Device test |
 | 9 | **Performance:** 60 fps at 1080p on a 5-year-old laptop's built-in graphics. 4K supported. Lower-detail tiers kick in automatically. | Automated benchmark scene |
 | 10 | **Sharp at any size.** All art comes from vectors or is drawn at 2× or more. | 4K screenshot test |
@@ -64,6 +64,13 @@ Every screen has to pass this checklist before it ships.
 ---
 
 ## 4. Art pipeline
+
+**How the style is chosen.** It has to be really polished, fairly detailed and stylized, and above all it has to suit this game:
+- **Survives recombination.** Any part next to any other part looks like it was drawn together. Line weight, texture and lighting come from shared rules, not from each picture.
+- **Detail that comes for free.** Rivets, wear, rust, fabric and grime come from materials and shaders, so every generated shape gets the same richness without extra drawing.
+- **Looks best in the dark.** Most of the game is lamp light against darkness, so the style has to come alive under real 2D light and shadow.
+- **Readable at couch distance** even when detailed.
+
 
 - **Parts, not pictures.** Ships, rooms, crew, aliens and boss bodies are drawn as layered vector parts (base, shade, highlight, line). At load time they're baked into texture atlases at the screen's resolution. The generator assembles them (see design §9).
 - **The ship is rebuilt from parts whenever it grows:** rooms, hull outline, trims and paint, so it always reads as one ship (design §9.6).
