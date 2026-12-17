@@ -1,0 +1,89 @@
+# Feature check: PlateUp, Balatro, Jackbox
+
+*Companion to [design.md](design.md). Draft 1, 16 Dec 2026.*
+
+The goal: don't miss anything that makes these three games work, while keeping Hullabaloo one game rather than three stuck together. We borrow *why* a feature works, never its content or look.
+
+## The cohesion rule
+
+A feature gets in only if it feeds at least one of the four pillars:
+
+1. **Charge**: sparks, pulses, the spine
+2. **Scrap**: the one currency
+3. **The Devourer**: time pressure
+4. **The crew**: rooms, running, talking
+
+If it doesn't, we leave it out, however good it is in its own game.
+
+**Verdicts:** ✅ already in the design · ➕ adopt (now added to design.md) · 🔁 adapt into our own form (added) · ⏭ skip, with a reason.
+
+---
+
+## Balatro: what makes the run addictive
+
+| Feature | Why it works there | Ours | Verdict |
+|---|---|---|---|
+| Jokers that change scoring, in an order that matters | Endless combinations and "aha" moments | Modules on the spine, left to right | ✅ |
+| Chips × Mult, with big numbers rolling up | Clear, loud, satisfying | Charge × Mult pulses | ✅ |
+| Rising blinds with a boss each ante | Pressure that builds | Targets that rise, a boss each sector | ✅ |
+| Boss shown ahead with a rule twist | You plan around it | Twist shown one stop ahead | ✅ |
+| Choosing which hand to play | The player's skill each turn | Spark variety, and the Core timing pulses | ✅ |
+| **Planet cards level up a hand type** | A long-term plan for the run ("I'm a flush build") | Nothing: spark types never got stronger | ➕ **Tune-ups**: each one levels a spark type |
+| **Tarot / one-shot consumables** | Small tactical tools and surprises | Nothing | 🔁 **Gadgets**: 2 slots, used from any phone |
+| **Booster packs** (pick 1 of several) | A burst of choice and discovery | Nothing | 🔁 **Crates** in the shop |
+| **Vouchers** (a permanent upgrade per ante) | A bigger decision every so often | Only Spine Extension | 🔁 **Refits**: one per port |
+| **Skipping a blind for a tag** | Risk against reward | Nothing | 🔁 **Shortcut lanes** on the map |
+| Editions (foil, holographic, etc.) | Rare, exciting versions of jokers | Golden modules | ✅ (kept to one finish, for clarity) |
+| Money with interest, and selling | Economic tension | Scrap with interest, sell for half | ✅ |
+| Starting decks and stakes | Replay with variety and challenge | Ships and stakes | ✅ |
+| Collection with locked silhouettes | Discovery and completion | Field Guide | ✅ (now covers modules too) |
+| **Challenges** (fixed rule runs) | Hand-made puzzles | Only the daily galaxy | ➕ **Challenges** |
+| Run info always readable | Trust in the numbers | Nothing | ➕ **Ship log** on any phone |
+| Instant restart | "One more run" | Nothing | ➕ **Same crew, new run** with one tap |
+| Seeded runs | Sharing and comparing | Daily galaxy | ✅ |
+| Changing the cards in your deck (enhancing, removing) | Deep long-term building | — | ⏭ We have no cards. Tune-ups and the spine already cover building. |
+
+## PlateUp: what makes the co-op work
+
+| Feature | Why it works there | Ours | Verdict |
+|---|---|---|---|
+| Few must-do jobs at once, switch freely | Fun with only 2 players | The heat rule and switching | ✅ |
+| Automation as progression | Lets a small crew scale up | Automation modules | ✅ |
+| **Untimed prep phase** between rushes | Calm planning; families can talk | The shop was on a 25 s timer | ➕ **Ready-up shops**: ports are untimed, hyperspace waits for players |
+| **Building the restaurant layout** | Spatial puzzle, ownership | Spine order only | 🔁 **Room swap** at ports: move rooms to change running distances |
+| A blueprint choice each day | Steady new options | Shop shelf | ✅ |
+| **Cards that add difficulty for reward** | The crew picks its challenge | Nothing | 🔁 **Contracts** at sector start, picked with the tug-of-war |
+| **A walk-around HQ as the lobby** | You learn the controls while choosing settings | A plain lobby | ➕ **Hangar lobby** |
+| A practice area | Learn a station without pressure | Nothing | ➕ **Simulator room** in the hangar |
+| **XP and cosmetic unlocks** | Steady progress even after losing | Achievement unlocks only | ➕ **Crew XP track** and **cosmetics** |
+| Scaling with player count | Fair at any size | Director plus targets | ✅ |
+| Continuing past the win | Long-tail play | Endless mode | ✅ |
+| Carrying something into the next run (franchise) | Long-term goal | — | ⏭ Power carry-over weakens the fresh start each run. XP and unlocks give long-term goals instead. |
+| Hundreds of appliances to place | Depth for its players | — | ⏭ Too much building for families on a couch. Room swap is enough. |
+
+## Jackbox: what makes the party work
+
+| Feature | Why it works there | Ours | Verdict |
+|---|---|---|---|
+| Room code + QR, nothing to install | Zero friction | Same | ✅ |
+| Room code always on screen | Late joiners | Not stated | ➕ Small code in a corner of the TV at all times (unless hidden) |
+| **VIP: the first phone controls the game** | No one needs a controller or remote | Nothing | ➕ **Captain phone** |
+| **Audience mode** beyond the player cap | Everyone in the room can take part | Nothing | 🔁 **Mission Control** for watchers |
+| **Family-friendly filter** | Safe for kids | Nothing for names | ➕ **Family mode** (on by default) |
+| **Extended timers** | Slower players keep up | Per-player Cadet assist | ➕ **Cozy** setting: more Devourer time for everyone |
+| **Hide the room code** (streaming) | No uninvited guests | Nothing | ➕ Setting |
+| Reconnecting to your seat | Phones sleep | Seat token | ✅ |
+| **End-of-game awards** | Everyone gets a moment | Logbook card | ➕ **Crew awards** on the logbook card |
+| Short sessions | Fits an evening | Short trip mode, parking | ✅ |
+| Players drawing their own avatar | Personality, laughs | Generated faces | ⏭ For now. Maybe later: a 10-second doodle as a suit patch. |
+| **Writing prompts and jokes** | The core of most Jackbox games | — | ⏭ On purpose. The comedy comes from systems, not from prompts (Yap Trap's main weakness). |
+
+---
+
+## What changed in design.md
+
+- **Engine:** Tune-ups, Gadgets, Crates, Refits (§6.7)
+- **Shopping:** Ready-up shops (§6.6)
+- **Run:** Shortcut lanes, Contracts (§7.2); Room swap at ports (§7.3)
+- **Meta:** Challenges, crew XP and cosmetics, crew awards, ship log, one-tap restart (§13)
+- **Hosting a game night:** Hangar lobby, simulator room, Captain phone, Mission Control audience, Family mode, Cozy setting, hide room code (§15)

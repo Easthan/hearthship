@@ -19,9 +19,11 @@
 - **One dispatcher voice**, sparse and recorded. Everyone else babbles in generated gibberish.
 - **Bosses** are built from parts, use every role, have readable tells, never use mash buttons, and must pass a "nobody idle" simulation check.
 - **Tuned by simulation:** a deterministic, seeded sim runs both the game and thousands of headless bot runs.
-- **Look:** clean, stylized 2D, little text, family-friendly, no mascot clutter. The style isn't picked yet; Ethan chooses it from 2–3 mockups.
+- **Look:** clean, stylized 2D, little text, family-friendly, no mascot clutter, and **far above Yap Trap**. There is a testable visual bar ([tech.md §3](tech.md)). The style isn't picked yet; Ethan chooses it from 2–3 mockups built in the real renderer.
+- **Engine (recommended, needs OK):** TypeScript + PixiJS for the TV, the same codebase for phones, one shared deterministic simulation. Godot is possible but a worse fit ([tech.md §2](tech.md)).
+- **Checked against PlateUp, Balatro and Jackbox** ([benchmarks.md](benchmarks.md)). Every feature must feed Charge, scrap, the Devourer or the crew.
 - **Order of work:** concept approval, then art mockups, then voice samples, then a grey-box prototype, then the full build.
-- **Separate from Yap Trap.** None of its code, art, names or hosting is reused. Never hosted on ethanstirnemann.com.
+- **Separate from Yap Trap.** Nothing is based on it: no code, art, look, names, tech choices or hosting. Never hosted on ethanstirnemann.com.
 
 ---
 
@@ -41,7 +43,7 @@ The TV map is a long strip: **your ship on the left, Home on the right, and the 
 | Time | TV | Phones |
 |---|---|---|
 | 0:00 | Title, a big room code and QR. | Both scan. Each picks a crew look from 3 generated faces and a color (5 s). |
-| 0:30 | Ship pick (only *The Bucket* on a first run). The dispatcher speaks once, recorded: "Bucket, this is Home. Something's eating the stars. Come home." | "Ready" button. |
+| 0:30 | **The hangar.** Their two characters pop out beside *The Bucket*. Tapping rooms to explore it teaches tap-to-run with no tutorial. Mia joined first, so her phone is the Captain phone. The dispatcher speaks once, recorded: "Bucket, this is Home. Something's eating the stars. Come home." | Mia taps "Launch". |
 | 0:45 | Map: 4 sectors, dark at the left edge. The ship jumps to the first system, **Tumble Moon**. Target **300**, Devourer in **75 s**. Three scrap pirates swing in. | Each phone shows the ship cutaway. The Top Gun and Bridge rooms glow (hot). |
 | 0:50 | Mia's character runs up the ladder to the gun. Dad's runs to the bridge. | Mia taps the Top Gun room and her phone becomes an aim pad. Dad taps the Bridge and his becomes a steer pad. |
 | 1:00 | Peashooter hits pop `+2`. Dad slips past a shot: `Dodge +6`. | Light haptic on each spark. |
@@ -281,12 +283,28 @@ The tension, Balatro-style: **leave early** for time scrap, or **stay** for over
 | Repair at a port | 1 per 10 hull |
 | Fuel at a port | 2 per unit |
 | Spine Extension | 10 (once per sector) |
+| Tune-up | 3 |
+| Gadget | 2–4 |
+| Crate | 4–8 |
+| Refit (ports only) | 8–12 |
 
 **Shopping without votes.** The shelf shows on the TV and on every phone at once.
 - **Tap** an item: your face appears on it (a wish, no vote).
 - **Hold 1.5 s** to buy with the shared scrap. Everyone sees the ring fill and can shout "no!"
 - Anyone can **drag** to reorder the spine. A module being dragged locks to that player's color.
 - *Family setting:* "Quartermaster" makes buying need one chosen phone, for crews with small kids who press everything.
+- **Ready-up, not a timer.** Ports are untimed: they end when everyone taps Ready. The hyperspace shelf starts a 10 s countdown once half the crew is ready. Planning stays calm, like a prep phase; the pressure belongs to the stops.
+
+### 6.7 Tune-ups, Gadgets, Crates and Refits
+
+These give the build depth without adding a second system.
+
+| Item | What it is | Examples |
+|---|---|---|
+| **Tune-up** | Levels up one spark type for the rest of the run: +base Charge, and +Mult whenever that type is in a pulse. It gives a run a plan ("we're a Repair ship"). | *Repair Lv 2*: base 10 → 14, +1 Mult when present. Each further level adds +4 / +1. |
+| **Gadget** | A one-shot item. 2 shared slots, and anyone can use one from their phone (hold to use). | *Foam Bomb*: puts out every fire. *Overclock*: the next pulse ×2. *Scrap Magnet*: pulls in all floating scrap. *Shield Bubble*: blocks the next 3 hits. |
+| **Crate** | Opened in the shop. The buyer picks 1 of 3 inside. | *Module Crate*, *Tune-up Crate*, *Gadget Crate*, *Weapon Crate* |
+| **Refit** | A permanent upgrade for the run. One per port visit, a bigger decision. | *Big Capacitor*: hold pulses up to 35 s. *Extra Reactor*: +1 power pip. *Nose Hardpoint*: a third weapon. *Wide Shelf*: +1 shop item. *Boss Scanner*: reroll a boss twist once. |
 
 ---
 
@@ -296,7 +314,8 @@ The tension, Balatro-style: **leave early** for time scrap, or **stay** for over
 
 - **4 sectors**, each with its own biome: for example *Nursery Nebula, Rust Belt, Coral Drift, Glass Expanse*.
 - Each sector is about **3 stops, then a boss.** A port is guaranteed somewhere in each sector.
-- **Between stops** (about 25 s): a hyperspace shop shelf (3 items), then a fork.
+- **Sector start:** pick a **Contract** with the tug-of-war (§7.2).
+- **Between stops** (about 25 s): a hyperspace shop shelf (3 items) with ready-up, then a fork.
 - **Length:** normal stops are 60–90 s of Devourer time. Bosses take about 4 minutes. Total about 32–38 minutes. A short trip of 2 sectors (about 18 minutes) is an option for a school night.
 - **Saving:** park the ship between any two stops and continue later.
 
@@ -306,6 +325,8 @@ The tension, Balatro-style: **leave early** for time scrap, or **stay** for over
 - The Devourer's darkness advances one column for each stop. Nodes behind it are gone.
 - **The fork** is a 10-second tug-of-war. Each phone shows the lanes as big arrows. Everyone drags, and the ship's nose turns toward the *sum* of all drags, with weight. Wherever the nose points when the time is up wins.
 - It's quick, physical and funny. Parents can visibly let a kid win. Bots abstain.
+- **Shortcut lanes** skip a stop: no clear scrap, but a **tag** (a free crate, double interest at the next jump, a free reroll, a Tune-up). They're risk against reward, since your build doesn't grow from the skipped stop and the next target still rises.
+- **Contracts:** at each sector start, the same tug-of-war picks 1 of 2 contracts. Each makes the sector harder for a reward, for example *Pirate Season* (+50% combat stops, +2 scrap per clear) or *Rush Hour* (ferries carry 2 extra passengers, tips ×1.5). There's always a "no contract" lane.
 
 ### 7.3 Stop types
 
@@ -315,7 +336,7 @@ The tension, Balatro-style: **leave early** for time scrap, or **stay** for over
 | **Ferry run** | Dock, board aliens. Each has a drop-off point in this system and needs. Fly between moons, serve needs, drop off for tips. A PlateUp-style rush. | Airlock, Lounge, Bridge | Delivery, Clutch |
 | **Hazard** | An asteroid field, a solar flare (stay in a planet's shadow), an ion storm (systems flicker, so reroute power) or a comet tail (catch scrap). | Bridge, Engine, repairs | Dodge, Tune, Catch |
 | **Derelict** | The helm holds alongside a wreck while 2 crew board. **Split info:** one phone shows the wreck's map, the other what's behind doors and how to open them. They must talk. Loot: modules, scrap, fuel, rare stowaways. | Airlock + away team, Bridge, Guns (scavengers) | Delivery, Clutch |
-| **Port** | Calm and with no Devourer timer: the port's beacon charges you for free. A big shelf (6 items), repairs, fuel, selling. Sometimes a ferry contract (bonus passengers next stop). | — | — |
+| **Port** | Calm, untimed, no Devourer timer: the port's beacon charges you for free. A big shelf (6 items), a Refit, repairs, fuel, selling. **Room swap:** drag two rooms to swap them (for example Cargo next to the gun that uses ammo), which changes running distances. Sometimes a ferry contract (bonus passengers next stop). | — | — |
 | **Mystery signal** | One of about 30 events built from parts: a space whale that wants a call-and-response song, a rival crew race, a shady trader selling cursed modules, a lost probe, a hidden lane. | Varies | Varies |
 | **Boss** | §8 | All | All |
 
@@ -513,6 +534,11 @@ Ethan picks the voice from samples (made on his PC with the Soundly voice design
 | **Stakes** (difficulty, 8 levels) | Each adds one rule: the Devourer is 10% faster · bites eat a random module · less clear scrap · bosses get 2 twists · fuel costs double · and so on. Beating a stake with a ship unlocks the next one for that ship. |
 | **Daily galaxy** | Everyone gets the same seed each day. The result card shows distance, best pulse and an emoji strip to share with family. No online accounts at first. |
 | **Endless** | After Home: "Home is safe. The Devourer isn't." Targets ×1.6 per sector, new biomes, and score is the distance flown. |
+| **Crew XP** | Every run, won or lost, fills a shared XP bar that unlocks things in a fixed order. Nobody goes home with nothing. |
+| **Cosmetics** | Suits, hats, helmet stickers and ship paint, unlocked by XP. They never change the game, and each player's look stays with their seat on that TV. |
+| **Challenges** | Hand-made rule sets, for example *No Guns* (win with the Saw Prow and ferries only), *Bus Company* (ferries only), *Two Hands* (every job needs two people). |
+| **Crew awards** | The logbook card gives everyone an award: *Fire Chief*, *Smooth Pilot*, *Big Pulse*, *Best Host* (happiest passengers), *Lifesaver*. |
+| **Ship log, quick restart** | Any phone can open the ship log in a pause (spark levels, modules, the odds). After a run, *Same crew, new run* restarts with one tap. |
 
 ---
 
@@ -531,7 +557,22 @@ Ethan picks the voice from samples (made on his PC with the Soundly voice design
 
 ---
 
-## 15. Simulation and testing plan
+## 15. Hosting a game night
+
+| Feature | How it works |
+|---|---|
+| **Hangar lobby** | The TV shows the ship in its hangar. Each player's character pops out as their phone joins. Tapping rooms to explore teaches the controls with no tutorial screens. |
+| **Simulator room** | Any player can try any station in the hangar with practice targets while the others join. |
+| **Captain phone** | The first phone to join is the Captain: start, pause, settings, crew size and bots, removing a player. It can pass the role to another phone. Every other phone can pause. |
+| **Room code always visible** | A small code and QR stay in a corner of the TV the whole game, so late joiners can drop in at the next stop. |
+| **Mission Control** (audience) | Watchers beyond 8, or anyone who just wants to watch, join as Mission Control. They tap to send cheers, which fill a meter. When it's full, a care package drops one Gadget. They add a light combined pull in the tug-of-war (20% weight). |
+| **Family mode** (on by default) | Names are chosen from generated ones. Typed names are filtered. |
+| **Cozy setting** | More Devourer time for everyone (+40%), for very young or new crews. Separate from each player's Cadet assist. |
+| **Hide room code** | For streaming. |
+
+---
+
+## 16. Simulation and testing plan
 
 A headless runner plays thousands of whole runs with bot crews at 4 skill profiles:
 
@@ -571,61 +612,59 @@ A headless runner plays thousands of whole runs with bot crews at 4 skill profil
 
 ---
 
-## 16. Tech approach
+## 17. Tech approach
 
-- **TV host:** a static web page on any browser (laptop to TV, smart TV browser, tablet). It is **authoritative**: it runs the simulation and renders the game.
-- **Phones:** the same site, in controller mode. They send **intents only** (tap a room, a drag vector, an aim nudge, a hold, a release) and render their own controls.
-- **Connection** (the same proven pattern as Yap Trap, rewritten from scratch):
-  - Internet play: **WebRTC data channels via PeerJS**, using the room code as the host's peer id. Public STUN servers, with TURN relays as a fallback.
-  - LAN play: a small optional **Node WebSocket relay** that serves the files and passes messages between phones and the TV.
-  - Both transports expose one channel interface. Phones only ever talk to the TV, never to each other.
-  - Heartbeats, quick drop detection, and rejoining the same seat with a secret token.
-- **Simulation** (`sim/`), plain JavaScript with no DOM:
-  - A fixed step at 30 Hz with a seeded generator (no `Math.random`, no clocks inside the sim).
-  - Stable iteration order; integer or fixed-point values wherever results must match exactly.
-  - **The same module** runs in the TV game and in the **headless Node runner** for bot simulations (§15).
-  - State hash every tick (for tests and replays).
-- **Bots** use the same intent interface as phones: a utility-based task picker plus skill noise.
-- **Rendering:** Canvas 2D or WebGL (for example PixiJS), decided after the art direction is picked. Rendering reads the sim's state and never changes it.
-- **Audio:** Web Audio for SFX and babble synthesis. Opus files for the dispatcher.
-- **Storage:** on the TV device (unlocks, Field Guide, line history). An export/import code to move a save between devices.
-- **Hosting:** static hosting (for example GitHub Pages) under a **new, separate account or org**. Never on ethanstirnemann.com, and nothing shared with the `yap-trap` org.
+The full reasoning is in **[tech.md](tech.md)**. In short:
+
+- **TV host:** TypeScript + PixiJS (WebGL 2, WebGPU later) in any modern browser. It is **authoritative**: it runs the simulation and renders the game.
+- **Phones:** the same codebase, as a light controller app. They send **intents only** (tap a room, a drag vector, an aim nudge, a hold, a release).
+- **Connection:** WebRTC data channels through a small signaling service, with a relay fallback, plus an optional LAN relay. Phones only talk to the TV and rejoin their seat with a secret token.
+- **Simulation:** pure TypeScript with no DOM. A fixed 30 Hz step, a seeded generator, no clocks inside, and a state hash every tick. **The same code** runs the game, the bots and the headless runner for thousands of test runs (§16).
+- **Bots** send the same intents as phones: a utility-based task picker plus skill noise.
+- **Rendering** reads the simulation's state and never changes it. The visual bar and art pipeline are in [tech.md §3–4](tech.md).
+- **Audio:** Web Audio for sound effects and the babble synth, adaptive music stems, Opus files for the dispatcher.
+- **Storage:** on the TV device (unlocks, Field Guide, line history, cosmetics). An export/import code moves a save between devices.
+- **Hosting:** the source repo stays private. Built files go to a public repo in a **new GitHub org** with Pages. Never on ethanstirnemann.com.
+- **Godot** is possible but not chosen. Revisit if we go Steam/console-first, or if the mockups can't hit the bar because of the technology.
 
 ---
 
-## 17. Open questions for Ethan
+## 18. Open questions for Ethan
 
 **Needed before the art mockups:**
-1. **Art direction:** which 3 directions to mock? Suggested candidates:
+
+1. **Engine:** OK with TypeScript + PixiJS rather than Godot (reasons in [tech.md §2](tech.md))?
+2. **Art direction:** which 3 directions to mock? Suggested candidates:
    - (a) **Paper cut-out:** layered paper with soft shadows.
    - (b) **Chunky toy:** clay or vinyl-toy shapes, bold flat colors.
    - (c) **Neon ink:** dark space, glowing line art, Balatro-like CRT glow on the numbers.
    Any references you love or hate?
-2. **Tone of the world:** cozy-funny (the Devourer is a big, almost cute darkness) or a little spooky (real dread at the edges)?
-3. **Crew characters:** generated from parts like the aliens, or a fixed small cast of designed crew?
+3. **Tone of the world:** cozy-funny (the Devourer is a big, almost cute darkness) or a little spooky (real dread at the edges)?
+4. **Crew characters:** generated from parts like the aliens, or a fixed small cast of designed crew?
 
 **Needed before the prototype:**
 
-4. **Missing a target:** a hull bite (my proposal), or instant game over like Balatro?
-5. **Shopping:** anyone can hold-to-buy (my proposal), or only one Quartermaster phone by default?
-6. **Solo:** allow 1 human plus bots, or keep 2 as the minimum?
-7. **Run length:** is 32–38 minutes right? Should the 2-sector short trip be in from the start?
+5. **Missing a target:** a hull bite (my proposal), or instant game over like Balatro?
+6. **Shopping:** anyone can hold-to-buy (my proposal), or only one Quartermaster phone by default?
+7. **Solo:** allow 1 human plus bots, or keep 2 as the minimum?
+8. **Run length:** is 32–38 minutes right? Should the 2-sector short trip be in from the start?
 
 **Later:**
 
-8. **Name:** "Hullabaloo" is a placeholder. Some other directions: *Jump Crew*, *Star Hustle*, *Hyperdrive Home*, *Rattletrap*.
-9. **Dispatcher:** who are they (age, warmth, humor)? This shapes the voice samples.
-10. **Hosting:** the name for the new GitHub org (or a domain) for the public site.
-11. **Daily galaxy:** OK with no online leaderboard at first (no server or accounts)?
+9. **Name:** "Hullabaloo" is a placeholder. Some other directions: *Jump Crew*, *Star Hustle*, *Hyperdrive Home*, *Rattletrap*.
+10. **Dispatcher:** who are they (age, warmth, humor)? This shapes the voice samples.
+11. **Hosting:** the name for the new GitHub org (or a domain) for the public site.
+12. **Daily galaxy:** OK with no online leaderboard at first (no server or accounts)?
+13. **Artist:** is there budget to commission an illustrator after the mockups, if Claude-made vector art doesn't reach the bar ([tech.md §4](tech.md))?
 
 ---
 
-## 18. Milestones
+## 19. Milestones
 
 | # | Milestone | Output | Ethan's decision |
 |---|---|---|---|
 | **M0** | Concept approval | This document | Approve, or send back notes |
-| **M1** | Art direction | **2–3 mockups**, each a TV frame (ship cutaway mid-ferry run, a pulse on the spine, a planet, aliens) plus a phone controller screen and the map | Pick one direction, or a mix |
+| **M1** | Art direction | **2–3 mockups, built as live scenes in the real renderer** (so they prove the tech too), each a TV frame (ship cutaway mid-ferry run, a pulse on the spine, a planet, aliens) plus a phone controller screen and the map | Pick one direction, or a mix |
 | **M2** | Voice | 3–4 dispatcher voice candidates (Soundly voice designer, the same 5 test lines each), plus a babble-synth demo of 6 aliens | Pick the voice, approve the babble |
 | **M3** | Grey-box prototype | One star system with combat and ferry, 2–8 players with bots, the pulse engine, 10 modules, the shop and tug-of-war, the headless sim runner with a report | Is it fun with 2? Is it fun with 6? |
 | **M4** | Full build | Sector 1 vertical slice (final art and audio), then sectors 2–4 and bosses, then meta-progression, then tuning by simulation, then polish and launch | Playtest sign-off at each step |

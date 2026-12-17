@@ -7,5 +7,7 @@ A couch co-op roguelite for 2–8 players. Phones are the controllers (join with
 **Status:** design only. Nothing is built yet.
 
 - [Game design document](docs/design.md)
+- [Engine and visuals](docs/tech.md): why TypeScript + PixiJS over Godot, and the visual bar
+- [Feature check](docs/benchmarks.md): PlateUp, Balatro and Jackbox, feature by feature
 
 Private for now. Separate from Yap Trap.

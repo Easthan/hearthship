@@ -1,0 +1,121 @@
+# Engine and visuals
+
+*Companion to [design.md](design.md). Draft 1, 16 Dec 2026. Nothing here is based on Yap Trap: not its code, its look or its tech choices.*
+
+---
+
+## 1. Decision (recommended, needs Ethan's OK)
+
+| Part | Choice |
+|---|---|
+| TV game | **TypeScript + PixiJS v8** (WebGL 2 today, WebGPU when it's dependable), with custom shaders for light, glow and color grading |
+| Phones | The same TypeScript codebase: a light controller app in the phone's browser |
+| Game rules | One **pure TypeScript simulation**, deterministic and seeded, shared by the TV, the bots and the headless test runner |
+| Desktop / Steam (later) | Wrap the same web build in a desktop shell (Tauri or Electron) |
+| Godot | Possible, but not chosen. See §2 for why, and for what would change that |
+
+The visual gap is **not** caused by the browser. How a game looks comes from art direction, animation, light and juice. Balatro is built on LÖVE, a small 2D framework, and gets its look from a strong palette, a CRT shader and very careful motion. §3 turns "much better" into a checklist we can test against.
+
+---
+
+## 2. Godot: is it possible, and should we?
+
+**It is possible.** Godot 4 exports to the web, and its WebRTC classes work in a web export with no plugin ([Godot docs: WebRTC](https://docs.godotengine.org/en/4.6/tutorials/networking/webrtc.html)). Since 4.3, web exports run single-threaded, so plain static hosting works.
+
+**It isn't the best fit for this game:**
+
+| Need | TypeScript + Pixi | Godot 4 |
+|---|---|---|
+| Phones as controllers | Same codebase and language | Phones still need a separate web app in another language |
+| One simulation for game, bots and 10,000 headless test runs | The same code runs in the browser and in Node, and it's fast | GDScript is much slower for mass runs, and the rules couldn't be shared with the phone code |
+| TV with nothing to install | Instant load | The engine alone is a multi-megabyte download (my estimate: roughly 8–10 MB compressed) before any game content |
+| Rendering on the web | WebGL 2, WebGPU in modern browsers | Web uses only the reduced "Compatibility" renderer on WebGL 2. WebGPU exists only in an experimental fork ([godotwebgpu](https://github.com/dwalter/godotwebgpu)) |
+| Language | TypeScript everywhere | GDScript only on the web. C# web export still wasn't supported in 4.6 ([Godot forum](https://forum.godotengine.org/t/is-there-an-update-on-exporting-c-projects-to-web/128821)) |
+| Visual tools | No editor. We build our own tuning tools (§5) | A strong editor: scenes, animation, particles, 2D lights |
+| Native, Steam, consoles | Desktop via a wrapper; consoles would need a port | Native exports, with console ports through partners |
+| How fast Claude can iterate | Fastest: edit, reload, screenshot in a browser | Slower: export, serve, check |
+
+**When to revisit Godot:**
+- if we decide to go Steam/console-first and drop the browser TV, or
+- if the art mockups in Pixi can't reach the bar in §3 for reasons that come from the technology rather than the art.
+
+Using Godot "partly" (for example Godot on the TV and web on the phones) costs the most: two languages and two copies of the rules, and none of the benefits of either option.
+
+---
+
+## 3. The visual bar: what "much better" means
+
+Every screen has to pass this checklist before it ships.
+
+| # | Rule | How we check it |
+|---|---|---|
+| 1 | **Readable from the couch.** Every gameplay object can be recognized by its silhouette at 3 m on a 50" TV. | Blur-and-greyscale screenshot test |
+| 2 | **One art direction.** Each sector biome has a palette of 5–7 colors plus 1 accent, applied by a color grade. | Palette lint in the gallery tool |
+| 3 | **Light.** Each scene has a key light. Sprites get a rim light and soft contact shadows from a shader. Engines, sparks and numbers glow. | Review in the gallery tool |
+| 4 | **Motion.** Everything moves with anticipation, follow-through, and squash and stretch. Tails, antennae and cables follow on springs. Nothing just pops in. | Slow-motion review |
+| 5 | **Juice budget.** Freeze frames of 80 ms at most on big moments. Screen shake is capped and can be turned off. Particle counts are budgeted. | Debug overlay |
+| 6 | **The pulse readout** is the one loud thing: its own display font, outline, glow and roll-up, with rising pitch. | Review |
+| 7 | **Little UI.** Gauges are part of the ship where possible. At most 2 fonts. No text smaller than 28 px at 1080p on the TV. | Lint |
+| 8 | **The phone** uses the same art direction, with big shapes, 60 fps, haptics and no scrolling. | Device test |
+| 9 | **Performance:** 60 fps at 1080p on a 5-year-old laptop's built-in graphics. 4K supported. Lower-detail tiers kick in automatically. | Automated benchmark scene |
+| 10 | **Sharp at any size.** All art comes from vectors or is drawn at 2× or more. | 4K screenshot test |
+
+---
+
+## 4. Art pipeline
+
+- **Parts, not pictures.** Ships, rooms, crew, aliens and boss bodies are drawn as layered vector parts (base, shade, highlight, line). At load time they're baked into texture atlases at the screen's resolution. The generator assembles them (see design §9).
+- **Planets and space are shaders:** sphere lighting, atmosphere, clouds, rings, nebulae and parallax star layers. That gives endless variety with no extra drawing.
+- **Characters** get a 2D skeleton built from their parts, plus spring physics for secondary motion. Animations are data curves we can tune.
+- **Hand-animated moments** (boss intros, the wreck, title) can use a tool like Rive if code animation isn't enough.
+- **Who draws the parts** is still open:
+
+| Option | Good | Risk |
+|---|---|---|
+| **A. Claude authors vector parts + shaders** | Fast, consistent, made for the generator | The ceiling depends on the chosen style; must be proven in mockups |
+| **B. Commission an illustrator** for a style guide and key parts, drawn in our parts format | The highest ceiling | Cost and lead time |
+| **C. AI-generated images** | Fast to try | Inconsistent, doesn't fit a parts system, licensing questions. Not for final art |
+
+Recommendation: **A for the mockups.** Decide on B after Ethan sees them.
+
+---
+
+## 5. Code structure
+
+```
+packages/
+  sim/       the game rules: no DOM, no clock, seeded random, fixed 30 Hz step
+  content/   modules, alien parts, boss parts, events: typed data, validated on build
+  bots/      bot crew, sends the same intents as a phone
+  net/       transports: WebRTC (internet) and WebSocket (LAN), one channel API
+  tv/        PixiJS renderer, audio, TV screens
+  phone/     the controller app
+tools/
+  simrun/    headless runner: thousands of runs in parallel, balance reports
+  gallery/   every generated part at many seeds, with screenshot tests
+  tuner/     live sliders for juice and balance, usable from a phone during playtests
+  replay/    seed + input log = an exact replay
+```
+
+**Principles:**
+- **The TV is authoritative.** Phones send intents only.
+- The simulation runs at a fixed 30 Hz. The renderer interpolates at 60 fps or more and never changes game state.
+- **A state hash every tick** for determinism tests across Chrome, Safari and Firefox.
+- **Content is data:** adding a module or an alien part doesn't need code changes.
+- **Tests:** unit tests for the rules, determinism tests, screenshot tests for the gallery, and the simulation targets in design §16.
+
+**Networking:**
+- WebRTC data channels, using a small signaling service to connect phones to the TV (a hosted one to start, our own later), with relay (TURN) fallback.
+- An optional LAN relay for local play.
+- Phones talk only to the TV, never to each other.
+- Phones rejoin the same seat with a secret token.
+
+**Audio:**
+- Web Audio for sound effects and the babble synth.
+- **Adaptive music:** stems that layer in as the Devourer gets closer and drop out in calm moments.
+- Opus files for the dispatcher's lines.
+
+**Hosting:**
+- The source repo stays private.
+- The built site goes to a separate **public** repo in the new GitHub org, which is served by GitHub Pages. On a free org, Pages only works for public repos.
+- Never on ethanstirnemann.com.
