@@ -2,7 +2,7 @@
 
 *Companion to [design.md](design.md). Draft 1, 16 Dec 2026.*
 
-The goal: don't miss anything that makes these three games work, while keeping Hullabaloo one game rather than three stuck together. We borrow *why* a feature works, never its content or look.
+The goal: don't miss anything that makes these three games work, while keeping Hearthship one game rather than three stuck together. We borrow *why* a feature works, never its content or look.
 
 ## The cohesion rule
 

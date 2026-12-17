@@ -1,6 +1,6 @@
-# Hullabaloo: game design document
+# Hearthship: game design document
 
-*Placeholder name. Draft 1, 16 Dec 2026. Nothing here is built yet.*
+*Draft 1, 16 Dec 2026. Nothing here is built yet.*
 
 > **Get home before the Devourer eats the galaxy.**
 > A couch co-op roguelite for 2–8 players. Your phones run the stations of a rickety spaceship and the TV shows the flight. Every job you do makes Charge. The modules bolted along the ship's spine multiply it. Fill the hyperdrive and jump before the dark catches you.
@@ -9,6 +9,7 @@
 
 ## Decisions so far
 
+- **Name: Hearthship.** Your tiny ship is your hearth, your little home in the dark. (Chosen 16 Dec 2026, earlier placeholder "Hullabaloo". A quick search found no game with this name; a proper trademark check comes before launch.)
 - **Format:** a TV (any browser) is the game, and phones are the controllers. Join with a room code or QR, nothing to install. 2–8 players, and bots can fill empty seats.
 - **Genre:** a roguelite first and a party game second. Runs last about 35 minutes over 4 sectors and can really fail.
 - **Hard on purpose.** A family's first runs end early. Blueprints carried home make each run go further, and the first win comes after several runs (§13).
@@ -726,29 +727,21 @@ The full reasoning is in **[tech.md](tech.md)**. In short:
 
 **Soon:**
 
-1. **Name:** "Hullabaloo" sounds goofy for a game with real spook in it. Some directions:
-   - *Hearthship*: your tiny home in the dark.
-   - *Emberdrift*: one spark drifting home.
-   - *Little Light*: a small ship, a big dark.
-   - *Junklight*: a junk ship with one lamp.
-   - *Wayward Spark*.
-
-   Every candidate needs a name check before we decide.
-2. **References (optional):** any games, shows or picture books whose look you love or hate?
+1. **References (optional):** any games, shows or picture books whose look you love or hate?
 
 **Needed before the prototype:**
 
-3. **Missing a target:** a hull bite (my proposal), or instant game over like Balatro?
-4. **Shopping:** anyone can hold-to-buy (my proposal), or only one Quartermaster phone by default?
-5. **Solo:** allow 1 human plus bots, or keep 2 as the minimum?
-6. **Run length:** is 32–38 minutes right? Should the 2-sector short trip be in from the start?
+2. **Missing a target:** a hull bite (my proposal), or instant game over like Balatro?
+3. **Shopping:** anyone can hold-to-buy (my proposal), or only one Quartermaster phone by default?
+4. **Solo:** allow 1 human plus bots, or keep 2 as the minimum?
+5. **Run length:** is 32–38 minutes right? Should the 2-sector short trip be in from the start?
 
 **Later:**
 
-7. **Dispatcher:** who are they (age, warmth, humor)? This shapes the voice samples.
-8. **Hosting:** the name for the new GitHub org (or a domain) for the public site.
-9. **Daily galaxy:** OK with no online leaderboard at first (no server or accounts)?
-10. **Artist:** is there budget to commission an illustrator after the mockups, if Claude-made vector art doesn't reach the bar ([tech.md §4](tech.md))?
+6. **Dispatcher:** who are they (age, warmth, humor)? This shapes the voice samples.
+7. **Hosting:** create the GitHub org for the public site. The name `hearthship` was free on 16 Dec 2026, which would give hearthship.github.io.
+8. **Daily galaxy:** OK with no online leaderboard at first (no server or accounts)?
+9. **Artist:** is there budget to commission an illustrator after the mockups, if Claude-made vector art doesn't reach the bar ([tech.md §4](tech.md))?
 
 ---
 
