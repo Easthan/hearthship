@@ -49,7 +49,7 @@ export class TVView implements View {
   }
 
   update(t: number, dt: number) {
-    const tl = t % LOOP;
+    const tl = this.world.storyTime ?? t % LOOP;
     this.world.update(t, dt);
     for (const [i, p] of this.world.stars.entries()) {
       const pos = p.geometry.attributes.position as THREE.BufferAttribute;

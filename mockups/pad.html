@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#15121a" />
+  <title>Hearthship controller</title>
+  <style>
+    html, body { margin: 0; position: fixed; inset: 0; overflow: hidden; background: #15121a; color: #f6ecd2;
+      font: 600 16px Fredoka, system-ui, sans-serif; touch-action: none; -webkit-user-select: none; user-select: none;
+      -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+    #pad { position: absolute; inset: 0; --pc: #ff6fae;
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+      background: radial-gradient(ellipse at 50% 120%, color-mix(in srgb, var(--pc) 16%, transparent), transparent 60%), #15121a; }
+    /* Left thumb: the stick appears wherever it lands. */
+    #stickZone { position: absolute; left: 0; top: 0; bottom: 0; width: 46%; }
+    .sbase { position: absolute; width: 132px; height: 132px; margin: -66px; border-radius: 50%; box-sizing: border-box;
+      border: 3px solid rgba(232,220,192,.22); background: rgba(255,255,255,.03); transition: border-color .1s; pointer-events: none; }
+    .sbase.on { border-color: rgba(232,220,192,.6); background: rgba(255,255,255,.06); }
+    .sknob { position: absolute; left: 50%; top: 50%; width: 68px; height: 68px; margin: -34px; border-radius: 50%; box-sizing: border-box;
+      background: rgba(232,220,192,.16); border: 3px solid rgba(232,220,192,.35); }
+    .sbase.on .sknob { background: color-mix(in srgb, var(--pc) 70%, #f6ecd2); border-color: #16120e; box-shadow: 0 4px 0 rgba(0,0,0,.35); }
+    /* Right thumb: one big button. */
+    #btn { position: absolute; right: calc(env(safe-area-inset-right) + 6vw); top: 50%; width: min(46vh, 30vw); height: min(46vh, 30vw);
+      transform: translateY(-38%); border-radius: 50%; }
+    #btn::before { content: ""; position: absolute; inset: 0; border-radius: 50%; background: color-mix(in srgb, var(--pc) 85%, #000);
+      border: 4px solid #16120e; box-shadow: 0 7px 0 color-mix(in srgb, var(--pc) 45%, #000), 0 10px 18px rgba(0,0,0,.5); transition: transform .05s, box-shadow .05s; }
+    #btn.down::before { transform: translateY(6px); box-shadow: 0 1px 0 color-mix(in srgb, var(--pc) 45%, #000), 0 3px 8px rgba(0,0,0,.5); filter: brightness(1.18); }
+    #btn svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; transition: transform .05s; }
+    #btn.down svg { transform: translateY(6px); }
+    #btn .cicon { fill: none; stroke: #f6ecd2; stroke-width: 6; stroke-linecap: round; stroke-linejoin: round; }
+    #btn .cicon .f { fill: #f6ecd2; }
+    /* Middle: you, and what you're holding. */
+    #me { position: absolute; left: 50%; top: 14%; width: 22vh; height: 26vh; transform: translateX(-50%); pointer-events: none;
+      filter: drop-shadow(0 0 18px color-mix(in srgb, var(--pc) 45%, transparent)); }
+    #me svg { width: 100%; height: 100%; }
+    #name { position: absolute; left: 50%; top: calc(14% + 26vh); transform: translateX(-50%); font-size: 18px; opacity: .85; pointer-events: none; }
+    #holding { position: absolute; left: 50%; top: calc(14% + 26vh + 34px); width: 56px; height: 56px; margin-left: -28px; border-radius: 14px;
+      border: 2.5px dashed rgba(232,220,192,.22); box-sizing: border-box; pointer-events: none; }
+    #holding.on { border: 2.5px solid #16120e; background: #f6ecd2; }
+    #holding svg { width: 100%; height: 100%; }
+    #holding .hicon { fill: none; stroke: #16120e; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+    #shout { position: absolute; right: calc(env(safe-area-inset-right) + 18px); top: calc(env(safe-area-inset-top) + 14px); width: 52px; height: 52px;
+      border-radius: 50%; background: rgba(21,18,26,.9); border: 2.5px solid rgba(232,220,192,.75); display: grid; place-items: center; }
+    #shout.down { background: color-mix(in srgb, var(--pc) 60%, #15121a); }
+    #shout svg { width: 30px; height: 30px; pointer-events: none; }
+    #lag { position: absolute; left: calc(env(safe-area-inset-left) + 16px); top: calc(env(safe-area-inset-top) + 12px); font-size: 14px; opacity: .75; pointer-events: none; }
+    #lag b { font-size: 18px; }
+    /* Overlays: join, turn sideways, full. */
+    .over { position: absolute; inset: 0; display: none; place-items: center; text-align: center; background: #15121a; z-index: 5; padding: 24px; box-sizing: border-box; }
+    .over.on { display: grid; }
+    .over h1 { font: 400 34px "IM Fell English SC", Georgia, serif; margin: 0 0 8px; }
+    .over p { margin: 6px 0; opacity: .8; }
+    .over .go { display: inline-block; margin-top: 16px; padding: 14px 34px; border-radius: 999px; background: #ff6fae; color: #16120e; border: 3px solid #16120e; font-size: 22px; }
+    #turn svg { width: 120px; height: 120px; animation: tilt 2.2s ease-in-out infinite; }
+    @keyframes tilt { 0%, 30% { transform: rotate(0); } 60%, 100% { transform: rotate(-90deg); } }
+    @media (orientation: portrait) { #turn { display: grid; } }
+  </style>
+</head>
+<body>
+  <div id="pad">
+    <div id="stickZone"><div class="sbase" id="sbase"><div class="sknob" id="sknob"></div></div></div>
+    <div id="me"></div><div id="name"></div><div id="holding"></div>
+    <div id="btn"></div>
+    <div id="shout"><svg viewBox="-20 -20 40 40"><path d="M-14 -10 H14 A4 4 0 0 1 18 -6 V6 A4 4 0 0 1 14 10 H-2 L-10 17 V10 H-14 A4 4 0 0 1 -18 6 V-6 A4 4 0 0 1 -14 -10 Z" fill="none" stroke="#f6ecd2" stroke-width="3" stroke-linejoin="round"/></svg></div>
+    <div id="lag">connecting…</div>
+  </div>
+  <div class="over on" id="join"><div><h1>Hearthship</h1><p>Hold your phone sideways, thumbs on both sides.</p><div class="go" id="go">Join</div></div></div>
+  <div class="over" id="full"><div><h1>Ship's full</h1><p>Three crew are already aboard. Try again when someone leaves.</p></div></div>
+  <div class="over" id="turn"><div>
+    <svg viewBox="-60 -60 120 120"><rect x="-26" y="-46" width="52" height="92" rx="9" fill="none" stroke="#f6ecd2" stroke-width="5"/><circle cy="36" r="4" fill="#f6ecd2"/></svg>
+    <h1>Turn your phone sideways</h1><p>Hearthship is played with two thumbs.</p></div></div>
+  <script type="module" src="/src/pad.ts"></script>
+</body>
+</html>

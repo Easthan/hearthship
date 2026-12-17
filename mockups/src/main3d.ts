@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { InkPipeline } from "./three/ink";
 import { ControllersView } from "./three/controllers";
 import { CrewView, Hud, TVView, View } from "./three/scenes";
+import { Live } from "./live/live";
 
 const W = 1920, H = 1080;
 
@@ -18,18 +19,28 @@ async function start() {
   const ink = new InkPipeline(renderer);
 
   const pv = params.get("view");
-  let viewName = pv === "crew" || pv === "phones" ? pv : "tv";
+  let viewName = pv === "crew" || pv === "phones" || pv === "live" ? pv : "tv";
   let view: View;
   let hud: Hud | null = null;
   let ctls = null as ControllersView | null;
+  let live = null as Live | null;
   const build = () => {
     hud?.el.remove();
     hud = null;
     ctls?.dispose();
     ctls = null;
+    live?.dispose();
+    live = null;
     stage.classList.toggle("ctlview", viewName === "phones");
     if (viewName === "phones") { hud = new Hud(stage); view = new TVView(hud); ctls = new ControllersView(stage); }
-    else if (viewName === "tv") { hud = new Hud(stage); view = new TVView(hud); }
+    else if (viewName === "live") {
+      // Lag test: phones drive the crew; the story holds at a calm moment.
+      hud = new Hud(stage);
+      const tv = new TVView(hud);
+      tv.world.storyTime = 1.2;
+      view = tv;
+      live = new Live(tv.world, stage);
+    } else if (viewName === "tv") { hud = new Hud(stage); view = new TVView(hud); }
     else view = new CrewView();
     fit();
     ink.uniforms.devourAmt.value = view.devour ? 1 : 0;
@@ -65,6 +76,7 @@ async function start() {
     // ?t= holds that exact moment (for reviews); add &play=1 to keep it running from there.
     const dt = fixed && !params.get("play") ? 0 : Math.min(0.05, clock.getDelta());
     t += dt;
+    (live as Live | null)?.frame(dt);
     view.update(t, dt);
     (ctls as ControllersView | null)?.frame(t);
     ink.render(view.scene, view.camera, t);

@@ -35,6 +35,10 @@ export class World {
   /** The turret's searchlight: lights whatever the gun is pointed at. */
   private search = new THREE.SpotLight(0xfff1d0, 0, 14, 0.32, 0.6, 1.5);
   private prev = new Map<Bean, THREE.Vector3>();
+  /** Hold the story at this moment (the live test); animation keeps running. */
+  storyTime: number | null = null;
+  /** Crew driven live by a phone instead of the story. */
+  driven = new Map<Bean, Pose>();
   private leverRing = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.5, 0.62, 40), new THREE.MeshBasicMaterial({ color: 0xff9a6a, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false })));
   /** A shell box for the nose gun: carried from the crates, loaded into the gun. */
   private shells = (() => {
@@ -111,7 +115,7 @@ export class World {
   }
 
   update(t: number, dt: number) {
-    const tl = t % LOOP;
+    const tl = this.storyTime ?? t % LOOP;
     const w = this.w, L = w.lights;
 
     // Lamps: the floodlight stutters early on; the hold bulb flickers now and then.
@@ -133,11 +137,16 @@ export class World {
     this.gn.root.updateMatrixWorld();
 
     // Crew
-    this.pose(this.mia, miaAt(tl), dt);
-    this.pose(this.gran, granAt(tl), dt);
-    const lean = Math.sin(t * 0.9) * 0.04;
-    this.dad.root.position.x = X(HELM_SEAT.x) + lean;
-    this.dad.working = 1;
+    this.pose(this.mia, this.driven.get(this.mia) ?? miaAt(tl), dt);
+    this.pose(this.gran, this.driven.get(this.gran) ?? granAt(tl), dt);
+    const dadLive = this.driven.get(this.dad);
+    if (dadLive) this.pose(this.dad, dadLive, dt);
+    else {
+      this.dad.root.position.set(X(HELM_SEAT.x) + Math.sin(t * 0.9) * 0.04, 0.42, Z(HELM_SEAT.y));
+      this.dad.faceYaw(Math.PI);
+      this.dad.walking = false;
+      this.dad.working = 1;
+    }
     for (const b of [this.mia, this.gran, this.dad]) b.update(t, dt);
 
     // The nose gun: Mia aims at the gnawer from the stool and fires in bursts.
