@@ -87,3 +87,13 @@ between. The Devourer is behind you the whole way.
    trouble, bots that fly and place.
 3. TV picture v2: the bare ship, placed things, the flying camera, the places, the Devourer front.
 4. Critic as a playtester, then fixes, then the earlier full-vision list (sectors, bosses, rooms...).
+
+## Ethan's answers to the overview questions (17 Dec)
+- **The goal:** not sure the crew should be "going home". Open: pick a goal that serves the play.
+- **The pilot:** dodges hazards and gets close to alien ships and things as they come, like a real
+  chase. The pilot always has something to do; flying is never just cruising.
+- **Leaving the ship:** maybe, for some things (to explore later, not core yet).
+- **One more run:** comes from every run being different. But the moment-to-moment play has to be
+  fun first; variety doesn't rescue dull mechanics.
+- **Difficulty:** not easy. It should take constant effort, or it gets boring. Never brutal or unfair.
+- **Ship growth:** free-form (for now).
