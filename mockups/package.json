@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite --host --port 5173",
     "build": "tsc --noEmit && vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "sim": "node src/game/headless.ts"
   },
   "dependencies": {
     "@fontsource/baloo-2": "^5.3.1",

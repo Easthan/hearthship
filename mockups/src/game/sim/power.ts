@@ -1,0 +1,176 @@
+// Power: beads fly to the Core, the Core banks them and sends surges up the power line, parts act
+// on each surge in order, and the surge lands in the jump gauge (or, in a boss fight, the Lance
+// fires it into the boss). Design §6.1–6.3.
+
+import { CORE, PART_SLOTS } from "./layout.ts";
+import type { PartId } from "./parts.ts";
+import { T } from "./tuning.ts";
+import { POWER_KINDS } from "./types.ts";
+import type { GameState, PowerKind, Surge, SurgeStep } from "./types.ts";
+
+/** Make a bead of power at (x, y), credited to a crew member (-1: automation or the ship). */
+export function addBead(s: GameState, kind: PowerKind, maker: number, x: number, y: number, value = T.value[kind]) {
+  s.beads.push({ id: s.nextId++, kind, value, maker, fromX: x, fromY: y, t: 0 });
+  const c = s.crew[maker];
+  if (c) { c.stats.power[kind] += value; c.stats.beads++; }
+  s.events.push({ type: "bead", kind, value, maker, x, y });
+}
+
+const hasPart = (s: GameState, p: PartId) => s.parts.includes(p);
+
+/** Each tick in a stop: beads fly, the Core counts down to its auto-surge, surges travel. */
+export function updatePower(s: GameState, dt: number) {
+  // Beads in flight.
+  for (const b of s.beads) b.t += dt / T.beadFlight;
+  for (const b of s.beads) if (b.t >= 1) s.core.bank.push({ kind: b.kind, value: b.value, maker: b.maker });
+  s.beads = s.beads.filter((b) => b.t < 1);
+
+  // The Core: auto-surge every 15 s, or 25 s while someone minds it (stands at it).
+  const core = s.core;
+  const minded = s.crew.some((c) => Math.hypot(c.x - CORE.x, c.y - CORE.y) < CORE.r + 60 && !c.station);
+  core.autoAt = hasPart(s, "bigBattery") ? T.bigBatteryAuto : minded ? T.bankMax : T.autoSurge;
+  core.sinceSurge += dt;
+  if (core.sinceSurge >= core.autoAt && !s.surge) {
+    if (core.bank.length) startSurge(s, true);
+    else core.sinceSurge = 0;
+  }
+
+  // A surge on its way up the line.
+  const sg = s.surge;
+  if (sg) {
+    sg.t += dt / sg.dur;
+    while (sg.reached < sg.steps.length && sg.t >= slotT(sg.steps[sg.reached].slot)) {
+      const st = sg.steps[sg.reached++];
+      s.events.push({ type: "partFired", surge: sg.id, slot: st.slot, part: st.part });
+    }
+    if (sg.t >= 1) landSurge(s, sg);
+  }
+}
+
+/** Where on the line (0 = Core, 1 = jump drive) a part slot sits. */
+export function slotT(slot: number) {
+  const y = PART_SLOTS[slot]?.y ?? 500;
+  return Math.max(0.05, Math.min(0.95, (CORE.y - y) / (CORE.y - 300)));
+}
+
+/** Send everything in the bank up the line now. Returns false if there's nothing to send. */
+export function startSurge(s: GameState, auto: boolean): boolean {
+  if (s.surge || !s.core.bank.length) return false;
+  const counts = {} as Record<PowerKind, number>, pw = {} as Record<PowerKind, number>;
+  for (const k of POWER_KINDS) { counts[k] = 0; pw[k] = 0; }
+  const makers = new Set<number>();
+  for (const b of s.core.bank) { counts[b.kind]++; pw[b.kind] += b.value; if (b.maker >= 0) makers.add(b.maker); }
+  const kinds = POWER_KINDS.filter((k) => counts[k] > 0);
+  let basePower = POWER_KINDS.reduce((a, k) => a + pw[k], 0);
+  // Overcharge Furnace: last stop's leftover joins the first surge here.
+  if (s.ship.furnace > 0) { basePower += s.ship.furnace; s.ship.furnace = 0; }
+  const baseBoost = T.kindBoost[kinds.length];
+
+  const ctx: Ctx = { s, power: basePower, boost: baseBoost, counts, pw, kinds, everyone: s.crew.every((c) => makers.has(c.id)) };
+  const steps: SurgeStep[] = [];
+  const line = s.parts;
+  line.forEach((part, slot) => {
+    if (!part) return;
+    let active: boolean;
+    if (part === "echoChamber") {
+      const before = line.slice(0, slot).reverse().find((p) => p && p !== "echoChamber" && p !== "mirrorLine");
+      active = !!before && applyPart(ctx, before);
+    } else if (part === "mirrorLine") {
+      const last = [...line].reverse().find((p) => p && p !== "mirrorLine" && p !== "echoChamber");
+      active = !!last && applyPart(ctx, last);
+    } else active = applyPart(ctx, part);
+    steps.push({ slot, part, power: ctx.power, boost: ctx.boost, active });
+  });
+
+  const total = Math.round(ctx.power * ctx.boost);
+  const surge: Surge = {
+    id: s.nextId++, t: 0, dur: T.surgeDur, kinds, counts, basePower, baseBoost, steps, reached: 0,
+    power: ctx.power, boost: ctx.boost, total, lance: s.stop?.kind === "boss",
+  };
+  s.surge = surge;
+  s.core.bank = [];
+  s.core.sinceSurge = 0;
+  s.log.surges++;
+  if (kinds.length >= 3) s.log.surges3++;
+  s.log.biggestSurge = Math.max(s.log.biggestSurge, total);
+  // Scrap Magnet: +1 scrap for a busy surge (3+ kinds).
+  if (kinds.length >= 3) for (const p of line) if (p === "scrapMagnet") { s.ship.scrap++; s.log.scrapEarned++; }
+  s.events.push({ type: "surge", id: surge.id, total, kinds: kinds.length, power: ctx.power, boost: ctx.boost, auto });
+  return true;
+}
+
+function landSurge(s: GameState, sg: Surge) {
+  s.surge = null;
+  const moth = s.moth;
+  if (sg.lance && moth) {
+    const eyes = moth.eyesOpen > 0;
+    const dmg = sg.total * (eyes ? 2 : 1);
+    moth.hp = Math.max(0, moth.hp - dmg);
+    s.jump.gauge = moth.maxHp - moth.hp;
+    s.events.push({ type: "lance", damage: dmg, eyes });
+    s.events.push({ type: "surgeLanded", id: sg.id, total: dmg, lance: true, eyes });
+  } else {
+    const wasFull = s.jump.full;
+    s.jump.gauge += sg.total;
+    s.jump.full = s.jump.gauge >= s.jump.target;
+    s.events.push({ type: "surgeLanded", id: sg.id, total: sg.total, lance: false, eyes: false });
+    if (s.jump.full && !wasFull) s.events.push({ type: "gaugeFull" });
+  }
+  s.ship.streak++;
+}
+
+interface Ctx {
+  s: GameState;
+  power: number;
+  boost: number;
+  counts: Record<PowerKind, number>;
+  pw: Record<PowerKind, number>;
+  kinds: PowerKind[];
+  everyone: boolean;
+}
+
+/** One part acting on a surge as it passes. Returns whether it did anything. */
+function applyPart(c: Ctx, part: PartId): boolean {
+  switch (part) {
+    case "sparkPlug": c.power += 12; return true;
+    case "luckyRivet": c.boost += 0.6; return true;
+    case "fireBucket": c.power += 0.75 * c.pw.repair; return c.pw.repair > 0;
+    case "gunOil": c.power += 0.75 * c.pw.hit; return c.pw.hit > 0;
+    case "swerveBell": c.power += 0.75 * c.pw.dodge; return c.pw.dodge > 0;
+    case "fireDrill": c.power += 1.0 * c.pw.repair; return c.pw.repair > 0;
+    case "cupholder": c.boost += Math.min(1.6, 0.2 * c.counts.delivery); return c.counts.delivery > 0;
+    case "busyBee": if (c.everyone) c.boost += 1.5; return c.everyone;
+    case "penPal": {
+      const species = new Set(c.s.passengers.filter((p) => p.mode !== "gone").map((p) => p.species)).size;
+      c.boost += 0.4 * species;
+      return species > 0;
+    }
+    case "tuningFork": if (c.kinds.length === 3) c.boost *= 1.6; return c.kinds.length === 3;
+    case "hatTrick": {
+      const ok = c.counts.hit > 0 && c.counts.repair > 0 && c.counts.delivery > 0;
+      if (ok) c.boost *= 2;
+      return ok;
+    }
+    case "hotStreak": c.boost += 0.25 * c.s.ship.streak; return c.s.ship.streak > 0;
+    case "hoarder": c.boost += Math.min(2, 0.1 * c.s.ship.scrap); return c.s.ship.scrap > 0;
+    case "bigBattery": c.boost *= 3; return true;
+    case "fullHouse": {
+      const rooms = new Set(c.s.crew.map((m) => (m.y < 492 ? 0 : 1))).size;
+      c.boost *= rooms;
+      return rooms > 1;
+    }
+    // Parts that act elsewhere (automation, dodges, scrap at the jump, the furnace's carry-over).
+    case "scrapMagnet": case "autopilot": case "patchDrone": case "closeShave": case "furnace":
+    case "echoChamber": case "mirrorLine":
+      return false;
+  }
+}
+
+/** Reset the Core and gauge for a new stop. */
+export function resetPower(s: GameState, target: number) {
+  s.beads = [];
+  s.core.bank = [];
+  s.core.sinceSurge = 0;
+  s.surge = null;
+  s.jump = { gauge: 0, target, full: false };
+}
