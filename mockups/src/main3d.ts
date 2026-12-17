@@ -1,4 +1,5 @@
 import "@fontsource/im-fell-english-sc/400.css";
+import "@fontsource/fredoka/600.css";
 import * as THREE from "three";
 import { InkPipeline } from "./three/ink";
 import { PhonesView } from "./three/phones";
@@ -12,7 +13,7 @@ async function start() {
   const stage = document.getElementById("stage")!;
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   stage.appendChild(renderer.domElement);
   const ink = new InkPipeline(renderer);
 

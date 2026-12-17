@@ -1,9 +1,14 @@
 // The starting wreck in 3D, built from the same 2D layout (pixels -> meters), roof off.
 import * as THREE from "three";
 import { COCKPIT_FLOOR, HULL, SHIP } from "../ship";
-import { boxPx, glow, lit, mesh, onLayer1, PAL, shade, toon, X, Z } from "./kit";
+import { boxPx, glow, lit, mesh, onLayer1, PAL, shade, toon, toonGradient, X, Z } from "./kit";
 
 const WALL = 1.0;
+const LAMP = { x: 1022, y: 566 };
+/** Seats are a muted slate, so no crew color sinks into its chair. */
+const SEAT = 0x4a5a60;
+/** The jump lever, at Grandma's Core station, south of the crank. */
+export const LEVER = { x: 806, y: 848 };
 // The 3D hold nudges the crank and gauge left so the crew has a clear lane past the Core.
 export const CRANK = { x: 744, y: 802 };
 export const GAUGE = { x: 744, y: 728 };
@@ -49,8 +54,8 @@ export function offsetPoly(p: number[], d: number) {
   return out;
 }
 
-const INNER = [700, 866, 700, 496, 852, 496, 852, 482, 774, 482, 774, 302, 806, 250, 850, 212, 880, 200, 910, 212, 954, 250,
-  986, 302, 986, 482, 908, 482, 908, 496, 1060, 496, 1060, 866];
+const INNER = [700, 866, 700, 496, 838, 496, 838, 482, 774, 482, 774, 302, 806, 250, 850, 212, 880, 200, 910, 212, 954, 250,
+  986, 302, 986, 482, 922, 482, 922, 496, 1060, 496, 1060, 866];
 
 export interface Wreck {
   group: THREE.Group;
@@ -62,6 +67,9 @@ export interface Wreck {
   railDot: THREE.Sprite;
   socketGlows: THREE.Sprite[];
   oilCan: THREE.Group;
+  lever: THREE.Group;
+  knob: THREE.Mesh;
+  knobGlow: THREE.Sprite;
   coreGlow: THREE.Sprite;
   coreOrb: THREE.Mesh;
   bulbGlow: THREE.Sprite;
@@ -94,9 +102,10 @@ export function buildWreck(): Wreck {
   g.add(slab(shapeFrom(offsetPoly(COCKPIT_FLOOR.map((v, i) => (i % 2 && v > 480 ? 480 : v)), -3)), 0.06, T(PAL.floor), 0));
 
   // Door posts and a hazard strip at the bulkhead
-  g.add(boxPx(842, 474, 856, 504, 1.25, T(PAL.hullAlt)));
-  g.add(boxPx(904, 474, 918, 504, 1.25, T(PAL.hullAlt)));
-  g.add(boxPx(856, 483, 904, 495, 0.02, T(PAL.hazard), 0.06));
+  // (A wide door: a crew member with swinging mittens fits through without brushing the posts.)
+  g.add(boxPx(824, 480, 838, 498, 1.25, T(PAL.hullAlt)));
+  g.add(boxPx(922, 480, 936, 498, 1.25, T(PAL.hullAlt)));
+  g.add(boxPx(838, 483, 922, 495, 0.02, T(PAL.hazard), 0.06));
 
   // Two hull patches and the hatch
   g.add(boxPx(1080, 556, 1108, 660, 0.82, T(PAL.hullAlt), 0.04));
@@ -115,9 +124,9 @@ export function buildWreck(): Wreck {
   const glass = slab(shapeFrom([812, 252, 852, 218, 880, 208, 908, 218, 948, 252, 932, 262, 880, 250, 828, 262]), 0.08, toon(PAL.glass, 0x223344), WALL - 0.02);
   g.add(glass);
   g.add(boxPx(864, 292, 896, 304, 0.78, T(PAL.metal)));
-  g.add(mesh(new THREE.CylinderGeometry(0.52, 0.48, 0.42, 20), T(PAL.seat), X(880), 0.21, Z(342)));
-  g.add(boxPx(852, 360, 908, 380, 0.95, T(PAL.seat)));
-  g.add(mesh(new THREE.CylinderGeometry(0.36, 0.34, 0.44, 16), T(PAL.seat), X(814), 0.22, Z(438)));
+  g.add(mesh(new THREE.CylinderGeometry(0.52, 0.48, 0.42, 20), T(SEAT), X(880), 0.21, Z(342)));
+  g.add(boxPx(852, 366, 908, 382, 0.95, T(SEAT)));
+  g.add(mesh(new THREE.CylinderGeometry(0.36, 0.34, 0.44, 16), T(SEAT), X(814), 0.22, Z(446)));
   g.add(boxPx(790, 382, 834, 410, 0.82, T(PAL.metalDark)));
   g.add(boxPx(798, 388, 826, 402, 0.02, lit(PAL.screen), 0.82));
   const sg = glow(PAL.screen, 0.8, 0.6); sg.position.set(X(812), 0.9, Z(395)); g.add(sg);
@@ -162,17 +171,40 @@ export function buildWreck(): Wreck {
     sp.rotation.y = i * Math.PI / 3;
     crankWheel.add(sp);
   }
-  crankWheel.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.3, 8), T(PAL.seat), 0.42, 0.15, 0));
+  crankWheel.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.3, 8), T(SEAT), 0.42, 0.15, 0));
   g.add(crankWheel);
   g.add(mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.9, 8), T(PAL.metalDark), X(GAUGE.x), 0.45, Z(GAUGE.y)));
-  const dial = mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.08, 24), T(PAL.trim), X(GAUGE.x), 0.94, Z(GAUGE.y));
+  const dial = mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.08, 24), T(PAL.metalDark), X(GAUGE.x), 0.94, Z(GAUGE.y));
   dial.rotation.x = 0.5;
   g.add(dial);
+  const face = new THREE.Group();
+  face.position.set(X(GAUGE.x), 0.94, Z(GAUGE.y));
+  face.rotation.x = 0.5;
+  const arc = (from: number, len: number, c: number) => {
+    const r = new THREE.Mesh(new THREE.RingGeometry(0.2, 0.34, 20, 1, Math.PI / 2 + from, len), lit(c));
+    r.rotation.x = -Math.PI / 2;
+    r.position.y = 0.045;
+    face.add(r);
+  };
+  arc(-0.3, 0.6, 0x63d97a);
+  for (const sgn of [-1, 1]) { arc(sgn > 0 ? 0.3 : -0.75, 0.45, 0xe9b43a); arc(sgn > 0 ? 0.75 : -1.25, 0.5, 0xd24b3a); }
+  g.add(face);
   const needle = new THREE.Group();
   needle.position.set(X(GAUGE.x), 0.99, Z(GAUGE.y) + 0.03);
   needle.rotation.x = 0.5;
-  needle.add(mesh(new THREE.BoxGeometry(0.04, 0.02, 0.32), T(PAL.rug), 0, 0, -0.14));
+  needle.add(mesh(new THREE.BoxGeometry(0.05, 0.03, 0.34), lit(0xf6ecd2), 0, 0.02, -0.15));
   g.add(needle);
+
+  // Jump lever: tilts east-west so it never swings into the person pulling it.
+  g.add(boxPx(LEVER.x - 11, LEVER.y - 11, LEVER.x + 11, LEVER.y + 11, 0.16, T(PAL.metalDark)));
+  const lever = new THREE.Group();
+  lever.position.set(X(LEVER.x), 0.16, Z(LEVER.y));
+  lever.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.8, 8), T(PAL.metal), 0, 0.4, 0));
+  const knobMat = new THREE.MeshToonMaterial({ color: 0xd24b3a, gradientMap: toonGradient(), emissive: 0xd24b3a, emissiveIntensity: 0 });
+  const knob = mesh(new THREE.SphereGeometry(0.13, 14, 10), knobMat, 0, 0.82, 0);
+  lever.add(knob);
+  const knobGlow = glow(0xff7a5c, 0.9, 0); knobGlow.position.set(0, 0.82, 0); lever.add(knobGlow);
+  g.add(lever);
 
   // Rug, two crates, a bunk
   g.add(boxPx(722, 690, 838, 766, 0.02, T(PAL.rug), 0.06));
@@ -195,18 +227,18 @@ export function buildWreck(): Wreck {
   blanket.rotation.z = 0.04;
   g.add(blanket);
 
-  // Hanging bulb on a wire strung between two poles
-  for (const x of [704, 1056]) g.add(mesh(new THREE.CylinderGeometry(0.04, 0.04, 1.1, 6), T(PAL.metalDark), X(x), WALL + 0.55, Z(552)));
-  const wire = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(X(704), 2.08, Z(552)), new THREE.Vector3(X(792), 1.86, Z(552)), new THREE.Vector3(X(880), 1.8, Z(552)),
-    new THREE.Vector3(X(968), 1.86, Z(552)), new THREE.Vector3(X(1056), 2.08, Z(552)),
-  ]);
-  g.add(mesh(new THREE.TubeGeometry(wire, 30, 0.018, 5), T(PAL.cable)));
-  g.add(mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.12, 8), T(PAL.metalDark), X(880), 1.73, Z(552)));
-  const bulbMesh = mesh(new THREE.SphereGeometry(0.11, 12, 10), lit(0xffe2b0), X(880), 1.6, Z(552));
+  // The hold lamp hangs over the crates from a bracket on the east wall, clear of every path.
+  g.add(boxPx(1056, 558, 1068, 574, 1.85, T(PAL.metalDark)));
+  const armFrom = new THREE.Vector3(X(1062), 1.8, Z(566)), armTo = new THREE.Vector3(X(LAMP.x), 1.8, Z(LAMP.y));
+  const arm = mesh(new THREE.CylinderGeometry(0.03, 0.03, armFrom.distanceTo(armTo), 6), T(PAL.metalDark));
+  arm.position.copy(armFrom).add(armTo).multiplyScalar(0.5);
+  arm.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), armTo.clone().sub(armFrom).normalize());
+  g.add(arm);
+  g.add(mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.12, 8), T(PAL.metalDark), X(LAMP.x), 1.74, Z(LAMP.y)));
+  const bulbMesh = mesh(new THREE.SphereGeometry(0.11, 12, 10), lit(0xffe2b0), X(LAMP.x), 1.62, Z(LAMP.y));
   bulbMesh.castShadow = false;
   g.add(bulbMesh);
-  const bulbGlow = glow(0xffc070, 1.4, 0.9); bulbGlow.position.set(X(880), 1.6, Z(552)); g.add(bulbGlow);
+  const bulbGlow = glow(0xffc070, 1.4, 0.9); bulbGlow.position.set(X(LAMP.x), 1.62, Z(LAMP.y)); g.add(bulbGlow);
 
   // ---------- Outside ----------
   // Engines
@@ -263,7 +295,7 @@ export function buildWreck(): Wreck {
 
   // ---------- Lights ----------
   const bulb = new THREE.PointLight(0xffc070, 16, 0, 2);
-  bulb.position.set(X(880), 1.55, Z(552));
+  bulb.position.set(X(LAMP.x) - 0.6, 1.56, Z(LAMP.y));
   bulb.castShadow = true;
   bulb.shadow.mapSize.set(2048, 2048);
   bulb.shadow.bias = -0.002;
@@ -290,6 +322,7 @@ export function buildWreck(): Wreck {
   const socketGlows = SHIP.sockets.map((y) => { const s = glow(PAL.core, 1.6, 0); s.position.set(X(880), 0.4, Z(y)); g.add(s); return s; });
 
   return {
+    lever, knob, knobGlow,
     group: g, oilCan, gunYaw, crankWheel, needle, pod, flames, railDot, socketGlows, coreGlow, coreOrb, bulbGlow, floodGlow,
     lights: { bulb, cockpit, core, flood, nose, exL, exR, muzzle },
   };

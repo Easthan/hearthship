@@ -4,17 +4,17 @@
 
 ---
 
-## 1. Decision (Ethan, 16 Dec: "we can try TypeScript and PixiJS for now")
+## 1. Decision: TypeScript + Three.js (Ethan, 16 Dec; it began as "we can try TypeScript and PixiJS for now")
 
 | Part | Choice |
 |---|---|
-| TV game | **TypeScript + PixiJS v8** (WebGL 2 today, WebGPU when it's dependable), with custom shaders for light, glow and color grading |
+| TV game | **TypeScript + Three.js** (WebGL 2 today, WebGPU when it's dependable): toon materials, real lamp light and shadows, and one full-screen ink pass |
 | Phones | The same TypeScript codebase: a light controller app in the phone's browser |
 | Game rules | One **pure TypeScript simulation**, deterministic and seeded, shared by the TV, the bots and the headless test runner |
 | Desktop / Steam (later) | Wrap the same web build in a desktop shell (Tauri or Electron) |
 | Godot | The fallback. See §2 for why it wasn't chosen and what would change that |
 
-**Update (16 Dec):** Ethan picked the inked storybook look and asked to try it in **top-down 3D**. The 3D test uses **Three.js** (WebGL 2): cel-shaded materials, real lamp light and shadows, and one full-screen ink pass that draws outlines (with a slight hand-drawn wobble), hatches the shadows and adds paper grain. The host is assumed to be a PC or laptop driving the TV, not a Fire Stick-class device. Ethan then chose 3D ("3d looks better"), with one rule: **it must look clean.** So rooms carry only stations and a few cozy pieces, lines are steady (no wobbling "boil"), hatching is light and only in deep shadow, and the frame is rendered at twice the screen size so edges stay smooth. Three.js replaces PixiJS on the TV. **Phones use it too (16 Dec):** each phone renders one small inked 3D scene (map, gun-cam or Core close-up) with the same ink pass, with lower shadow and render resolution so mid-range phones hold 60 fps.
+**Update (16 Dec):** Ethan picked the inked storybook look and asked to try it in **top-down 3D**. The 3D test uses **Three.js** (WebGL 2): cel-shaded materials, real lamp light and shadows, and one full-screen ink pass that draws outlines (with a slight hand-drawn wobble that holds still from frame to frame), hatches the shadows and adds paper grain. The host is assumed to be a PC or laptop driving the TV, not a Fire Stick-class device. Ethan then chose 3D ("3d looks better"), with one rule: **it must look clean.** So rooms carry only stations and a few cozy pieces, lines are steady (no wobbling "boil"), hatching is light and only in deep shadow, and the frame is rendered at twice the screen size so edges stay smooth. Three.js replaces PixiJS on the TV. **Phones use it too (16 Dec):** each phone renders one small inked 3D scene (map, gun-cam or Core close-up) with the same ink pass, with lower shadow and render resolution so mid-range phones hold 60 fps.
 
 The visual gap is **not** caused by the browser. How a game looks comes from art direction, animation, light and juice. Balatro is built on LÖVE, a small 2D framework, and gets its look from a strong palette, a CRT shader and very careful motion. §3 turns "much better" into a checklist we can test against.
 
@@ -26,7 +26,7 @@ The visual gap is **not** caused by the browser. How a game looks comes from art
 
 **It isn't the best fit for this game:**
 
-| Need | TypeScript + Pixi | Godot 4 |
+| Need | TypeScript + Three.js | Godot 4 |
 |---|---|---|
 | Phones as controllers | Same codebase and language | Phones still need a separate web app in another language |
 | One simulation for game, bots and 10,000 headless test runs | The same code runs in the browser and in Node, and it's fast | GDScript is much slower for mass runs, and the rules couldn't be shared with the phone code |
@@ -39,7 +39,7 @@ The visual gap is **not** caused by the browser. How a game looks comes from art
 
 **When to revisit Godot:**
 - if we decide to go Steam/console-first and drop the browser TV, or
-- if the art mockups in Pixi can't reach the bar in §3 for reasons that come from the technology rather than the art.
+- if the 3D mockups in Three.js can't reach the bar in §3 for reasons that come from the technology rather than the art.
 
 Using Godot "partly" (for example Godot on the TV and web on the phones) costs the most: two languages and two copies of the rules, and none of the benefits of either option.
 
@@ -53,16 +53,16 @@ Every screen has to pass this checklist before it ships.
 |---|---|---|
 | 1 | **Readable from the couch.** Every gameplay object can be recognized by its silhouette at 3 m on a 50" TV. | Blur-and-greyscale screenshot test |
 | 2 | **One art direction.** Each sector biome has a palette of 5–7 colors plus 1 accent, applied by a color grade. | Palette lint in the gallery tool |
-| 3 | **Light.** Each scene has a key light. Sprites get a rim light and soft contact shadows from a shader. Engines, power and lamps glow. | Review in the gallery tool |
+| 3 | **Light.** Each scene has a key light. Toon materials get outlines from the ink pass and soft shadows from real lamps. Engines, power and lamps glow. | Review in the gallery tool |
 | 4 | **Motion.** Everything moves with anticipation, follow-through, and squash and stretch. Tails, antennae and cables follow on springs. Nothing just pops in. | Slow-motion review |
 | 5 | **Juice budget.** Freeze frames of 80 ms at most on big moments. Screen shake is capped and can be turned off. Particle counts are budgeted. | Debug overlay |
 | 6 | **The surge** is the one loud thing: it swells as it passes each part, the jump gauge leaps, and the pitch rises. No numbers on the TV. | Review |
-| 7 | **Clean screens.** No subheadings, labels or explanatory text on the TV. Icons, numbers and the ship itself carry the information, and gauges are part of the ship where possible. At most 2 fonts. No text smaller than 28 px at 1080p on the TV. | Lint, plus a "count the words" check per screen |
+| 7 | **Clean screens.** No subheadings, labels or explanatory text on the TV. During play the TV shows only the Devourer timer and the jump gauge (plus the room code and QR in a corner while people can join), and **no numbers**. Icons and the ship itself carry the rest, and gauges are part of the ship where possible. At most 2 fonts. No text smaller than 28 px at 1080p on the TV. | Lint, plus a "count the words" check per screen |
 | 8 | **The phone** uses the same art direction, with big shapes, 60 fps, haptics and no scrolling. | Device test |
 | 9 | **Performance:** 60 fps at 1080p on a 5-year-old laptop's built-in graphics. 4K supported. Lower-detail tiers kick in automatically. | Automated benchmark scene |
-| 10 | **Sharp at any size.** All art comes from vectors or is drawn at 2× or more. | 4K screenshot test |
+| 10 | **Sharp at any size.** 3D renders at 2× and is scaled down, with a final FXAA pass; icons and UI are vectors. | 4K screenshot test |
 | 11 | **Generated content never looks generated.** Everything passes the no-jank rules (design §9.8). | Validators and contact sheets |
-| 12 | **Nothing clips or floats.** Characters never pass through props, creatures only walk on surfaces (they may drift in open space with their legs tucked), and HUD markers sit on what they point at. | The critic pass (below) |
+| 12 | **Nothing clips or floats.** Characters never pass through props, creatures swim through space or hold onto a surface, never stand on nothing, and HUD markers sit on what they point at. | The critic pass (below) |
 
 **The critic pass (Ethan, 16 Dec).** Before any build is shown, a separate reviewer agent ([.claude/agents/critic.md](../.claude/agents/critic.md)) screenshots fixed moments on the TV and phones and goes through the checklist above. It also reviews the design against [design.md](design.md) and [benchmarks.md](benchmarks.md). It reports ranked problems with screenshots; it doesn't fix them. It looks at the build fresh, without the builder's reasoning, so it catches what the builder stopped seeing.
 
@@ -73,21 +73,21 @@ Every screen has to pass this checklist before it ships.
 **How the style is chosen.** It has to be really polished, fairly detailed and stylized, and above all it has to suit this game:
 - **Survives recombination.** Any part next to any other part looks like it was drawn together. Line weight, texture and lighting come from shared rules, not from each picture.
 - **Detail that comes for free.** Rivets, wear, rust, fabric and grime come from materials and shaders, so every generated shape gets the same richness without extra drawing.
-- **Looks best in the dark.** Most of the game is lamp light against darkness, so the style has to come alive under real 2D light and shadow.
+- **Looks best in the dark.** Most of the game is lamp light against darkness, so the style has to come alive under real lamp light and shadow.
 - **Readable at couch distance** even when detailed.
 
 
-- **Parts, not pictures.** Ships, rooms, crew, aliens and boss bodies are drawn as layered vector parts (base, shade, highlight, line). At load time they're baked into texture atlases at the screen's resolution. The generator assembles them (see design §9).
+- **Parts, not pictures.** Ships, rooms, crew, aliens and boss bodies are built from simple low-poly 3D parts with flat toon colors; the ink pass draws every outline, so parts made separately still look drawn together. The generator assembles them (see design §9).
 - **The ship is rebuilt from parts whenever it grows:** rooms, hull outline, trims and paint, so it always reads as one ship (design §9.6).
 - **No jank:** every generated thing passes the validators and contact-sheet review in design §9.8.
 - **Planets and space are shaders:** sphere lighting, atmosphere, clouds, rings, nebulae and parallax star layers. That gives endless variety with no extra drawing.
-- **Characters** get a 2D skeleton built from their parts, plus spring physics for secondary motion. Animations are data curves we can tune.
+- **Characters** are one gumdrop body plus accessories, animated in code (walk bob, mitten swing, work bob, hop) with spring physics for secondary motion. Creatures get simple jointed legs. Animations are data curves we can tune.
 - **Hand-animated moments** (boss intros, the wreck, title) can use a tool like Rive if code animation isn't enough.
 - **Who draws the parts** is still open:
 
 | Option | Good | Risk |
 |---|---|---|
-| **A. Claude authors vector parts + shaders** | Fast, consistent, made for the generator | The ceiling depends on the chosen style; must be proven in mockups |
+| **A. Claude authors 3D parts + shaders** | Fast, consistent, made for the generator | The ceiling depends on the chosen style; must be proven in mockups |
 | **B. Commission an illustrator** for a style guide and key parts, drawn in our parts format | The highest ceiling | Cost and lead time |
 | **C. AI-generated images** | Fast to try | Inconsistent, doesn't fit a parts system, licensing questions. Not for final art |
 
@@ -103,8 +103,8 @@ packages/
   content/   ship parts, alien parts, boss parts, events: typed data, validated on build
   bots/      bot crew, sends the same intents as a phone
   net/       transports: WebRTC (internet) and WebSocket (LAN), one channel API
-  tv/        PixiJS renderer, audio, TV screens
-  phone/     the controller app
+  tv/        Three.js renderer, ink pass, audio, TV screens
+  phone/     the controller app (its own small Three.js view)
 tools/
   simrun/    headless runner: thousands of runs in parallel, balance reports
   gallery/   every generated part at many seeds, with screenshot tests

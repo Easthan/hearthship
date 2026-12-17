@@ -1,16 +1,12 @@
-// The two 3D views: the TV moment (same beat as the 2D mockup) and a crew lineup showing the
-// one-body-plus-accessories approach to customization.
+// The 3D views: the TV moment (driven by the shared story, like the phones) and a crew lineup
+// showing the one-body-plus-accessories approach to customization.
 import * as THREE from "three";
-import { SHIP } from "../ship";
-import { Accessory, Bean, Gnawer3D, glow, mesh, onLayer1, PAL, toon, X, Z } from "./kit";
-import { buildWreck, CRANK, Wreck } from "./wreck";
+import { space, moon } from "./env";
+import { Accessory, Bean, mesh, PAL, toon, X, Z } from "./kit";
+import { BITE, flashAt, gaugeAt, GNAW, LOOP, readyAt, smooth, timerAt } from "./story";
+import { World } from "./world";
 
-const LOOP = 12;
-const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
-const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v));
-const smooth = (k: number) => { const x = clamp(k); return x * x * (3 - 2 * x); };
-const hash = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
-const noise1 = (x: number, seed = 0) => { const i = Math.floor(x), f = x - i, u = f * f * (3 - 2 * f); return lerp(hash(i + seed * 57), hash(i + 1 + seed * 57), u); };
+export { space };
 
 export interface View {
   scene: THREE.Scene;
@@ -19,341 +15,70 @@ export interface View {
   devour: boolean;
 }
 
-let dotTexture: THREE.Texture | null = null;
-function dot() {
-  if (!dotTexture) {
-    const c = document.createElement("canvas");
-    c.width = c.height = 32;
-    const g = c.getContext("2d")!;
-    g.fillStyle = "#fff";
-    g.beginPath(); g.arc(16, 16, 14, 0, Math.PI * 2); g.fill();
-    dotTexture = new THREE.CanvasTexture(c);
-  }
-  return dotTexture;
-}
-
-export function space(scene: THREE.Scene) {
-  scene.background = new THREE.Color(0x0b0a12);
-  const stars: THREE.Points[] = [];
-  const mk = (n: number, y: number, size: number, spread: number) => {
-    const pos = new Float32Array(n * 3);
-    for (let i = 0; i < n; i++) { pos[i * 3] = (Math.random() - 0.5) * spread; pos[i * 3 + 1] = y; pos[i * 3 + 2] = (Math.random() - 0.5) * spread; }
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    const p = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0xf3ead0, size, map: dot(), sizeAttenuation: false, transparent: true, opacity: 0.85, depthWrite: false }));
-    p.layers.set(1);
-    p.userData.spread = spread;
-    p.userData.base = size;
-    scene.add(p);
-    stars.push(p);
-  };
-  mk(260, -12, 2.2, 70); mk(400, -30, 1.6, 110); mk(600, -70, 1.2, 200);
-  return stars;
-}
-
-function moon() {
-  const c = document.createElement("canvas");
-  c.width = 1024; c.height = 512;
-  const x = c.getContext("2d")!;
-  x.fillStyle = "#cfc5b0"; x.fillRect(0, 0, 1024, 512);
-  let s = 3;
-  const r = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-  for (let i = 0; i < 140; i++) {
-    const cx = r() * 1024, cy = 60 + r() * 392, rad = 6 + r() * r() * 60;
-    x.fillStyle = "#e8dfca"; x.beginPath(); x.ellipse(cx - rad * 0.12, cy - rad * 0.12, rad * 1.06, rad, 0, 0, Math.PI * 2); x.fill();
-    x.fillStyle = "#9e9480"; x.beginPath(); x.ellipse(cx, cy, rad, rad * 0.92, 0, 0, Math.PI * 2); x.fill();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  const m = new THREE.Mesh(new THREE.SphereGeometry(34, 64, 40), new THREE.MeshToonMaterial({ map: tex, gradientMap: undefined, bumpMap: tex, bumpScale: 3 }));
-  return m;
-}
-
 // ------------------------------------------------------------------------------- TV
 
 export class TVView implements View {
-  scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.5, 400);
   devour = true;
-  private w: Wreck;
-  private dad: Bean;
-  private mia: Bean;
-  private gn: Gnawer3D;
+  world = new World();
+  scene = this.world.scene;
   private moonMesh: THREE.Mesh;
-  private stars: THREE.Points[];
-  private tracer: THREE.Mesh;
-  private muzzleGlow: THREE.Sprite;
-  private surgeLight = new THREE.PointLight(0x9ff6ff, 0, 5, 2);
-  private sparks: { t0: number; from: THREE.Vector3; s: THREE.Sprite; l: THREE.PointLight }[] = [];
-  private fired = new Set<string>();
-  private lastLoop = -1;
-  private gunYaw = Math.PI;
-  private miaPrev = new THREE.Vector3();
   private camTarget = new THREE.Vector3(0, 0, 1.4);
   hud: Hud;
 
   constructor(hud: Hud) {
     this.hud = hud;
-    const s = this.scene;
-    this.stars = space(s);
     this.moonMesh = moon();
     this.moonMesh.position.set(40, -44, 10);
-    s.add(this.moonMesh);
-    s.add(new THREE.HemisphereLight(0x5a5478, 0x0c0b14, 0.35));
-    const moonLight = new THREE.DirectionalLight(0xb8c4ff, 0.4);
-    moonLight.position.set(-14, 16, -8);
-    moonLight.castShadow = true;
-    moonLight.shadow.mapSize.set(2048, 2048);
-    Object.assign(moonLight.shadow.camera, { left: -12, right: 12, top: 12, bottom: -12, near: 1, far: 60 });
-    moonLight.shadow.bias = -0.0015;
-    s.add(moonLight);
+    this.scene.add(this.moonMesh);
     // The moon gets its own key light from the upper left so it reads as a lit sphere.
     const moonKey = new THREE.PointLight(0xfff1d6, 9000, 0, 2);
     moonKey.position.set(-10, 10, -30);
-    s.add(moonKey);
-
-    this.w = buildWreck();
-    s.add(this.w.group);
-    this.dad = new Bean(PAL.suitA, "antenna", 0xd24b62, 0xffa040);
-    this.mia = new Bean(PAL.suitB, "scarf", PAL.scarf, 0x3fe0c6);
-    this.dad.root.position.set(X(SHIP.helm.x), 0.42, Z(SHIP.helm.y) + 0.1);
-    this.dad.faceYaw(Math.PI);
-    this.dad.root.scale.setScalar(1.25);
-    this.mia.root.scale.setScalar(1.25);
-    s.add(this.dad.root, this.mia.root);
-    this.gn = new Gnawer3D();
-    this.gn.root.scale.setScalar(1.15);
-    s.add(this.gn.root);
-
-    this.tracer = onLayer1(new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1, 6), new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })));
-    this.tracer.visible = false;
-    s.add(this.tracer);
-    this.muzzleGlow = glow(0xffe2a0, 1.6, 0);
-    s.add(this.muzzleGlow, this.surgeLight);
-    this.placeCamera(0);
+    this.scene.add(moonKey);
+    this.placeCamera(0, undefined, true);
   }
 
-  private placeCamera(push: number, focus?: THREE.Vector3) {
-    const base = new THREE.Vector3(0.9, 0, 1.6);
-    const tgt = focus ? base.clone().lerp(focus, push * 0.45) : base;
-    this.camTarget.lerp(tgt, 0.06);
-    const dist = 35 - push * 4.5;
+  private placeCamera(push: number, focus?: THREE.Vector3, snap = false) {
+    const base = new THREE.Vector3(0.6, 0, 1.9);
+    const tgt = focus ? base.clone().lerp(focus, push * 0.18) : base;
+    this.camTarget.lerp(tgt, snap ? 1 : 0.06);
+    const dist = 31 - push * 2;
     const pitch = THREE.MathUtils.degToRad(56);
     this.camera.position.set(this.camTarget.x, this.camTarget.y + Math.sin(pitch) * dist, this.camTarget.z + Math.cos(pitch) * dist);
     this.camera.lookAt(this.camTarget);
   }
 
-  private spark(from: THREE.Vector3, color: number, t: number) {
-    const s = glow(color, 0.9, 1);
-    s.position.copy(from);
-    const l = new THREE.PointLight(color, 3, 0, 2);
-    this.scene.add(s, l);
-    this.sparks.push({ t0: t, from: from.clone(), s, l });
-  }
-
   update(t: number, dt: number) {
     const tl = t % LOOP;
-    const loop = Math.floor(t / LOOP);
-    if (loop !== this.lastLoop) { this.lastLoop = loop; this.fired.clear(); }
-    const once = (k: string, at: number, fn: () => void) => { if (tl >= at && !this.fired.has(k)) { this.fired.add(k); fn(); } };
-    const w = this.w, L = w.lights;
-
-    for (const [i, p] of this.stars.entries()) {
+    this.world.update(t, dt);
+    for (const [i, p] of this.world.stars.entries()) {
       const pos = p.geometry.attributes.position as THREE.BufferAttribute;
       const sp = p.userData.spread as number;
+      // Stars stream past; on the jump they rush.
+      const rush = 1 + flashAt(tl) * 30;
       for (let k = 0; k < pos.count; k++) {
-        let z = pos.getZ(k) + dt * [2.2, 1.6, 1.0][i] * (sp / 70);
+        let z = pos.getZ(k) + dt * [2.2, 1.6, 1.0][i] * (sp / 70) * rush;
         if (z > sp / 2) z -= sp;
         pos.setZ(k, z);
       }
       pos.needsUpdate = true;
     }
     this.moonMesh.rotation.y = t * 0.01;
-
-    // Lights: steady bulb with a stutter, floodlight "tap tap" flicker.
-    const flick = tl > 3.0 && tl < 4.3 ? (noise1(t * 22, 5) > 0.5 ? 1 : 0.05) : 1;
-    L.flood.intensity = 45 * flick;
-    (w.floodGlow.material as THREE.SpriteMaterial).opacity = 0.8 * flick;
-    const bulb = 0.9 + noise1(t * 3, 8) * 0.1 - (noise1(t * 0.7, 2) > 0.93 ? 0.55 : 0);
-    L.bulb.intensity = 8 * bulb;
-    (w.bulbGlow.material as THREE.SpriteMaterial).opacity = 0.9 * bulb;
-
-    // Creature: drifts through space with its legs tucked, lunges, and only spreads its legs
-    // once it has grabbed the hull rim outside the hold. Shot off, it tumbles away.
-    const far = { x: 1420, y: 380 }, near = { x: 1270, y: 650 }, grip = { x: 1094, y: 770 };
-    let gx: number, gy: number, gyH: number, moving = 0;
-    const floatY = 0.35 + Math.sin(t * 1.1) * 0.12;
-    if (tl < 3.2) { const k = smooth(tl / 3.2); gx = lerp(far.x, near.x, k); gy = lerp(far.y, near.y, k); gyH = floatY; }
-    else if (tl < 4.4) { gx = near.x + Math.sin(t * 0.8) * 6; gy = near.y; gyH = floatY; }
-    else if (tl < 5.5) { const k = smooth((tl - 4.4) / 1.1); gx = lerp(near.x, grip.x, k); gy = lerp(near.y, grip.y, k); gyH = lerp(floatY, -0.05, k); }
-    else if (tl < 8.6) { gx = grip.x + Math.sin(t * 9) * 1.2; gy = grip.y; gyH = -0.05; moving = 0.25; }
-    else if (tl < 10.4) { const k = smooth((tl - 8.6) / 1.8); gx = lerp(grip.x, far.x, k); gy = lerp(grip.y, far.y, k); gyH = lerp(-0.05, floatY, Math.min(1, k * 3)); }
-    else { gx = far.x + Math.sin(t) * 8; gy = far.y; gyH = floatY; }
-    // 0 = clinging (legs out), 1 = drifting (legs folded)
-    const cling = tl > 5.1 && tl < 8.8 ? Math.min(smooth((tl - 5.1) / 0.4), 1 - smooth((tl - 8.6) / 0.2)) : 0;
-    this.gn.float = 1 - cling;
-    this.gn.tumble = tl > 8.6 && tl < 10.4 ? (tl - 8.6) * 4.2 * (1 - smooth((tl - 9.6) / 0.8)) : 0;
-    const gp = new THREE.Vector3(X(gx), gyH, Z(gy));
-    const prev = this.gn.root.position.clone();
-    this.gn.root.position.copy(gp);
-    const v = gp.clone().sub(prev).setY(0);
-    let want: number | null = null;
-    if (cling > 0.5) want = -Math.PI / 2; // face the hull wall
-    else if (v.length() > 0.004) want = tl >= 8.6 && tl < 10.4 ? Math.atan2(-v.x, -v.z) : Math.atan2(v.x, v.z);
-    else if (tl >= 3.2 && tl < 4.4) want = Math.atan2(X(grip.x) - gp.x, Z(grip.y) - gp.z);
-    if (want !== null) {
-      const r = this.gn.root.rotation;
-      r.y += Math.atan2(Math.sin(want - r.y), Math.cos(want - r.y)) * Math.min(1, dt * 5);
-    }
-    this.gn.moving = moving;
-    this.gn.update(t, dt);
-
-    // Mia: crank, run to the gun, shoot, run back.
-    // Waypoints keep a bean's radius (~24px) clear of the Core, crank box, part sockets and door posts.
-    const crankSpot = { x: 800, y: 802 };
-    const path = [crankSpot, { x: 806, y: 716 }, { x: 818, y: 616 }, { x: 836, y: 544 }, { x: 880, y: 516 }, { x: 880, y: 462 }, { x: 846, y: 448 }, { x: 814, y: 440 }];
-    const along = (k: number) => {
-      const n = path.length - 1, f = clamp(k) * n, i = Math.min(n - 1, Math.floor(f)), u = f - i;
-      return { x: lerp(path[i].x, path[i + 1].x, u), y: lerp(path[i].y, path[i + 1].y, u) };
-    };
-    const mia = this.mia;
-    let mp: { x: number; y: number };
-    let my = 0.06;
-    mia.walking = false; mia.working = 0;
-    if (tl < 4.2) { mp = crankSpot; mia.working = 1; mia.faceYaw(-Math.PI / 2); }
-    else if (tl < 5.8) { mp = along(smooth((tl - 4.2) / 1.6)); mia.walking = true; }
-    else if (tl < 9.6) { mp = path[path.length - 1]; my = 0.44; mia.faceYaw(Math.PI); mia.working = tl > 6.1 && tl < 8.5 ? 1 : 0; }
-    else if (tl < 11.4) { mp = along(1 - smooth((tl - 9.6) / 1.8)); mia.walking = true; }
-    else { mp = crankSpot; mia.working = 1; mia.faceYaw(-Math.PI / 2); }
-    const mpos = new THREE.Vector3(X(mp.x), my, Z(mp.y));
-    if (mia.walking) mia.face(mpos.x - this.miaPrev.x, mpos.z - this.miaPrev.z);
-    // Hop up onto / down off the stool
-    if (tl > 5.6 && tl < 5.8) mpos.y = 0.06 + smooth((tl - 5.6) / 0.2) * 0.38 + Math.sin(((tl - 5.6) / 0.2) * Math.PI) * 0.25;
-    if (tl > 9.6 && tl < 9.8) mpos.y = 0.44 - smooth((tl - 9.6) / 0.2) * 0.38 + Math.sin(((tl - 9.6) / 0.2) * Math.PI) * 0.25;
-    this.miaPrev.copy(mpos);
-    mia.root.position.copy(mpos);
-    mia.update(t, dt);
-    w.crankWheel.rotation.y += ((tl < 4.2 || tl > 11.4) ? 5 : 0.3) * dt;
-    w.needle.rotation.y = -0.9 + Math.min(tl, 1) * 0.9 + Math.sin(t * 5) * 0.06 + (tl > 4.2 && tl < 11.4 ? -0.6 * smooth((tl - 4.2) / 3) : 0);
-
-    // Dad at the helm, swaying; a dodge at 3.6.
-    const lean = Math.sin(t * 0.9) * 0.05 + (tl > 3.5 && tl < 4.1 ? Math.sin((tl - 3.5) * Math.PI / 0.6) * 0.2 : 0);
-    this.dad.root.position.x = X(SHIP.helm.x) + lean;
-    this.dad.root.rotation.z = -lean * 0.6;
-    this.dad.update(t, dt);
-
-    // Pod
-    w.pod.position.set(X(960) + Math.sin(t * 0.4) * 0.2, 0.0 + Math.sin(t * 0.3) * 0.12, Z(96));
-    w.pod.rotation.set(0.2, 0.5 + Math.sin(t * 0.25) * 0.15, 0.1);
-
-    // Gun
-    const gunPos = new THREE.Vector3(X(SHIP.gun.x), 1.57, Z(SHIP.gun.y));
-    const aiming = tl > 5.8 && tl < 9.6;
-    const tgtYaw = aiming ? Math.atan2(gp.x - gunPos.x, gp.z - gunPos.z) : Math.PI + Math.sin(t * 0.5) * 0.25;
-    this.gunYaw += Math.atan2(Math.sin(tgtYaw - this.gunYaw), Math.cos(tgtYaw - this.gunYaw)) * Math.min(1, dt * 7);
-    w.gunYaw.rotation.y = this.gunYaw;
-    const tip = gunPos.clone().add(new THREE.Vector3(Math.sin(this.gunYaw), 0, Math.cos(this.gunYaw)).multiplyScalar(1.25));
-    let flash = 0;
-    this.tracer.visible = false;
-    if (tl > 6.2 && tl < 8.4) {
-      const shot = (tl - 6.2) % 0.2;
-      if (shot < 0.07) {
-        flash = 1 - shot / 0.07;
-        const hit = gp.clone().add(new THREE.Vector3((noise1(t * 40, 1) - 0.5) * 0.5, 0.5, (noise1(t * 40, 2) - 0.5) * 0.5));
-        const mid = tip.clone().add(hit).multiplyScalar(0.5);
-        const len = tip.distanceTo(hit);
-        this.tracer.visible = true;
-        this.tracer.position.copy(mid);
-        this.tracer.scale.set(1 + flash, len, 1 + flash);
-        this.tracer.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), hit.clone().sub(tip).normalize());
-        (this.tracer.material as THREE.MeshBasicMaterial).opacity = 0.9 * flash;
-        this.gn.hurt = 1;
-      }
-    }
-    this.muzzleGlow.position.copy(tip);
-    (this.muzzleGlow.material as THREE.SpriteMaterial).opacity = flash;
-    L.muzzle.position.copy(tip);
-    L.muzzle.intensity = flash * 25;
-
-    // Power: every job sends a colored bead to the Core. No numbers anywhere.
-    const core = new THREE.Vector3(X(SHIP.core.x), 0.95, Z(SHIP.core.y));
-    const tune = new THREE.Vector3(X(CRANK.x), 0.9, Z(CRANK.y));
-    once("tune1", 1.0, () => this.spark(tune, PAL.screen, t));
-    once("tune2", 2.4, () => this.spark(tune, PAL.screen, t));
-    once("dodge", 3.8, () => this.spark(new THREE.Vector3(X(SHIP.helm.x), 1.2, Z(SHIP.helm.y)), 0x9ab8ff, t));
-    for (let i = 0; i < 6; i++) once(`hit${i}`, 6.4 + i * 0.36, () => this.spark(gp.clone().setY(0.6), 0xffc94d, t));
-    once("tune3", 11.6, () => this.spark(tune, PAL.screen, t));
-    let held = 0;
-    for (let i = this.sparks.length - 1; i >= 0; i--) {
-      const sp = this.sparks[i];
-      const k = (t - sp.t0) / 0.9;
-      if (k >= 1 || k < 0) { this.scene.remove(sp.s, sp.l); sp.l.dispose(); this.sparks.splice(i, 1); continue; }
-      const e = smooth(k);
-      const p = sp.from.clone().lerp(core, e);
-      p.y += Math.sin(k * Math.PI) * 1.4;
-      sp.s.position.copy(p); sp.l.position.copy(p);
-      (sp.s.material as THREE.SpriteMaterial).opacity = 1 - smooth((k - 0.85) / 0.15);
-    }
-    // How full the Core is: it brightens with each bead, then empties into a surge.
-    const beads = [1.9, 3.3, 4.7, 7.3, 7.6, 8.0, 8.4, 8.7, 9.1, 12.5];
-    for (const b of beads) if (tl > b) held++;
-    const surges = [{ at: 3.0, n: 3, gauge: 0.3 }, { at: 9.4, n: 6, gauge: 1 }];
-    let spent = 0;
-    for (const sg of surges) if (tl > sg.at) spent = beads.filter((b) => b < sg.at).length;
-    const fullness = clamp((held - spent) / 6);
-
-    // Surge: leaves the Core, runs up the power line, swells at each part, and lands in the jump drive.
-    const SURGE = 1.1;
-    let railK = -1, boost = 0, size = 0, gauge = 0, landed = 0;
-    for (const sg of surges) {
-      const tp = tl - sg.at;
-      if (tp >= 0 && tp < SURGE) { railK = tp / SURGE; size = 0.5 + sg.n * 0.12; }
-      if (tp >= 0 && tp < 0.5) boost = Math.max(boost, 1 - tp / 0.5);
-      if (tp >= SURGE) { gauge = sg.gauge; landed = Math.max(landed, 1 - (tp - SURGE) / 0.6); }
-    }
-    const rd = w.railDot;
-    const surgeZ = Z(lerp(SHIP.railBottom, SHIP.railTop, smooth(railK)));
-    let swell = 1;
-    if (railK >= 0 && surgeZ < Z(SHIP.sockets[0])) swell += 0.6; // passed the Gun Oil can
-    (rd.material as THREE.SpriteMaterial).opacity = railK >= 0 ? 1 : 0;
-    rd.scale.setScalar(1.1 * size * swell + Math.sin(t * 30) * 0.08);
-    rd.position.z = surgeZ;
-    this.surgeLight.position.set(X(880), 0.5, surgeZ);
-    this.surgeLight.intensity = railK >= 0 ? 6 * swell : 0;
-    w.socketGlows.forEach((g, i) => {
-      const m = g.material as THREE.SpriteMaterial;
-      const d = Math.abs(surgeZ - Z(SHIP.sockets[i]));
-      m.opacity = railK >= 0 ? Math.max(m.opacity - dt * 2, 1 - d / 0.9) : Math.max(0, m.opacity - dt * 2);
-      g.scale.setScalar(1.6 + m.opacity * 0.8);
-    });
-    w.oilCan.position.y = w.oilCan.userData.y + Math.max(0, w.socketGlows[0].material.opacity - 0.4) * 0.25;
-    // The cockpit console flares when the surge lands.
-    L.cockpit.intensity = 3.6 + noise1(t * 2, 4) * 0.6 + landed * 14;
-    const ready = tl > 10.6;
-    L.core.intensity = 4 + fullness * 7 + boost * 10;
-    (w.coreGlow.material as THREE.SpriteMaterial).opacity = 0.55 + fullness * 0.35 + boost * 0.1;
-    w.coreGlow.scale.setScalar(2.6 + fullness * 1.4 + boost * 1.6);
-    w.coreOrb.scale.setScalar(0.9 + fullness * 0.2 + boost * 0.15);
-
-    // Engines
-    w.flames.forEach((f, i) => { const k = 0.85 + noise1(t * 14 + i * 9, 3) * 0.3; f.scale.set(1, 1, k); });
-    L.exL.intensity = 4 + noise1(t * 12, 1) * 2;
-    L.exR.intensity = 3 + noise1(t * 12, 2) * 1.5;
-
-    // Camera: drifts, and leans in when the creature comes out of the dark.
-    const push = tl < 3.5 ? 0 : tl < 5.5 ? smooth((tl - 3.5) / 2) : tl < 9.4 ? 1 : 1 - smooth((tl - 9.4) / 2);
-    this.placeCamera(push * 0.8, new THREE.Vector3(X(1060), 0, Z(640)));
+    // Camera leans toward the bite while it's happening.
+    const push = tl < GNAW.lunge ? 0 : tl < GNAW.bite + 0.6 ? smooth((tl - GNAW.lunge) / 1.3) : tl < GNAW.knocked + 0.6 ? 1 : 1 - smooth((tl - GNAW.knocked - 0.6) / 2);
+    this.placeCamera(push * 0.8, new THREE.Vector3(X(BITE.x), 0, Z(BITE.y)));
     this.camera.position.x += Math.sin(t * 0.21) * 0.25;
-
-    this.hud.update(tl, gauge, ready);
+    this.hud.update(tl);
   }
 }
 
 // ------------------------------------------------------------------------------- Crew lineup
 
 const CREW: [number, Accessory, number][] = [
-  [0xd9773b, "antenna", 0], [0x3ca596, "scarf", 0xd24b62], [0xd24b62, "beanie", 0xe8dfc8], [0x4f7fc9, "propeller", 0xe9b43a],
-  [0xe9b43a, "sprout", 0], [0x8a63b8, "bow", 0xf0a0c0], [0x5d9a4b, "headphones", 0x2c2a33], [0xe8dfc8, "goggles", 0xb27c58],
+  // Player palette: kept clear of the power colors (gold, teal, green, orange, sky blue, white)
+  // and of the Devourer's purple.
+  [0xc8303a, "antenna", 0xffd27a], [0xff6fae, "scarf", 0xf6ecd2], [0x2f4fd8, "beanie", 0xf6ecd2], [0x8a5a3c, "propeller", 0x2f4fd8],
+  [0x6f7a8a, "sprout", 0], [0x2e6b45, "bow", 0xff6fae], [0xc9a27a, "headphones", 0x2c2a33], [0x8c1c3c, "goggles", 0xc9a27a],
 ];
 
 export class CrewView implements View {
@@ -387,8 +112,8 @@ export class CrewView implements View {
       s.add(mesh(new THREE.CylinderGeometry(0.62, 0.66, 0.08, 32), toon(i % 3 ? PAL.floor : PAL.floorAlt), b.root.position.x, 0.04, b.root.position.z));
       this.beans.push(b);
     });
-    this.camera.position.set(0, 4.2, 11.5);
-    this.camera.lookAt(0, 0.9, 0.6);
+    this.camera.position.set(0, 4.6, 13.4);
+    this.camera.lookAt(0, 0.8, 0.8);
   }
 
   update(t: number, dt: number) {
@@ -409,30 +134,48 @@ export class Hud {
   el: HTMLDivElement;
   private ring: HTMLDivElement;
   private bar: HTMLDivElement;
-  private shown = 0;
+  private flash: HTMLDivElement;
 
   constructor(parent: HTMLElement) {
     const el = document.createElement("div");
     el.className = "hud";
-    // Only two things: how close the Devourer is, and how full the jump drive is. No numbers.
+    // Only three things: how close the Devourer is, how full the jump drive is, and how to join.
     el.innerHTML = `
       <div class="plate">
         <div class="timer"><i></i></div>
         <div class="track"><div class="fill"></div><div class="jump"></div></div>
       </div>
-      <div class="code">K7QX</div>`;
+      <div class="join"><div class="qr">${qr()}</div><div class="code">K7QX</div></div>
+      <div class="jflash"></div>`;
     parent.appendChild(el);
     this.el = el;
     this.ring = el.querySelector(".timer") as HTMLDivElement;
     this.bar = el.querySelector(".fill") as HTMLDivElement;
+    this.flash = el.querySelector(".jflash") as HTMLDivElement;
   }
 
-  update(tl: number, gauge: number, ready: boolean) {
-    const frac = 0.3 + (tl / 12) * 0.35;
-    this.ring.style.background = `conic-gradient(#b07cff 0 ${frac * 360}deg, rgba(0,0,0,.45) 0)`;
-    if (gauge > this.shown) this.shown = Math.min(gauge, this.shown + (gauge - this.shown) * 0.16 + 0.004);
-    if (gauge < this.shown) this.shown = gauge;
-    this.bar.style.width = `${clamp(this.shown) * 100}%`;
-    this.el.classList.toggle("ready", ready);
+  update(tl: number) {
+    this.ring.style.background = `conic-gradient(#b07cff 0 ${timerAt(tl) * 360}deg, rgba(0,0,0,.45) 0)`;
+    this.bar.style.width = `${gaugeAt(tl) * 100}%`;
+    this.el.classList.toggle("ready", readyAt(tl));
+    this.flash.style.opacity = String(flashAt(tl) * 0.85);
   }
+}
+
+/** A QR-style join square (placeholder pattern: finder squares plus a fixed scatter). */
+export function qr(n = 21) {
+  let r = 7, cells = "";
+  const rnd = () => ((r = (r * 16807) % 2147483647) / 2147483647);
+  const finder = (x: number, y: number) => {
+    for (const [ox, oy] of [[0, 0], [n - 7, 0], [0, n - 7]]) {
+      const dx = x - ox, dy = y - oy;
+      if (dx >= 0 && dx < 7 && dy >= 0 && dy < 7) return dx === 0 || dy === 0 || dx === 6 || dy === 6 || (dx > 1 && dx < 5 && dy > 1 && dy < 5) ? 1 : 0;
+    }
+    return -1;
+  };
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const f = finder(x, y);
+    if (f === 1 || (f === -1 && rnd() > 0.52)) cells += `<rect x="${x}" y="${y}" width="1" height="1"/>`;
+  }
+  return `<svg viewBox="-1 -1 ${n + 2} ${n + 2}" shape-rendering="crispEdges"><rect x="-1" y="-1" width="${n + 2}" height="${n + 2}" fill="#f6ecd2"/><g fill="#16120e">${cells}</g></svg>`;
 }

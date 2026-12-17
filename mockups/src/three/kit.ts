@@ -34,7 +34,6 @@ export function lit(color: number) {
   return new THREE.MeshBasicMaterial({ color });
 }
 export const shade = (c: number, k: number) => new THREE.Color(c).multiplyScalar(k).getHex();
-const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
 
 export function mesh(geo: THREE.BufferGeometry, mat: THREE.Material, x = 0, y = 0, z = 0) {
   const m = new THREE.Mesh(geo, mat);
@@ -87,12 +86,14 @@ export function onLayer1<T extends THREE.Object3D>(o: T): T {
 
 export type Accessory = "antenna" | "scarf" | "beanie" | "propeller" | "sprout" | "bow" | "headphones" | "goggles" | "none";
 
-/** A simple bean astronaut: one body shape for everyone, told apart by suit color and one accessory. */
+/** The crew: one gumdrop body for everyone (two dot eyes, mitten hands, little feet), told apart
+ *  by suit color and one accessory. Deliberately not a visor-and-backpack astronaut. */
 export class Bean {
   root = new THREE.Group();
   ring: THREE.Mesh;
   private body = new THREE.Group();
   private legs: THREE.Group[] = [];
+  private hands: THREE.Mesh[] = [];
   private spin?: THREE.Object3D;
   private tail?: THREE.Object3D;
   private yaw = 0;
@@ -104,28 +105,40 @@ export class Bean {
 
   constructor(color: number, acc: Accessory, accColor = 0xd24b62, ringColor = color) {
     const suit = toon(color);
-    const dark = toon(shade(color, 0.72));
+    const dark = toon(shade(color, 0.62));
     for (const s of [-1, 1]) {
       const leg = new THREE.Group();
-      leg.position.set(s * 0.15, 0.26, 0);
-      leg.add(mesh(new THREE.CapsuleGeometry(0.11, 0.14, 4, 10), dark, 0, -0.14, 0));
+      leg.position.set(s * 0.17, 0.12, 0);
+      const foot = mesh(new THREE.SphereGeometry(1, 14, 10), dark, 0, -0.06, 0.05);
+      foot.scale.set(0.12, 0.07, 0.16);
+      leg.add(foot);
       this.legs.push(leg);
       this.root.add(leg);
     }
-    this.body.add(mesh(new THREE.CapsuleGeometry(0.34, 0.4, 8, 18), suit, 0, 0.72, 0));
-    const visor = mesh(new THREE.SphereGeometry(1, 20, 14), toon(0x2c3d52), 0, 0.9, 0.24);
-    visor.scale.set(0.23, 0.15, 0.13);
-    this.body.add(visor);
-    const shine = mesh(new THREE.SphereGeometry(1, 10, 8), lit(0xf3ead0), -0.08, 0.95, 0.35);
-    shine.scale.set(0.06, 0.035, 0.02);
-    shine.castShadow = false;
-    this.body.add(shine);
-    const pack = mesh(new THREE.BoxGeometry(0.44, 0.46, 0.2), dark, 0, 0.7, -0.33);
-    this.body.add(pack);
+    // Gumdrop: wide at the bottom, round on top.
+    const prof = [[0, 0.08], [0.3, 0.09], [0.42, 0.16], [0.45, 0.32], [0.43, 0.52], [0.37, 0.72], [0.27, 0.9], [0.14, 1.02], [0, 1.06]]
+      .map(([r, y]) => new THREE.Vector2(r, y));
+    const curve = new THREE.SplineCurve(prof);
+    this.body.add(mesh(new THREE.LatheGeometry(curve.getPoints(24), 32), suit));
+    // Face: two dot eyes with a glint. That's all.
+    for (const s of [-1, 1]) {
+      const eye = mesh(new THREE.SphereGeometry(1, 12, 10), toon(0x16120e), s * 0.12, 0.66, 0.385);
+      eye.scale.set(0.055, 0.08, 0.035);
+      eye.castShadow = false;
+      this.body.add(eye);
+      const glint = mesh(new THREE.SphereGeometry(0.018, 8, 6), lit(0xfff8e8), s * 0.12 - 0.015, 0.69, 0.415);
+      glint.castShadow = false;
+      this.body.add(glint);
+    }
+    for (const s of [-1, 1]) {
+      const h = mesh(new THREE.SphereGeometry(0.09, 12, 10), dark, s * 0.42, 0.36, 0.06);
+      this.hands.push(h);
+      this.body.add(h);
+    }
     this.addAccessory(acc, accColor);
     this.root.add(this.body);
 
-    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.47, 0.58, 40), new THREE.MeshBasicMaterial({ color: ringColor, transparent: true, opacity: 0.9, depthWrite: false }));
+    this.ring = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.6, 40), new THREE.MeshBasicMaterial({ color: ringColor, transparent: true, opacity: 0.9, depthWrite: false }));
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.position.y = 0.075;
     onLayer1(this.ring);
@@ -135,7 +148,7 @@ export class Bean {
   private addAccessory(acc: Accessory, c: number) {
     const b = this.body;
     const m = toon(c);
-    const top = 1.26;
+    const top = 1.06;
     if (acc === "antenna") {
       b.add(mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.36, 6), toon(PAL.metalDark), 0.1, top + 0.14, 0));
       b.add(mesh(new THREE.SphereGeometry(0.075, 12, 10), lit(0xff7a4a), 0.1, top + 0.33, 0));
@@ -143,23 +156,23 @@ export class Bean {
       g.position.set(0.1, top + 0.33, 0);
       b.add(g);
     } else if (acc === "scarf") {
-      const ring = mesh(new THREE.TorusGeometry(0.33, 0.08, 8, 24), m, 0, 0.62, 0);
+      const ring = mesh(new THREE.TorusGeometry(0.41, 0.07, 8, 28), m, 0, 0.44, 0);
       ring.rotation.x = Math.PI / 2;
       b.add(ring);
       const tail = new THREE.Group();
-      tail.position.set(0.14, 0.6, -0.28);
+      tail.position.set(0.16, 0.44, -0.38);
       tail.add(mesh(new THREE.BoxGeometry(0.13, 0.36, 0.06), m, 0, -0.17, 0));
       b.add(tail);
       this.tail = tail;
     } else if (acc === "beanie") {
-      const cap = mesh(new THREE.SphereGeometry(0.36, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), m, 0, 0.94, 0);
+      const cap = mesh(new THREE.SphereGeometry(0.3, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), m, 0, 0.8, 0);
       b.add(cap);
-      const brim = mesh(new THREE.TorusGeometry(0.34, 0.065, 8, 24), toon(shade(c, 0.8)), 0, 0.97, 0);
+      const brim = mesh(new THREE.TorusGeometry(0.31, 0.06, 8, 24), toon(shade(c, 0.8)), 0, 0.82, 0);
       brim.rotation.x = Math.PI / 2;
       b.add(brim);
-      b.add(mesh(new THREE.SphereGeometry(0.1, 10, 8), toon(PAL.trim), 0, top + 0.07, 0));
+      b.add(mesh(new THREE.SphereGeometry(0.1, 10, 8), toon(PAL.trim), 0, top + 0.06, 0));
     } else if (acc === "propeller") {
-      b.add(mesh(new THREE.SphereGeometry(0.355, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), m, 0, 0.93, 0));
+      b.add(mesh(new THREE.SphereGeometry(0.29, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), m, 0, 0.8, 0));
       b.add(mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.14, 6), toon(PAL.metalDark), 0, top + 0.05, 0));
       const spin = new THREE.Group();
       spin.position.set(0, top + 0.12, 0);
@@ -176,28 +189,28 @@ export class Bean {
       }
     } else if (acc === "bow") {
       for (const s of [-1, 1]) {
-        const lobe = mesh(new THREE.ConeGeometry(0.11, 0.2, 10), m, 0.14 + s * 0.12, top - 0.02, 0);
+        const lobe = mesh(new THREE.ConeGeometry(0.11, 0.2, 10), m, 0.12 + s * 0.12, top - 0.06, 0);
         lobe.rotation.z = s * Math.PI / 2;
         b.add(lobe);
       }
-      b.add(mesh(new THREE.SphereGeometry(0.06, 10, 8), m, 0.14, top - 0.02, 0));
+      b.add(mesh(new THREE.SphereGeometry(0.06, 10, 8), m, 0.12, top - 0.06, 0));
     } else if (acc === "headphones") {
-      const band = mesh(new THREE.TorusGeometry(0.37, 0.04, 6, 24, Math.PI), toon(PAL.metalDark), 0, 0.92, 0);
+      const band = mesh(new THREE.TorusGeometry(0.33, 0.04, 6, 24, Math.PI), toon(PAL.metalDark), 0, 0.74, 0);
       b.add(band);
       for (const s of [-1, 1]) {
-        const cup = mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.1, 14), m, s * 0.37, 0.92, 0);
+        const cup = mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.1, 14), m, s * 0.36, 0.72, 0);
         cup.rotation.z = Math.PI / 2;
         b.add(cup);
       }
     } else if (acc === "goggles") {
-      const strap = mesh(new THREE.TorusGeometry(0.345, 0.03, 6, 28), toon(PAL.metalDark), 0, 1.08, 0);
+      const strap = mesh(new THREE.TorusGeometry(0.335, 0.03, 6, 28), toon(PAL.metalDark), 0, 0.8, 0);
       strap.rotation.x = Math.PI / 2;
       b.add(strap);
       for (const s of [-1, 1]) {
-        const lens = mesh(new THREE.TorusGeometry(0.09, 0.035, 8, 16), m, s * 0.11, 1.12, 0.27);
+        const lens = mesh(new THREE.TorusGeometry(0.085, 0.032, 8, 16), m, s * 0.12, 0.84, 0.27);
         lens.rotation.x = -0.5;
         b.add(lens);
-        const glass = mesh(new THREE.CircleGeometry(0.08, 16), toon(PAL.glass), s * 0.11, 1.12, 0.27);
+        const glass = mesh(new THREE.CircleGeometry(0.075, 16), toon(PAL.glass), s * 0.12, 0.84, 0.27);
         glass.rotation.x = -0.5;
         b.add(glass);
       }
@@ -223,6 +236,12 @@ export class Bean {
     const sq = this.walking ? 1 + Math.sin(p * 2) * 0.035 : 1 + Math.sin(p) * 0.012;
     this.body.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
     this.legs.forEach((l, i) => { l.rotation.x = this.walking ? Math.sin(p) * 0.7 * (i ? 1 : -1) : 0; });
+    // Mittens: swing when walking, take turns when working.
+    this.hands.forEach((h, i) => {
+      const s = i ? 1 : -1;
+      h.position.z = 0.06 + (this.walking ? Math.sin(p) * 0.12 * s : this.working ? 0.14 : 0);
+      h.position.y = 0.36 + (this.working ? Math.abs(Math.sin(t * 11 + i * Math.PI / 2)) * 0.1 : 0);
+    });
     if (this.spin) this.spin.rotation.y += dt * (this.walking ? 22 : 9);
     if (this.tail) {
       this.tail.rotation.x = (this.walking ? -0.7 : -0.15) + Math.sin(t * 6 + this.phase) * (this.walking ? 0.2 : 0.06);
@@ -233,87 +252,104 @@ export class Bean {
 
 // ---------------------------------------------------------------- Creature
 
-interface Leg { hip: THREE.Group; knee: THREE.Group; side: number; i: number }
 
 /** The scrap-gnawer: a hull-chewing thing with eight legs and four eyes that shine in the dark. */
+/** The hull-leech: a fat, legless space eel. It swims with a body wave, and latches onto the hull
+ *  with a round sucker mouth ringed with teeth. Nothing about it needs a floor. */
 export class Gnawer3D {
   root = new THREE.Group();
   private bodyMat = new THREE.MeshToonMaterial({ color: 0x40374f, gradientMap: toonGradient(), emissive: 0x000000 });
   private body = new THREE.Group();
-  private legs: Leg[] = [];
+  private segs: THREE.Group[] = [];
+  private lip: THREE.Mesh;
+  private fins: THREE.Mesh[] = [];
   private eyes: THREE.Sprite[] = [];
   moving = 0;
   hurt = 0;
-  /** 1 = drifting in space (legs tucked, slow swimming), 0 = gripping a surface. */
+  /** Kept for the shared interface; the leech always swims. */
   float = 1;
   tumble = 0;
+  /** 0..1: mouth on the hull (front steadies, the tail thrashes). */
+  biting = 0;
 
   constructor() {
-    const c = this.bodyMat, d = toon(0x2a2236);
-    const torso = mesh(new THREE.SphereGeometry(1, 20, 14), c, 0, 0.42, -0.05);
-    torso.scale.set(0.42, 0.3, 0.58);
-    this.body.add(torso);
-    for (let i = 0; i < 3; i++) {
-      const plate = mesh(new THREE.SphereGeometry(1, 14, 10), d, 0, 0.62 - i * 0.02, 0.15 - i * 0.24);
-      plate.scale.set(0.3 - i * 0.04, 0.12, 0.14);
-      this.body.add(plate);
-    }
-    this.body.add(mesh(new THREE.SphereGeometry(0.27, 18, 14), c, 0, 0.46, 0.55));
-    for (const s of [-1, 1]) {
-      const horn = mesh(new THREE.ConeGeometry(0.06, 0.28, 8), d, s * 0.12, 0.7, 0.5);
-      horn.rotation.set(-0.7, 0, s * -0.35);
-      this.body.add(horn);
-      const jaw = mesh(new THREE.ConeGeometry(0.05, 0.22, 8), toon(PAL.trim), s * 0.1, 0.36, 0.8);
-      jaw.rotation.set(Math.PI / 2 + 0.2, 0, s * 0.3);
-      this.body.add(jaw);
-    }
-    const eyeMat = lit(0xfff3b0);
-    for (const [x, y, z] of [[-0.08, 0.55, 0.78], [0.08, 0.55, 0.78], [-0.16, 0.5, 0.72], [0.16, 0.5, 0.72]]) {
-      const e = mesh(new THREE.SphereGeometry(0.045, 10, 8), eyeMat, x, y, z);
-      e.castShadow = false;
-      this.body.add(e);
-      const g = glow(0xfff0a0, 0.42, 0.9);
-      g.position.set(x, y, z + 0.03);
-      this.eyes.push(g);
+    const c = this.bodyMat, d = toon(0x2a2236), belly = toon(0x8a6f8c);
+    const R = [0.36, 0.34, 0.3, 0.25, 0.19, 0.13];
+    let z = 0.42;
+    R.forEach((r, i) => {
+      const g = new THREE.Group();
+      g.position.set(0, 0.42, z);
+      const ball = mesh(new THREE.SphereGeometry(1, 20, 14), c);
+      ball.scale.set(r, r * 0.86, r * 1.25);
+      g.add(ball);
+      const under = mesh(new THREE.SphereGeometry(1, 16, 10), belly, 0, -r * 0.32, 0);
+      under.scale.set(r * 0.8, r * 0.5, r * 1.05);
+      g.add(under);
+      const plate = mesh(new THREE.SphereGeometry(1, 14, 8), d, 0, r * 0.62, 0);
+      plate.scale.set(r * 0.62, r * 0.3, r * 0.8);
+      g.add(plate);
       this.body.add(g);
+      this.segs.push(g);
+      z -= r * 1.05 + (R[i + 1] ?? 0.1) * 0.95;
+    });
+    // Sucker mouth: a fleshy ring facing forward, teeth pointing inward, dark throat.
+    const head = this.segs[0];
+    this.lip = mesh(new THREE.TorusGeometry(0.24, 0.085, 10, 24), toon(0x6b4f6e), 0, 0, 0.42);
+    head.add(this.lip);
+    const throat = mesh(new THREE.CircleGeometry(0.2, 20), toon(0x120c16), 0, 0, 0.43);
+    head.add(throat);
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2;
+      const tooth = mesh(new THREE.ConeGeometry(0.035, 0.12, 6), toon(PAL.trim), Math.cos(a) * 0.19, Math.sin(a) * 0.19, 0.44);
+      tooth.rotation.z = a + Math.PI / 2;
+      tooth.castShadow = false;
+      head.add(tooth);
     }
-    for (const side of [-1, 1]) {
-      for (let i = 0; i < 4; i++) {
-        const hip = new THREE.Group();
-        hip.position.set(side * 0.3, 0.42, 0.32 - i * 0.24);
-        const upper = mesh(new THREE.CylinderGeometry(0.045, 0.035, 0.46, 6), d, side * 0.23, 0, 0);
-        upper.rotation.z = Math.PI / 2;
-        hip.add(upper);
-        const knee = new THREE.Group();
-        knee.position.set(side * 0.46, 0, 0);
-        const lower = mesh(new THREE.CylinderGeometry(0.035, 0.015, 0.6, 6), d, side * 0.0, -0.28, 0);
-        knee.add(lower);
-        hip.add(knee);
-        this.body.add(hip);
-        this.legs.push({ hip, knee, side, i });
-      }
+    // Two small glowing eyes up on the brow.
+    for (const x of [-0.13, 0.13]) {
+      const e = mesh(new THREE.SphereGeometry(0.05, 10, 8), lit(0xfff3b0), x, 0.25, 0.26);
+      e.castShadow = false;
+      head.add(e);
+      const g = glow(0xfff0a0, 0.42, 0.9);
+      g.position.set(x, 0.26, 0.3);
+      this.eyes.push(g);
+      head.add(g);
     }
+    // Side fins and a tail fin: flat, ragged, they flap as it swims.
+    for (const sgn of [-1, 1]) {
+      const fin = mesh(new THREE.ConeGeometry(0.16, 0.42, 3), d, sgn * 0.36, 0, -0.05);
+      fin.scale.set(1, 0.25, 1);
+      fin.rotation.set(Math.PI / 2, 0, sgn * -1.2);
+      this.segs[1].add(fin);
+      this.fins.push(fin);
+    }
+    const tail = mesh(new THREE.ConeGeometry(0.2, 0.4, 3), d, 0, 0, -0.26);
+    tail.scale.set(1, 0.22, 1);
+    tail.rotation.x = -Math.PI / 2;
+    this.segs[this.segs.length - 1].add(tail);
     this.root.add(this.body);
   }
 
   update(t: number, dt: number) {
-    const gait = t * 15 * this.moving;
-    for (const L of this.legs) {
-      const ph = gait + L.i * 1.6 + (L.side > 0 ? Math.PI : 0);
-      const k = Math.min(1, this.moving) * (1 - this.float);
-      const f = this.float;
-      const swim = Math.sin(t * 2.4 + L.i * 0.8 + (L.side > 0 ? 0.4 : 0));
-      // Gripping: legs splay out and step. Drifting: legs fold up under the body and paddle slowly.
-      L.hip.rotation.y = lerp(Math.sin(ph) * 0.4 * k + Math.sin(t * 1.3 + L.i) * 0.04, swim * 0.3, f);
-      L.hip.rotation.z = L.side * lerp(0.55 + Math.max(0, Math.cos(ph)) * 0.35 * k, 0.2 + swim * 0.12, f);
-      L.knee.rotation.z = -L.side * lerp(0.25 + Math.sin(ph) * 0.15 * k, 1.9 + swim * 0.2, f);
-    }
-    this.hurt = Math.max(0, this.hurt - dt * 3);
+    // Body wave: grows toward the tail. Biting steadies the head and makes the tail thrash.
+    const speed = 3 + this.biting * 4;
+    this.segs.forEach((g, i) => {
+      const k = i / (this.segs.length - 1);
+      const amp = (0.06 + k * 0.22) * (1 - this.biting * (1 - k) * 0.9);
+      g.position.x = Math.sin(t * speed - i * 0.9) * amp;
+      g.rotation.y = Math.cos(t * speed - i * 0.9) * amp * 0.9;
+    });
+    this.fins.forEach((f, i) => { f.rotation.y = Math.sin(t * 5 + i * Math.PI) * 0.35; });
+    const chew = this.biting * Math.max(0, Math.sin(t * 9));
+    this.lip.scale.setScalar(1 - chew * 0.15);
+    this.hurt = Math.max(0, this.hurt - dt * 9);
     this.body.position.x = this.hurt > 0 ? Math.sin(t * 70) * 0.05 * this.hurt : 0;
-    this.body.position.y = this.float * Math.sin(t * 1.7) * 0.1;
-    this.body.rotation.z = this.float * Math.sin(t * 0.9) * 0.18 + this.tumble;
-    this.body.rotation.x = this.float * Math.sin(t * 1.3) * 0.12;
-    this.bodyMat.emissive.setRGB(this.hurt * 0.35, this.hurt * 0.06, this.hurt * 0.04);
+    const calm = 1 - this.biting * 0.8;
+    this.body.position.y = Math.sin(t * 1.7) * 0.1 * calm;
+    this.body.rotation.z = Math.sin(t * 0.9) * 0.12 * calm + this.tumble;
+    this.body.rotation.x = Math.sin(t * 1.3) * 0.08 * calm;
+    // A quick pale flash per hit, so it stays a dark creature with glinting eyes.
+    this.bodyMat.emissive.setRGB(this.hurt * 0.2, this.hurt * 0.17, this.hurt * 0.15);
     const blink = Math.sin(t * 0.9) > 0.985 ? 0.1 : 1;
     this.eyes.forEach((e, i) => { (e.material as THREE.SpriteMaterial).opacity = blink * (0.75 + Math.sin(t * 3 + i) * 0.2); });
   }
