@@ -180,7 +180,7 @@ function tick() {
   if (s.phase === "won" || s.phase === "lost") {
     const holding = inputs.some((inp, i) => inp.btn && people.has(i) && s.crew[i].control === "human");
     againHold = holding && s.phaseTime > 3 ? againHold + T.dt : 0;
-    if (againHold >= 1.5) flyAgain();
+    if (againHold >= 1.5 || (autoBots && !people.size && s.phaseTime > 14)) flyAgain(); // bots alone fly again by themselves
   }
 }
 

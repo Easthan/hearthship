@@ -77,3 +77,15 @@ Each helper adds a dated line here when it finishes a chunk.
   stings, and generative music per phase (thinned as the Devourer nears). Voice limit, glue
   compressor + limiter, music ducking, "Less spooky" switch. The bench's level check renders each
   sound offline (no NaNs, nothing clips on its own); its live bot game plays the real sim.
+- 17 Dec 2026: The playable game built: `mockups/game.html` (TV) + `pad.html` (phones; the lag test
+  moved to `pad.html?lag=1`). `src/game/main.ts` runs the sim at a fixed 60 Hz and plays the
+  sound; `src/game/view/` draws everything from the state in the inked style (ship and new
+  props, crew beans and crew robots, beads/Core/surges, raiders, leeches, rocks, the Lantern
+  Moth, fires/breaches/shorts, passengers, hyperspace, fork lanes) with a DOM HUD (timer +
+  gauge only in stops, shelf and port, sector map flash, lobby with QR, end cards with a
+  tally logbook); `src/game/net/` routes phones through the dev-server relay (`hs:gpad` /
+  `hs:gtv`); `src/game/ui/` has the icons and a QR encoder. Review with
+  `game.html?bots=4&seed=7&at=stop|shop|fork|port|boss|won|lost` and `window.hs.step(s)` /
+  `hs.state` / `hs.crop(x, y, w)`. Sim changes: part slots moved onto pedestals out of the
+  walkways, raider aim tell 1.5 s, the Moth grabs the nose, phones toggle Ready; bots no longer
+  shuffle power cells (they win more now, so `docs/sim-report.md` wants a re-run).
