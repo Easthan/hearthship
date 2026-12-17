@@ -23,7 +23,7 @@ If it doesn't, we leave it out, however good it is in its own game.
 
 | Feature | Why it works there | Ours | Verdict |
 |---|---|---|---|
-| Jokers that change scoring, in an order that matters | Endless combinations and "aha" moments | Modules on the spine, left to right | ✅ |
+| Jokers that change scoring, in an order that matters | Endless combinations and "aha" moments | Modules on the spine, shown left to right on the spine bar | ✅ |
 | Chips × Mult, with big numbers rolling up | Clear, loud, satisfying | Charge × Mult pulses | ✅ |
 | Rising blinds with a boss each ante | Pressure that builds | Targets that rise, a boss each sector | ✅ |
 | Boss shown ahead with a rule twist | You plan around it | Twist shown one stop ahead | ✅ |

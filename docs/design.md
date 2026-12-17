@@ -20,7 +20,8 @@
 - **Bosses** are built from parts, use every role, have readable tells, never use mash buttons, and must pass a "nobody idle" simulation check.
 - **Tuned by simulation:** a deterministic, seeded sim runs both the game and thousands of headless bot runs.
 - **Look:** clean, stylized 2D, little text, family-friendly, no mascot clutter, and **far above Yap Trap**. There is a testable visual bar ([tech.md §3](tech.md)). The style isn't picked yet; Ethan chooses it from 2–3 mockups built in the real renderer.
-- **Engine (recommended, needs OK):** TypeScript + PixiJS for the TV, the same codebase for phones, one shared deterministic simulation. Godot is possible but a worse fit ([tech.md §2](tech.md)).
+- **View:** close and top-down, like PlateUp. The whole ship fills the TV with its roof off, and the action comes to the ship. The heading changes from stop to stop. The galaxy map is only a quick overview (§3.1).
+- **Engine (Ethan: "try it for now"):** TypeScript + PixiJS for the TV, the same codebase for phones, one shared deterministic simulation. Godot stays the fallback ([tech.md §2](tech.md)).
 - **Checked against PlateUp, Balatro and Jackbox** ([benchmarks.md](benchmarks.md)). Every feature must feed Charge, scrap, the Devourer or the crew.
 - **Order of work:** concept approval, then art mockups, then voice samples, then a grey-box prototype, then the full build.
 - **Separate from Yap Trap.** Nothing is based on it: no code, art, look, names, tech choices or hosting. Never hosted on ethanstirnemann.com.
@@ -29,7 +30,7 @@
 
 ## 1. The goal, in one screen
 
-The TV map is a long strip: **your ship on the left, Home on the right, and the Devourer's darkness creeping in from the left edge.** Each node is a star system. At each one you must charge the hyperdrive to a target before the Devourer arrives, then jump. Targets rise every stop, like Balatro's blinds. Four sectors, each ending in a boss. Beat the final run to Home and you win.
+The galaxy map is a long strip: **your ship on the left, Home on the right, and the Devourer's darkness creeping in from the left edge.** It's only an overview, flashed up for a few seconds after each jump. You play in the close-up ship view (§3.1). Each node on the map is a star system. At each one you must charge the hyperdrive to a target before the Devourer arrives, then jump. Targets rise every stop, like Balatro's blinds. Four sectors, each ending in a boss. Beat the final run to Home and you win.
 
 - **You lose** when the hull hits 0 (a dramatic wreck) or when you fail a boss.
 - **You win** when you reach Home. Endless mode carries on past it.
@@ -44,8 +45,8 @@ The TV map is a long strip: **your ship on the left, Home on the right, and the 
 |---|---|---|
 | 0:00 | Title, a big room code and QR. | Both scan. Each picks a crew look from 3 generated faces and a color (5 s). |
 | 0:30 | **The hangar.** Their two characters pop out beside *The Bucket*. Tapping rooms to explore it teaches tap-to-run with no tutorial. Mia joined first, so her phone is the Captain phone. The dispatcher speaks once, recorded: "Bucket, this is Home. Something's eating the stars. Come home." | Mia taps "Launch". |
-| 0:45 | Map: 4 sectors, dark at the left edge. The ship jumps to the first system, **Tumble Moon**. Target **300**, Devourer in **75 s**. Three scrap pirates swing in. | Each phone shows the ship cutaway. The Top Gun and Bridge rooms glow (hot). |
-| 0:50 | Mia's character runs up the ladder to the gun. Dad's runs to the bridge. | Mia taps the Top Gun room and her phone becomes an aim pad. Dad taps the Bridge and his becomes a steer pad. |
+| 0:45 | The galaxy map flashes up for 3 s: 4 sectors, dark at the left edge. Then the ship banks into the first system, **Tumble Moon**, nose pointing left. The ship fills the screen. Target **300**, Devourer in **75 s**. Three scrap pirates pull alongside. | Each phone shows the ship from above, turned the same way as the TV. The Left Gun and Bridge glow (hot). |
+| 0:50 | The camera eases in on the two of them. Mia's character runs to the gun, Dad's to the bridge. | Mia taps the Left Gun room and her phone becomes an aim pad. Dad taps the Bridge and his becomes a steer pad. |
 | 1:00 | Peashooter hits pop `+2`. Dad slips past a shot: `Dodge +6`. | Light haptic on each spark. |
 | 1:05 | **Pulse 1.** The capacitor fires and sparks race along the spine. The starting module *Spark Plug* adds +20. `58 × 3 = 174`. The hyperdrive gauge jumps. | The phone shows the pulse total for half a second. |
 | 1:15 | A pirate hit starts a fire in Cargo. A fire icon flashes. | Both phones show the fire icon on the map. |
@@ -54,7 +55,7 @@ The TV map is a long strip: **your ship on the left, Home on the right, and the 
 | 1:35 | They stay greedy for overkill. The pirates are nearly dead and the darkness is visibly creeping. | Mia: "One more!" |
 | 1:50 | Dad pulls the jump lever. Clear, time left and overkill pay **+8 scrap**. | — |
 | 1:55 | **Hyperspace.** A shelf of 3 items: Fire Bucket, Gun Oil, Auto-Turret. | Mia taps Gun Oil and her face appears on it. She holds for 1.5 s and buys it (4 scrap). It bolts onto the spine with a clunk. |
-| 2:15 | **Fork.** One lane is a ferry run (passenger icon), the other an asteroid field. | Tug-of-war: both drag the ship's nose. Mia pulls to the ferry, Dad lets her win. |
+| 2:15 | **Fork.** Two glowing jump lanes open ahead of the nose: a ferry run (passenger icon) and an asteroid field. | Tug-of-war: both drag the ship's nose. Mia pulls to the ferry, Dad lets her win. |
 | 2:30 | **Kettle Station**, a ferry run. Three procedurally generated aliens wait at the dock. One has a twitchy tail (*impatient*). | The Airlock and Lounge glow. Dad docks the ship (helm holds steady). Mia runs to the airlock and taps each alien in. |
 | 3:30 | The impatient alien's bubble: "FASTER. Faster?" Its babble speeds up. The sleepy one dozes. | Mia serves snacks: tap the snack, then tap the passenger. Dad flies to the drop-off moon. |
 | 4:30 | Drop-off: `Delivery +20` and a tip of +2 scrap. *Gun Oil* makes Mia's pirate hits count more. Target 450 reached. | — |
@@ -66,9 +67,9 @@ The TV map is a long strip: **your ship on the left, Home on the right, and the 
 
 | Time | What happens |
 |---|---|
-| 0:00–0:45 | Six phones join. In the lobby, the crew size slider shows "6 crew, 0 bots". The game scales up: a second turret opens on the belly and the event rate rises. Targets scale by about 1.6× (see §6.5). |
+| 0:00–0:45 | Six phones join. In the lobby, the crew size slider shows "6 crew, 0 bots". The game scales up: the Right Gun opens and the event rate rises. Targets scale by about 1.6× (see §6.5). |
 | 0:45 | Tumble Moon, target 480. Five pirates, not three. |
-| 0:50 | They spread out without a lecture, because the hot rooms glow. Mom takes the **Bridge**. The 9- and 12-year-olds take the **Top Gun** and **Belly Gun**. Grandma sits in **Engine** (big sliders, no rush). Dad takes the **Core**. The 6-year-old is the "Fire Chief" and roams. |
+| 0:50 | They spread out without a lecture, because the hot rooms glow. Mom takes the **Bridge**. The 9- and 12-year-olds take the **Left Gun** and **Right Gun**. Grandma sits in **Engine** (big sliders, no rush). Dad takes the **Core**. The 6-year-old is the "Fire Chief" and roams. |
 | 1:00 | Grandma moves power from Engines to Guns, so the turrets fire faster. Her `Tune +6` sparks add a type, so Mult goes up. "Grandma is doing math for us." |
 | 1:10 | Dad at the Core sees the capacitor holding 5 spark types and fires the pulse early: `112 × 6 = 672`. The 12-year-old cheers. |
 | 1:20 | A fire breaks out. The 6-year-old runs, traces, and puts it out: `Repair +10`. Her own little pop on the TV, with her color. |
@@ -83,25 +84,50 @@ The TV map is a long strip: **your ship on the left, Home on the right, and the 
 
 ## 3. The ship and its stations
 
-### 3.1 Starting ship: *The Bucket*
+### 3.1 What the TV shows: close, top-down, the whole ship
+
+The ship view is how you play, so it has to feel close, not like a zoomed-out space map.
+
+- **Top-down, roof off.** It's like looking into a dollhouse from above: the whole interior is visible, characters stand upright, and they're big enough to read from the couch (about 1/10 of the screen's height). The scale is PlateUp's, not a strategy map's.
+- **The ship fills the screen,** about 70% of its height. The ring of space around it is where things arrive: pirates pull alongside, creatures crawl onto the hull, asteroids slam into walls, passenger shuttles dock at the airlock.
+- **The action comes to the ship.** Everything that matters happens within about one ship-length of the hull. A far-off threat shows first as a marker at the screen edge, then closes in. **Bosses are bigger than the screen:** a tentacle reaching across the ship, an eye filling a corner, the harbor's cranes reaching in from off-screen.
+- **The heading changes per stop, procedurally.** Each stop sets the ship's heading from its layout: up the screen to climb through an asteroid field, left or right to run broadside with pirates or cruise along a planet's ring. The ship banks into the new heading during the jump, and space streams past the other way.
+  - During a stop the heading stays fixed, so rooms never move under your thumb.
+  - The floor plan turns with the ship, but characters, icons and labels stay upright. Every phone's ship map turns the same way, so the TV and phones always match.
+  - Ships are chunky (about 4:3), so they fill a wide TV whichever way they face.
+- **One shared camera, gently dynamic.** No split screen. It frames the crew and the active threats:
+  - With 2 players in neighboring rooms, it pushes in close.
+  - When the crew spreads out or a boss arrives, it eases out, but never further than the whole ship plus its ring of space.
+  - It never cuts a player off the screen, moves slowly, and has a "fixed camera" setting.
+- **The close-up on you is on your phone,** Among Us-style: your phone shows the ship turned like the TV, with your character highlighted and what's happening around you in detail. The TV stays the shared view.
+- **Camera beats** for big moments only: a push-in of 1.5 s or less on a huge pulse, a boss entrance or the wreck. Never during a tell.
+- **Choosing a route happens in this view:** 2–3 glowing jump lanes open ahead of the nose, each with its stop icon, and the tug-of-war steers the ship into one (§7.2).
+
+### 3.2 Starting ship: *The Bucket*
 
 ```
-                 [ spine: ▢ ▢ ▢ ▢ ▢ ]  ← modules, trigger left → right
-  ┌────────┬──────────┬──────────┬──────────┐
-  │ ENGINE │   CORE   │ TOP GUN  │  BRIDGE  │  ▶ flying right, toward Home
-  ├────────┼──────────┼──────────┼──────────┤
-  │ AIRLOCK│  CARGO   │  LOUNGE  │BELLY GUN │
-  └────────┴──────────┴──────────┴──────────┘
+                    ▲ nose (the heading for this stop)
+              ┌────────────────┐
+              │     BRIDGE     │
+   ┌──────────┼───────┬────────┼───────────┐
+   │ LEFT GUN │LOUNGE ┊ CARGO  │ RIGHT GUN │
+   ├──────────┼───────┊────────┼───────────┤
+   │ AIRLOCK  │     CORE       │  ENGINE   │
+   └──────────┴────────────────┴───────────┘
+          ┊ = the spine: modules along the central corridor, Core → Bridge
 ```
 
-8 rooms on 2 decks, joined by ladders. Running across the whole ship takes about 2.5 s. Anyone can stand in any room. Each station has one operator seat, and extra people in a room speed up its repair jobs.
+- **8 rooms on one deck.** Running across the whole ship takes about 2.5 s. Anyone can stand in any room. Each station has one operator seat, and extra people in a room speed up its repair jobs.
+- **The spine** is a glowing rail down the central corridor, from the Core to the Bridge. Modules bolt onto it, so the ship visibly changes as you build.
+- Because the ship can face any way, a slim **spine bar** along the bottom of the TV always shows the same modules **reading left to right**. During a pulse, the bar and the rail light up together.
+- With 2 players, the Right Gun is shuttered until the crew grows (§3.5).
 
-### 3.2 Stations
+### 3.3 Stations
 
 | Station | What it does | Unattended (no one there) | Automation module | Hot during |
 |---|---|---|---|---|
 | **Bridge (Helm)** | Steers the ship (it has weight), dodges, docks, rams. | Holds course, doesn't dodge. | *Autopilot*: dodges big, obvious hazards about half the time. | Combat, hazards, docking, bosses |
-| **Top Gun / Belly Gun** | Aims and fires the mounted weapon. | Silent. | *Auto-Turret*: fires at the nearest target at 40% rate and makes no sparks. | Combat, bosses |
+| **Left Gun / Right Gun** | Aims and fires the mounted weapon. | Silent. | *Auto-Turret*: fires at the nearest target at 40% rate and makes no sparks. | Combat, bosses |
 | **Engine** | Routes reactor power (4 pips on *The Bucket*) between Guns, Shields, Engines and Hyperdrive. Keeps the reactor in tune. | Keeps its last routing. After 40 s the reactor drifts and loses a pip. | *Governor*: no drift. | Power shifts, ion storms, bosses |
 | **Core** | Holds the capacitor. Times pulses: fire early, or hold for up to 25 s. Pulls the jump lever. | Pulses automatically every 15 s. The jump lever can be pulled from the Bridge too. | none; the auto-pulse is the baseline | Bosses (weak-point windows), big builds |
 | **Cargo** | Loads ammo for ammo weapons, luggage on ferries and salvage. | Ammo weapons run dry. | *Conveyor*: slowly delivers ammo by itself. | Ammo weapons, derelicts |
@@ -109,19 +135,19 @@ The TV map is a long strip: **your ship on the left, Home on the right, and the 
 | **Airlock** | Boards passengers, sends out the away team, catches floating scrap. | Closed. | *Grab-Arm*: catches scrap that drifts close. | Ferries, derelicts, comets |
 | **Anywhere: repairs** | Fires (trace out the flames), breaches (place the patch, trace the weld), shorted systems (connect the wires). | Fires spread every 8 s. Breaches leak 1 hull per second. | *Patch Drone*: fixes at half speed, and its repairs make half sparks. | Whenever something gets hit |
 
-### 3.3 The heat rule (why 2 players works)
+### 3.4 The heat rule (why 2 players works)
 
 - **Heat** is how much a station matters right now. Hot rooms glow on the TV and pulse on every phone's ship map.
 - The **director** keeps hot stations at about *humans + 1*: never 6 crises for 2 people, never 1 crisis for 6.
 - **Automation keeps you alive, but only people make Charge.** Unattended or automated stations never make full sparks. Two players with good automation survive. Two players who keep moving to whatever's hot score.
 - Automation modules take spine slots, so each one replaces a score module. With a small crew that trade is the interesting part of the build.
 
-### 3.4 Scaling from 2 to 8, and bots
+### 3.5 Scaling from 2 to 8, and bots
 
 | Crew | Ship changes | Director |
 |---|---|---|
-| 2 | Top Gun only. Fewer, tougher enemies. | 2–3 hot stations, events every ~8 s |
-| 3–4 | The Belly Gun opens. | 3–4 hot, ~6 s |
+| 2 | Left Gun only. Fewer, tougher enemies. | 2–3 hot stations, events every ~8 s |
+| 3–4 | The Right Gun opens. | 3–4 hot, ~6 s |
 | 5–6 | Both guns, more passengers per ferry, more frequent two-person jobs. | 4–6 hot, ~5 s |
 | 7–8 | An extra weapon hardpoint, larger boss attack sets. | 6–8 hot, ~4 s |
 
@@ -135,17 +161,17 @@ The TV map is a long strip: **your ship on the left, Home on the right, and the 
 ## 4. Phone controls
 
 General rules:
-- **Off-station:** the phone shows the ship cutaway. Tap a room and your character runs there. Alert icons sit on the rooms. Tap a teammate's face to **follow** them and help.
+- **Off-station:** the phone shows the ship from above, turned the same way as the TV, with your character highlighted. Tap a room and your character runs there. Alert icons sit on the rooms. Tap a teammate's face to **follow** them and help.
 - **On-station:** the control fills the screen, with a small "Leave" chip and an alert strip at the top. Everything is playable with one thumb.
 - **Lag-proof:** phones send *intents* (a drag vector, an aim nudge, a tap), never positions. The ship's weight and aim assist hide 150 ms of lag.
 - **No mashing anywhere.** Any job that would be mashing becomes a trace, a hold, a timed release or a circle.
 
 | Station | Gesture | Notes |
 |---|---|---|
-| Bridge | **Drag** anywhere: the ship thrusts toward your finger's offset. **Flick** to dodge-roll (6 s cooldown). | Edge arrows on the phone point at incoming threats. Near-misses make Dodge sparks. |
+| Bridge | **Drag** anywhere: the ship thrusts toward your finger's offset (directions match the TV). **Flick** to dodge-roll (6 s cooldown). | Edge arrows on the phone point at incoming threats. Near-misses make Dodge sparks. |
 | Gun: Peashooter | **Drag** to aim like a trackpad; **hold** to fire. | Aim assist pulls toward targets within a cone. Strength depends on the player's assist level (§14). |
 | Gun: Harpoon | **Pull back and release** (slingshot). A hit attaches a cable, then **circle** a finger to reel in. Reeling can be a second person. | A two-person job when towing heavy things. |
-| Gun: Mines (belly) | **Tap** to drop, **tap again** to detonate. | Needs ammo from Cargo. |
+| Gun: Mines | **Tap** to drop, **tap again** to detonate. | Needs ammo from Cargo. |
 | Gun: Chain Lightning | **Hold** to charge, **release** to arc. Each extra target it jumps to is another Hit. | — |
 | Engine | **Drag pips** between 4 big columns. A needle drifts; **drag it back** into the green to make a Tune spark. | Big and slow: the grandparent seat. |
 | Core | The capacitor shows the spark types it holds. **Tap** to fire the pulse now; **hold** to bank up to 25 s. **Pull the lever down** to jump. | In boss fights you fire it into the weak-point window. |
@@ -162,7 +188,7 @@ General rules:
 
 ## 5. Weapons
 
-Weapons mount on hardpoints (Top, Belly, and later Nose). Each one changes the ship's silhouette. Each weapon upgrades I → II → III by buying it again.
+Weapons mount on hardpoints (Left, Right, and later Nose). Each one changes the ship's silhouette. Each weapon upgrades I → II → III by buying it again.
 
 | Weapon | Feel | Spark pattern |
 |---|---|---|
@@ -199,7 +225,7 @@ Sparks gather in the capacitor. A **pulse** fires every **15 s**, or whenever th
 
 1. **Count the sparks** in the order they arrived. Charge is the sum of their values. Modules marked ⚡ fire *per spark* as each one is counted.
 2. **Base Mult = 1 + the number of different spark types** in the pulse (up to 8). Variety pays: crews that spread out across stations score more.
-3. **Run the spine left to right.** Each module adds Charge (`+C`), adds Mult (`+M`) or multiplies Mult (`×M`), in that physical order.
+3. **Run the spine in order:** left to right on the spine bar, which is Core to Bridge on the ship. Each module adds Charge (`+C`), adds Mult (`+M`) or multiplies Mult (`×M`), in that order.
 4. **Result = Charge × Mult**, which goes into the hyperdrive.
 
 On the TV, sparks zip into the Core, then a light runs along the spine. Each module flashes and its number pops. The total lands with a sound that climbs in pitch as the number grows. This is the "Balatro moment". It plays over the action and never pauses the game.
@@ -323,7 +349,7 @@ These give the build depth without adding a second system.
 
 - A **branching graph** read left to right, 2–4 lanes wide. Each node shows its type icon and its target.
 - The Devourer's darkness advances one column for each stop. Nodes behind it are gone.
-- **The fork** is a 10-second tug-of-war. Each phone shows the lanes as big arrows. Everyone drags, and the ship's nose turns toward the *sum* of all drags, with weight. Wherever the nose points when the time is up wins.
+- **The fork** happens in the ship view: 2–3 jump lanes open ahead of the nose. It's a 10-second tug-of-war. Each phone shows the lanes as big arrows. Everyone drags, and the ship's nose turns toward the *sum* of all drags, with weight. Wherever the nose points when the time is up wins.
 - It's quick, physical and funny. Parents can visibly let a kid win. Bots abstain.
 - **Shortcut lanes** skip a stop: no clear scrap, but a **tag** (a free crate, double interest at the next jump, a free reroll, a Tune-up). They're risk against reward, since your build doesn't grow from the skipped stop and the next target still rises.
 - **Contracts:** at each sector start, the same tug-of-war picks 1 of 2 contracts. Each makes the sector harder for a reward, for example *Pirate Season* (+50% combat stops, +2 scrap per clear) or *Rush Hour* (ferries carry 2 extra passengers, tips ×1.5). There's always a "no contract" lane.
@@ -358,7 +384,7 @@ A boss = **body plan × 3–4 attacks × 1–2 weak points × 1 twist × 3 phase
 |---|---|
 | **Body plan** | Leviathan (long, wraps around the arena), Fortress (huge, stationary, armored), Swarm (many small linked units), Twin (two bodies sharing a weakness), Moth-like flyer, Colossus face (fills the background) |
 | **Attacks**, each with a tell and a counter role | *Ram* (glows and rumbles for 2 s; helm dodges) · *Barrage* (red dotted lines; helm dodges or Engine raises shields) · *Boarders* (pods latch on; crew repel them at the airlock) · *Spit* (fires inside; repairs) · *EMP* (a blue flicker, then systems switch off; Engine reroutes) · *Grab* (a two-person job: helm burns, crew cut free) · *Gravity Well* (a swirl, then a pull; Engine sends power to Engines and the helm burns out) · *Searchlight* (a sweeping beam; stay out of it or be shelled) |
-| **Weak points** | An eye that opens after an attack, a core behind armor plates (gunners strip them), a belly (the helm must dive under), a tail (harpoon it and reel it in), a singing crystal |
+| **Weak points** | An eye that opens after an attack, a core behind armor plates (gunners strip them), a soft back (the helm must swing around behind it), a tail (harpoon it and reel it in), a singing crystal |
 | **Twist rule**, aimed at your build | Chosen by reading your spine: *a Hit-heavy build*: "Hits are worth 0 while armor is up" · *a ×Mult build*: "the leftmost ×Mult module is jammed for odd pulses" · *a Delivery build*: "Deliveries only count during weak-point windows" · *a fast-pulse build*: "pulses fire every 20 s" |
 | **Phase changes** | At 66% and 33% HP the arena changes: a tunnel, darkness, a debris field, gravity pulling sideways, half of the ship's rooms dark |
 
@@ -399,7 +425,7 @@ A Fortress: a rusty space harbor with cranes for arms. Its weak point is a **rea
 | Phase | Arena | Attacks and tells | Helm | Guns | Engine | Core | Crew inside |
 |---|---|---|---|---|---|---|---|
 | **1. Approach** (100–66%) | The harbor fills the right side of the screen. | *Searchlight*: a slow sweeping beam; if it catches you, shells follow 1 s later. *Tug Drones*: tethers latch on and tow you in. | Dodge the beam. | Strip the armor plates, cut the tethers. | Shields up when caught in the light. | Pulse when the plates are off. | Fight the fires from the shells. |
-| **2. Inside** (66–33%) | The harbor opens and the ship flies *into* it: a side-scrolling tunnel of gates. | *Crane Grab* (a two-person job). *Gate Slam*: gates flash red for 2 s, then close. | Thread the gates. | Shoot the gate locks to hold them open. | Engines up for speed, Guns up for the locks. | Pulse at the hatch whenever the cannon fires (a siren gives 2.5 s warning). | Two-person: break free of the crane. |
+| **2. Inside** (66–33%) | The harbor opens and the ship flies *into* it: a scrolling tunnel of gates. | *Crane Grab* (a two-person job). *Gate Slam*: gates flash red for 2 s, then close. | Thread the gates. | Shoot the gate locks to hold them open. | Engines up for speed, Guns up for the locks. | Pulse at the hatch whenever the cannon fires (a siren gives 2.5 s warning). | Two-person: break free of the crane. |
 | **3. Meltdown** (33–0%) | The reactor is exposed and the harbor collapses behind you (the screen scrolls). | *Big Cannon*: a siren, a glow, a beam (2.5 s tell). *Debris*: falling shapes with shadows. | Outrun the collapse, dodge the beam. | Clear debris for the helm. | A juggling act: Engines to run, Shields for the debris. | Every cannon shot is a window: pulse into the hatch. | Breaches everywhere. Carry the Golden Wrench (a one-off pickup) to the Core for a ×2 pulse. |
 
 ### 8.5 Worked boss 3: **The Hollow Choir** (Sector 4, 28,000 HP)
@@ -633,9 +659,9 @@ The full reasoning is in **[tech.md](tech.md)**. In short:
 
 **Needed before the art mockups:**
 
-1. **Engine:** OK with TypeScript + PixiJS rather than Godot (reasons in [tech.md §2](tech.md))?
+1. **Heading:** OK for the ship's floor plan to turn between stops (up, left or right), or should it always face the same way? Turning gives more variety but costs more art: rooms are drawn for each heading.
 2. **Art direction:** which 3 directions to mock? Suggested candidates:
-   - (a) **Paper cut-out:** layered paper with soft shadows.
+   - (a) **Paper cut-out:** layered paper with soft shadows, like a diorama seen from above. Ethan likes this one.
    - (b) **Chunky toy:** clay or vinyl-toy shapes, bold flat colors.
    - (c) **Neon ink:** dark space, glowing line art, Balatro-like CRT glow on the numbers.
    Any references you love or hate?
@@ -664,7 +690,7 @@ The full reasoning is in **[tech.md](tech.md)**. In short:
 | # | Milestone | Output | Ethan's decision |
 |---|---|---|---|
 | **M0** | Concept approval | This document | Approve, or send back notes |
-| **M1** | Art direction | **2–3 mockups, built as live scenes in the real renderer** (so they prove the tech too), each a TV frame (ship cutaway mid-ferry run, a pulse on the spine, a planet, aliens) plus a phone controller screen and the map | Pick one direction, or a mix |
+| **M1** | Art direction | **2–3 mockups, built as live scenes in the real renderer** (so they prove the tech too), each a TV frame (the close top-down ship mid-ferry run, with the camera easing in and out, a pulse on the spine, a planet, aliens) plus a phone controller screen and the map | Pick one direction, or a mix |
 | **M2** | Voice | 3–4 dispatcher voice candidates (Soundly voice designer, the same 5 test lines each), plus a babble-synth demo of 6 aliens | Pick the voice, approve the babble |
 | **M3** | Grey-box prototype | One star system with combat and ferry, 2–8 players with bots, the pulse engine, 10 modules, the shop and tug-of-war, the headless sim runner with a report | Is it fun with 2? Is it fun with 6? |
 | **M4** | Full build | Sector 1 vertical slice (final art and audio), then sectors 2–4 and bosses, then meta-progression, then tuning by simulation, then polish and launch | Playtest sign-off at each step |

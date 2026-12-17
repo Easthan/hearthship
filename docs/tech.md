@@ -4,7 +4,7 @@
 
 ---
 
-## 1. Decision (recommended, needs Ethan's OK)
+## 1. Decision (Ethan, 16 Dec: "we can try TypeScript and PixiJS for now")
 
 | Part | Choice |
 |---|---|
@@ -12,7 +12,7 @@
 | Phones | The same TypeScript codebase: a light controller app in the phone's browser |
 | Game rules | One **pure TypeScript simulation**, deterministic and seeded, shared by the TV, the bots and the headless test runner |
 | Desktop / Steam (later) | Wrap the same web build in a desktop shell (Tauri or Electron) |
-| Godot | Possible, but not chosen. See §2 for why, and for what would change that |
+| Godot | The fallback. See §2 for why it wasn't chosen and what would change that |
 
 The visual gap is **not** caused by the browser. How a game looks comes from art direction, animation, light and juice. Balatro is built on LÖVE, a small 2D framework, and gets its look from a strong palette, a CRT shader and very careful motion. §3 turns "much better" into a checklist we can test against.
 
@@ -65,6 +65,7 @@ Every screen has to pass this checklist before it ships.
 ## 4. Art pipeline
 
 - **Parts, not pictures.** Ships, rooms, crew, aliens and boss bodies are drawn as layered vector parts (base, shade, highlight, line). At load time they're baked into texture atlases at the screen's resolution. The generator assembles them (see design §9).
+- **Rooms are generated for each heading.** The top-down view shows each room's back wall, so when the ship turns, rooms are redrawn from the same parts. Turning the ship costs no extra hand drawing.
 - **Planets and space are shaders:** sphere lighting, atmosphere, clouds, rings, nebulae and parallax star layers. That gives endless variety with no extra drawing.
 - **Characters** get a 2D skeleton built from their parts, plus spring physics for secondary motion. Animations are data curves we can tune.
 - **Hand-animated moments** (boss intros, the wreck, title) can use a tool like Rive if code animation isn't enough.
