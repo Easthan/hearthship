@@ -89,7 +89,11 @@ between. The Devourer is behind you the whole way.
 4. Critic as a playtester, then fixes, then the earlier full-vision list (sectors, bosses, rooms...).
 
 ## Ethan's answers to the overview questions (17 Dec)
-- **The goal:** not sure the crew should be "going home". Open: pick a goal that serves the play.
+- **The goal (decided):** find a new home. The crew found this old spaceship and are trying to reach
+  the end of the galaxy, where a safe planet waits: the one they've seen in their dreams. Told without
+  words: the dream planet glows faintly at the far end of the galaxy map and in the lobby/loading
+  dream, and gets a little clearer each sector. Winning = landing on it. The Devourer is what's
+  chasing everyone out of the old galaxy.
 - **The pilot:** dodges hazards and gets close to alien ships and things as they come, like a real
   chase. The pilot always has something to do; flying is never just cruising.
 - **Leaving the ship:** maybe, for some things (to explore later, not core yet).
