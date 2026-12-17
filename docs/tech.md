@@ -59,13 +59,15 @@ Every screen has to pass this checklist before it ships.
 | 8 | **The phone** uses the same art direction, with big shapes, 60 fps, haptics and no scrolling. | Device test |
 | 9 | **Performance:** 60 fps at 1080p on a 5-year-old laptop's built-in graphics. 4K supported. Lower-detail tiers kick in automatically. | Automated benchmark scene |
 | 10 | **Sharp at any size.** All art comes from vectors or is drawn at 2× or more. | 4K screenshot test |
+| 11 | **Generated content never looks generated.** Everything passes the no-jank rules (design §9.8). | Validators and contact sheets |
 
 ---
 
 ## 4. Art pipeline
 
 - **Parts, not pictures.** Ships, rooms, crew, aliens and boss bodies are drawn as layered vector parts (base, shade, highlight, line). At load time they're baked into texture atlases at the screen's resolution. The generator assembles them (see design §9).
-- **Rooms are generated for each heading.** The top-down view shows each room's back wall, so when the ship turns, rooms are redrawn from the same parts. Turning the ship costs no extra hand drawing.
+- **The ship is rebuilt from parts whenever it grows:** rooms, hull outline, trims and paint, so it always reads as one ship (design §9.6).
+- **No jank:** every generated thing passes the validators and contact-sheet review in design §9.8.
 - **Planets and space are shaders:** sphere lighting, atmosphere, clouds, rings, nebulae and parallax star layers. That gives endless variety with no extra drawing.
 - **Characters** get a 2D skeleton built from their parts, plus spring physics for secondary motion. Animations are data curves we can tune.
 - **Hand-animated moments** (boss intros, the wreck, title) can use a tool like Rive if code animation isn't enough.

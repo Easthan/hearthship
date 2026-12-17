@@ -50,7 +50,7 @@ If it doesn't, we leave it out, however good it is in its own game.
 | Few must-do jobs at once, switch freely | Fun with only 2 players | The heat rule and switching | ✅ |
 | Automation as progression | Lets a small crew scale up | Automation modules | ✅ |
 | **Untimed prep phase** between rushes | Calm planning; families can talk | The shop was on a 25 s timer | ➕ **Ready-up shops**: ports are untimed, hyperspace waits for players |
-| **Building the restaurant layout** | Spatial puzzle, ownership | Spine order only | 🔁 **Room swap** at ports: move rooms to change running distances |
+| **Building the restaurant layout** | Spatial puzzle, ownership | Spine order only | 🔁 **Bolt-on rooms** placed on sockets as the ship grows, plus **room swap** at ports |
 | A blueprint choice each day | Steady new options | Shop shelf | ✅ |
 | **Cards that add difficulty for reward** | The crew picks its challenge | Nothing | 🔁 **Contracts** at sector start, picked with the tug-of-war |
 | **A walk-around HQ as the lobby** | You learn the controls while choosing settings | A plain lobby | ➕ **Hangar lobby** |
@@ -84,6 +84,6 @@ If it doesn't, we leave it out, however good it is in its own game.
 
 - **Engine:** Tune-ups, Gadgets, Crates, Refits (§6.7)
 - **Shopping:** Ready-up shops (§6.6)
-- **Run:** Shortcut lanes, Contracts (§7.2); Room swap at ports (§7.3)
+- **Run:** Shortcut lanes, Contracts (§7.2); a ship that grows with bolt-on rooms (§3.4); Room swap at ports (§7.3)
 - **Meta:** Challenges, crew XP and cosmetics, crew awards, ship log, one-tap restart (§13)
 - **Hosting a game night:** Hangar lobby, simulator room, Captain phone, Mission Control audience, Family mode, Cozy setting, hide room code (§15)
