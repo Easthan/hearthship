@@ -29,6 +29,7 @@ export default defineConfig({
         main: resolve(__dirname, "index.html"),
         flat: resolve(__dirname, "2d.html"),
         pad: resolve(__dirname, "pad.html"),
+        sound: resolve(__dirname, "sound.html"),
       },
     },
   },

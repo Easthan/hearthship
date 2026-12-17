@@ -68,3 +68,12 @@ Each helper adds a dated line here when it finishes a chunk.
   runs per crew size and skill and writes `docs/sim-report.md` (2 Normal: reach the boss 57%, win
   39%; 8 Normal wins about as often as 2). Off-design numbers and open problems (big crews idle,
   hazard stops too deadly for 2, 4 crew too easy, Catch power not built) are listed in the report.
+- 17 Dec 2026: Sound built (`mockups/src/game/audio/`, test bench `sound.html`). All synthesized
+  with Web Audio, no files: `GameAudio` reads the state and each tick's events (call `frame()`
+  after every sim step, `unlockOn(window)` once). Bead landings per power kind, the surge sweep
+  that grows with size, a climbing ding per part, the gauge leap, jump, Lance, hits, fires,
+  breaches, shorts, crank, Devourer rumble with a last-15 s swell and heartbeat, raiders, gnawing,
+  every Moth tell, crew Shout and passenger babble (formant voices), shop/fork UI, win/loss
+  stings, and generative music per phase (thinned as the Devourer nears). Voice limit, glue
+  compressor + limiter, music ducking, "Less spooky" switch. The bench's level check renders each
+  sound offline (no NaNs, nothing clips on its own); its live bot game plays the real sim.

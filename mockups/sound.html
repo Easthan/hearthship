@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hearthship sound bench</title>
+  <style>
+    body { margin: 0; background: #f3ead6; color: #2a2230; font: 500 15px Fredoka, system-ui, sans-serif; }
+    header { padding: 22px 28px 6px; }
+    h1 { margin: 0; font-size: 26px; letter-spacing: 0.5px; }
+    header p { margin: 4px 0 0; color: #6b5e57; }
+    #app { padding: 8px 28px 60px; display: grid; grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); gap: 14px; }
+    section { background: #fffaf0; border: 2px solid #2a2230; border-radius: 12px; padding: 10px 14px 14px; box-shadow: 3px 3px 0 #2a223022; }
+    h2 { margin: 0 0 6px; font-size: 16px; }
+    .note { margin: 0 0 8px; color: #6b5e57; font-size: 13px; }
+    .row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    button { font: inherit; font-size: 13px; padding: 5px 10px; border-radius: 8px; border: 1.5px solid #2a2230; background: #fdf3dc; cursor: pointer; }
+    button:hover { background: #f8e2b4; }
+    button:active { transform: translateY(1px); }
+    button.big { background: #ffd27a; font-weight: 700; }
+    label.slider { display: flex; align-items: center; gap: 6px; font-size: 13px; width: 100%; }
+    label.slider input { flex: 1; }
+    label.slider .val { width: 48px; text-align: right; font-variant-numeric: tabular-nums; }
+    label.toggle { font-size: 13px; display: flex; align-items: center; gap: 4px; margin-right: 8px; }
+    select { font: inherit; font-size: 13px; padding: 4px; border-radius: 6px; }
+    .status { width: 100%; font-size: 13px; color: #3d3550; margin-top: 6px; font-variant-numeric: tabular-nums; }
+    table.levels { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+    table.levels td, table.levels th { padding: 2px 6px; border-bottom: 1px solid #e6dcc6; text-align: left; }
+    tr.bad td { color: #b3261e; font-weight: 700; }
+    tr.quiet td { color: #9b8f86; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Hearthship sound bench</h1>
+    <p>Every sound in the game, synthesized live with Web Audio. Click anything to start.</p>
+  </header>
+  <div id="app"></div>
+  <script type="module" src="/src/game/audio/demo.ts"></script>
+</body>
+</html>
