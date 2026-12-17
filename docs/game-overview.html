@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hearthship, start to finish</title>
+<meta name="claude:search" content="A plain-language walkthrough of Hearthship, a couch co-op space roguelite played on a TV with phones as controllers. It follows one game night from the lobby to the final jump Home: flying the ship along each stretch of the journey, building the ship up with things you place, powering the jump drive, and escaping a darkness that chases you. Ends with what is built so far and open questions for shaping the game.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IM+Fell+English+SC&family=Fredoka:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6efe0,#0d0b14);--ink:light-dark(#1c1726,#f3ead8);--soft:light-dark(#5b5268,#b9aec8);--card:light-dark(#fffaf0,#17131f);--line:light-dark(#e2d6bf,#2a2338);--gold:#ffc94d;--teal:#2fb8a3;--dark:#0d0b14;--void:#3b2457}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Fredoka,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"IM Fell English SC",Georgia,serif;font-weight:400;line-height:1.08;margin:0}
+h1{font-size:clamp(40px,7vw,64px)}
+h2{font-size:clamp(30px,4.6vw,44px);margin-bottom:14px}
+h3{font-size:24px;margin-bottom:6px}
+p{margin:0 0 12px}
+a{color:inherit}
+.wrap{max-width:1100px;margin:0 auto;padding:0 20px}
+.hero{background:var(--dark);color:#f3ead8;padding:28px 0 0}
+.hero .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.05fr);gap:28px;align-items:center}
+.hero p.lede{font-size:19px;color:#d9cfe4;max-width:34em}
+.hero .tag{color:var(--gold);font-size:18px;margin:10px 0 18px}
+.hero svg{width:100%;height:auto;display:block}
+@media(max-width:820px){.hero .wrap{grid-template-columns:1fr}.hero svg{max-height:520px}}
+nav.scroll{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);display:flex;gap:6px;overflow-x:auto;padding:10px 20px;white-space:nowrap}
+nav.scroll a{flex:none;text-decoration:none;font-size:15px;padding:8px 14px;border-radius:999px;background:var(--card);border:1px solid var(--line)}
+@media(max-width:900px){nav.scroll{position:static}}
+section{padding:46px 0;border-bottom:1px solid var(--line)}
+section.night{background:var(--dark);color:#f3ead8;border:0}
+section.night .soft{color:#b9aec8}
+.soft{color:var(--soft)}
+.steps{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:10px}
+.steps li{display:grid;grid-template-columns:52px minmax(0,1fr);gap:14px;align-items:start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.steps .ic{width:52px;height:52px;border-radius:50%;display:grid;place-items:center;font:22px "IM Fell English SC",serif;background:var(--dark);color:var(--gold)}
+.steps b{display:block;font-weight:600;font-size:18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-top:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:18px}
+section.night .card{background:#17131f;border-color:#2a2338}
+.card h3{font-size:22px}
+.story p{max-width:44em}
+.story .t{font-weight:600;color:var(--teal)}
+section.night .story .t{color:var(--gold)}
+.big{font-size:20px;max-width:40em}
+.status{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:14px;margin-top:16px}
+.status ul{margin:8px 0 0;padding-left:20px}
+.status li{margin:4px 0}
+.dot{display:inline-block;width:12px;height:12px;border-radius:50%;margin-right:8px;vertical-align:middle}
+.q{counter-reset:q;list-style:none;padding:0;margin:16px 0 0;display:grid;gap:12px}
+.q li{background:var(--card);border:1px solid var(--line);border-left:6px solid var(--gold);border-radius:12px;padding:14px 16px}
+.q li b{display:block;font-size:18px;font-weight:600}
+.pill{display:inline-block;font-size:13px;padding:2px 10px;border-radius:999px;background:var(--void);color:#f3ead8;margin-left:6px;vertical-align:2px}
+footer{padding:30px 0 50px;font-size:14px}
+</style>
+</head>
+<body>
+
+<header class="hero">
+  <div class="wrap">
+    <div>
+      <h1>Hearthship, start to finish</h1>
+      <p class="tag">A couch co-op journey home, one step ahead of the dark.</p>
+      <p class="lede">2 to 8 people on one couch. The TV shows your tiny ship from above with its roof off. Everyone's phone is a two-thumb controller. Together you fly the ship across the galaxy, build it up as you go, and keep its jump drive charged, because something enormous and dark is coming up behind you.</p>
+      <p class="lede">This page walks through one whole game night the way it's meant to feel, then says honestly what's built, what's planned, and where your ideas matter most.</p>
+    </div>
+    <svg viewBox="0 0 420 560" role="img" aria-label="A winding route up the screen: the ship near the bottom, the Devourer's darkness behind it, places to visit along the sides and the jump beacon at the top">
+      <defs>
+        <linearGradient id="dv" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#000"/><stop offset=".55" stop-color="#2a1640"/><stop offset="1" stop-color="#2a1640" stop-opacity="0"/></linearGradient>
+        <radialGradient id="bc" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff6c8"/><stop offset=".4" stop-color="#ffc94d"/><stop offset="1" stop-color="#ffc94d" stop-opacity="0"/></radialGradient>
+        <radialGradient id="pl" cx=".35" cy=".35" r=".7"><stop offset="0" stop-color="#8fd6c4"/><stop offset="1" stop-color="#245a63"/></radialGradient>
+      </defs>
+      <rect width="420" height="560" fill="#0d0b14"/>
+      <g fill="#f3ead8" opacity=".7"><circle cx="30" cy="40" r="1.4"/><circle cx="390" cy="90" r="1.2"/><circle cx="120" cy="150" r="1"/><circle cx="350" cy="230" r="1.5"/><circle cx="60" cy="300" r="1.1"/><circle cx="250" cy="60" r="1"/><circle cx="400" cy="380" r="1.2"/><circle cx="20" cy="420" r="1"/><circle cx="300" cy="140" r="1"/><circle cx="170" cy="30" r="1.3"/></g>
+      <circle cx="355" cy="470" r="60" fill="url(#pl)"/><path d="M300 470c25 12 85 12 110 0" stroke="#d9cfe4" stroke-opacity=".4" fill="none" stroke-width="3"/>
+      <path d="M210 560 C 150 470, 270 400, 210 320 S 150 170, 220 60" stroke="#f3ead8" stroke-opacity=".22" stroke-width="54" fill="none" stroke-linecap="round"/>
+      <path d="M210 560 C 150 470, 270 400, 210 320 S 150 170, 220 60" stroke="#ffc94d" stroke-opacity=".55" stroke-width="2.5" stroke-dasharray="2 10" fill="none" stroke-linecap="round"/>
+      <circle cx="220" cy="54" r="44" fill="url(#bc)"/><path d="M220 36l9 18-9 18-9-18z" fill="#fff6c8"/>
+      <g transform="translate(95 250)"><circle r="22" fill="#2b2436"/><g fill="#c9b79c"><rect x="-12" y="-6" width="8" height="5" rx="1" transform="rotate(20)"/><rect x="3" y="-10" width="7" height="4" rx="1"/><rect x="-2" y="6" width="9" height="5" rx="1" transform="rotate(-15)"/></g></g>
+      <g transform="translate(318 300)"><ellipse rx="44" ry="17" fill="#6fa8d8"/><circle cx="30" cy="-3" r="3" fill="#0d0b14"/><path d="M-44 0l-18-12v24z" fill="#6fa8d8"/><g fill="none" stroke="#9fd1ff" stroke-opacity=".6" stroke-width="2"><path d="M50 -20a30 30 0 0 1 0 40"/><path d="M60 -28a40 40 0 0 1 0 56"/></g></g>
+      <g transform="translate(120 130)"><circle r="16" fill="#e6dccb"/><circle r="9" fill="#9fd1ff" opacity=".8"/><circle cy="-22" r="4" fill="#ff6b6b"/></g>
+      <g transform="translate(320 150)"><path d="M0 0 L60 -40" stroke="#9fe7ff" stroke-opacity=".35" stroke-width="12" stroke-linecap="round"/><circle r="9" fill="#e9fbff"/></g>
+      <g transform="translate(200 470)"><path d="M0 -34 C14 -28 18 -10 18 6 L18 30 L-18 30 L-18 6 C-18 -10 -14 -28 0 -34z" fill="#efe4cf" stroke="#1c1726" stroke-width="3"/><rect x="-11" y="-6" width="22" height="26" rx="3" fill="#c9b79c"/><circle cx="-5" cy="6" r="3.5" fill="#ff6fae"/><circle cx="5" cy="12" r="3.5" fill="#2f55e0"/><path d="M-10 30 l-4 16 M10 30 l4 16" stroke="#ffb347" stroke-width="5" stroke-linecap="round"/></g>
+      <rect y="470" width="420" height="90" fill="url(#dv)"/>
+      <path d="M0 520 C 60 500, 110 530, 170 508 S 300 520, 420 500 L420 560 L0 560z" fill="#000" opacity=".85"/>
+    </svg>
+  </div>
+</header>
+
+<nav class="scroll" aria-label="Sections">
+  <a href="#night">A game night</a><a href="#stretch">One stretch, minute by minute</a><a href="#jobs">What you do</a><a href="#build">Building the ship</a><a href="#power">Power and the jump</a><a href="#dark">The Devourer</a><a href="#places">Places</a><a href="#bosses">Bosses</a><a href="#runs">Between runs</a><a href="#crew">2 vs 8 players</a><a href="#now">Built so far</a><a href="#questions">Your call</a>
+</nav>
+
+<section id="night"><div class="wrap">
+  <h2>A game night, start to finish</h2>
+  <p class="big">A run is about 35 minutes. It can really fail, and that's fine: you'll want to go again.</p>
+  <ol class="steps">
+    <li><span class="ic">1</span><div><b>Gather round</b>The PC is plugged into the TV. Everyone opens the controller app (or grabs a real gamepad) and joins. You each make your character: a little gumdrop crew member in your color, with a hat or scarf. Empty spots can be filled with robot crew.</div></li>
+    <li><span class="ic">2</span><div><b>A small, generated ship</b>Every run starts with a different little ship: a nose with the helm, a hold with the Core (the ship's heart) and the jump lever, and bare floor. A crate of starter gear sits on the delivery pad: a gun, a hatch, a crank, an ammo crate. You carry each piece and put it where you want. Your first decision is your floor plan.</div></li>
+    <li><span class="ic">3</span><div><b>Stretch one: calm</b>The ship drifts into a quiet star system. Someone takes the helm and flies. Places to visit appear along the route. The jump beacon waits at the far end, and the Devourer is somewhere behind you.</div></li>
+    <li><span class="ic">4</span><div><b>Jump</b>Fill the jump drive, reach the beacon, pull the lever together. Stars streak past.</div></li>
+    <li><span class="ic">5</span><div><b>Build break</b>Hyperspace is calm and untimed. New things arrive as boxes: one is free, others cost scrap. You carry them in, place them, rearrange, bolt a new section onto the hull. When everyone taps Ready, you go on.</div></li>
+    <li><span class="ic">6</span><div><b>Pick the road</b>Two or three routes open ahead. Everyone pushes their stick and the ship's nose turns toward the sum of all sticks. Parents can visibly let a kid win.</div></li>
+    <li><span class="ic">7</span><div><b>More stretches, a port, a boss</b>Each sector is a few stretches, a port (repairs, a bigger shop), then a boss that's bigger than the screen. Four sectors, each its own kind of space.</div></li>
+    <li><span class="ic">8</span><div><b>Home, or the wreck</b>Reach Home and you win. Hit zero hull and the ship breaks apart along its power line while escape pods tumble into the dark. Either way you get a picture card of your journey: the route, the ship you built, who did what.</div></li>
+    <li><span class="ic">9</span><div><b>Back to the Junkyard</b>Whatever blueprints you found come home with you and make the next run go further. "Same crew, new run" is one tap.</div></li>
+  </ol>
+</div></section>
+
+<section id="stretch" class="night"><div class="wrap story">
+  <h2>One stretch, minute by minute</h2>
+  <p class="soft">Mia is 9. She's playing with her dad. It's their second run, stretch two.</p>
+  <p><span class="t">0:00</span> The jump flash fades. The ship coasts into a pink nebula. On the TV, little icons glow at the screen edges: a comet up and to the left, a passenger pod on the right, a cluster of glinting scrap straight ahead. Behind them, at the bottom of the screen, the stars are going out one by one.</p>
+  <p><span class="t">0:10</span> Dad grabs the helm. His stick flies the ship: it drifts where he points, with a bit of weight to it. Mia runs to the hatch she placed by the left wall last break.</p>
+  <p><span class="t">0:25</span> They glide through the scrap cloud. Mia holds the button and bits of junk tumble in through the hatch. Each one makes a little white bead of power that zips to the Core. A nut of scrap pops out too. Her phone ticks in her hand.</p>
+  <p><span class="t">0:50</span> The pod. Dad lines the hatch up beside it ("closer... closer..."). Mia opens up and a small, round alien hops aboard with a thought bubble: a snack. She grabs one from the shelf, carries it over, and it bounces happily. It points at a planet ahead: that's where it wants off.</p>
+  <p><span class="t">1:20</span> The Core is glowing. It surges: a bright braid of colors climbs the power line, every part on it lights up in turn, and the jump gauge leaps. Everyone cheers.</p>
+  <p><span class="t">1:45</span> Two pirate skiffs peel out of an asteroid and come after them. Dad: "Mia, gun!" She runs to it, aims with the stick, holds to fire. One skiff bursts. A stray shot dents the hull and starts a small fire by the crank. Dad hops off the helm for three seconds, puts it out, and is back.</p>
+  <p><span class="t">2:30</span> They drop the passenger at its planet (a tip of scrap), and the gauge is full. The beacon is up ahead, and the dark is noticeably closer. Dad burns the engines. Mia stands on the lever.</p>
+  <p><span class="t">2:50</span> They reach the beacon. Mia pulls. Jump.</p>
+  <p class="soft">The beats to aim for: a choice of where to go, a two-person moment (line it up and open the hatch), a scare that's fixable, a big surge, a race to the finish.</p>
+</div></section>
+
+<section id="jobs"><div class="wrap">
+  <h2>What you actually do</h2>
+  <p class="big">There are no seats and no roles. Anyone can do anything: walk up, tap to take it, hold to work, walk away to let go. Like PlateUp, a crew splits the work by itself.</p>
+  <div class="grid">
+    <div class="card"><h3>Fly</h3>Take the helm and your stick flies the ship. Choose detours, line up the hatch with a pod, chase a comet, dodge rocks, outrun pirates, race the dark to the beacon.</div>
+    <div class="card"><h3>Shoot</h3>Take a gun: the stick aims, hold to fire. Break ore rocks, chase off pirates, knock off leeches. Guns run out of shells, so someone carries ammo.</div>
+    <div class="card"><h3>Catch and board</h3>At a hatch, hold to catch drifting scrap, let passengers on, drop them off, trade with a trader's stall.</div>
+    <div class="card"><h3>Carry</h3>Shells to the guns, snacks to passengers, patch plates to dents, power cells to the systems that need them. You carry one thing at a time.</div>
+    <div class="card"><h3>Keep it running</h3>Crank the reactor back into the green, hold the Core to send a surge at the right moment, pull the jump lever.</div>
+    <div class="card"><h3>Fix</h3>Put out a fire, weld a dent, zap a short. Always a one-person job, never a pile-up.</div>
+  </div>
+  <p class="soft" style="margin-top:14px">The controller: a floating stick under your left thumb, one big button under your right whose picture changes with what you'll do (a hand, a crate, a crosshair, a wheel, a crank, a lever), and a small Shout button that makes your character hop and babble. Your phone buzzes when something happens to you.</p>
+</div></section>
+
+<section id="build"><div class="wrap">
+  <h2>Building your ship</h2>
+  <p class="big">The ship is yours. Nothing is on board that you didn't put there.</p>
+  <div class="grid">
+    <div class="card"><h3>Inside things</h3>Guns and hatches go on the walls. Cranks, ammo crates, snack shelves, patch bins, lamps, bunks and power sockets go on the floor. Pick anything up and move it later. Short walks between things that work together are the puzzle: ammo next to the gun, snacks next to the hatch.</div>
+    <div class="card"><h3>Add-ons</h3>Bolt-on sections that grow the ship: a gun bay, a cargo hold, a lounge, an engine pod, a lamp mast, a hatch bay, more floor. You salvage them from places along the route, buy them from traders, or pick them in a build break. Carry one to the hull, see where it will snap on, press. The hull joins up so it's always one ship.</div>
+    <div class="card"><h3>Parts on the power line</h3>Little gadgets that sit along the line from the Core to the jump drive: a crackling spark plug, a spinning lucky rivet, a sloshing cupholder. Each one boosts your surges in its own way, in order.</div>
+    <div class="card"><h3>All generated</h3>The starting ship, every add-on and every piece of scenery is built from parts, so no two runs' ships look alike. By the end of a good run, your little wreck is a big, strange, lit-up ship that tells the story of the trip.</div>
+  </div>
+</div></section>
+
+<section id="power" class="night"><div class="wrap">
+  <h2>Power and the jump</h2>
+  <p class="big">Everything useful you do makes a bead of power that flies to the Core. You can see who's been busy by its color.</p>
+  <div class="grid">
+    <div class="card"><h3>Beads</h3>Gold diamonds from hits, teal spheres from cranking, green cubes from deliveries, orange stars from repairs, sky-blue rings from dodges, white shards from catches, a striped heart when two people finish something together.</div>
+    <div class="card"><h3>Surges</h3>Every 15 seconds, or when someone holds the Core, the stored power surges up the line. Mixed colors surge harder. Each part it passes lights up and makes it bigger. The jump gauge leaps with a rising sound. This is the Balatro moment, and there's no math on screen.</div>
+    <div class="card"><h3>Scrap</h3>The only money. You get it from places, tips and finishing a stretch quickly. You spend it in build breaks and at ports.</div>
+  </div>
+</div></section>
+
+<section id="dark"><div class="wrap">
+  <h2>The Devourer</h2>
+  <p class="big">A wall of living darkness that sweeps along the route behind you. It isn't cute. You hear it before you see it: the music thins, stars go out at the edge of the screen, the hull creaks.</p>
+  <p>It sets the pace you can see. Explore every detour and it gets close; skip things and you're safe but weaker. If it catches you, it takes a bite out of the hull and you're flung through the jump anyway. Most runs end because the ship got worn down over several bites and fights, not in one moment.</p>
+  <p class="soft">Cozy and funny in the lamp light, a little scary in the dark. A "less spooky" setting is planned for small kids.</p>
+</div></section>
+
+<section id="places"><div class="wrap">
+  <h2>Places along the route</h2>
+  <p class="big">Every place has simple, readable rules. No written stories, just situations.</p>
+  <div class="grid">
+    <div class="card"><h3>Scrap cloud</h3>Fly through slowly while someone catches at the hatch.</div>
+    <div class="card"><h3>Ore rock</h3>Park beside it, shoot it apart, catch the chunks.</div>
+    <div class="card"><h3>Passenger pod</h3>Pull alongside, let them in, feed them, drop them at the planet they point to. Happy passengers tip.</div>
+    <div class="card"><h3>Trader</h3>Dock at their stall: repairs and a few things to buy on the spot.</div>
+    <div class="card"><h3>Comet</h3>Chase its tail for a shower of sparks to catch.</div>
+    <div class="card"><h3>Space whale</h3>Fly alongside at its pace and it sings power into your ship.</div>
+    <div class="card"><h3>Pirates</h3>They come out to meet you. Fight, dodge, or outrun them.</div>
+    <div class="card"><h3>Nebula</h3>Lamps dim, power goes further. A gamble.</div>
+  </div>
+  <p class="soft" style="margin-top:14px">Planned rarer ones: a golden comet, a black hole shortcut, a royal passenger, a rival crew racing you, a lighthouse that pushes the dark back, derelicts to board with head lamps.</p>
+</div></section>
+
+<section id="bosses" class="night"><div class="wrap">
+  <h2>Bosses</h2>
+  <p class="big">At the end of each sector, something bigger than the screen. Every surge fires your jump drive's beam into it, so beating a boss is about powering up and timing your surges for when it's open.</p>
+  <div class="grid">
+    <div class="card"><h3>The Lantern Moth</h3><span class="soft">Sector 1. Built.</span><br>A huge moth drawn to your engine glow. Her eyes open when she lunges, so surge then. She sheds dust that darkens rooms, and finally grabs the ship: one person burns the engines while another cuts her off.</div>
+    <div class="card"><h3>Old Harbor</h3><span class="soft">Sector 2. Planned.</span><br>A derelict port whose cranes reach in from off-screen.</div>
+    <div class="card"><h3>The Hollow Choir</h3><span class="soft">Sector 4. Planned.</span><br>A singing crystal thing; the last guard before the run Home.</div>
+  </div>
+  <p class="soft" style="margin-top:14px">Rules every boss follows: you can always see and hear an attack coming, nothing needs mashing, no instant failure from one mistake, and each phase changes what you do.</p>
+</div></section>
+
+<section id="runs"><div class="wrap">
+  <h2>Between runs</h2>
+  <div class="grid">
+    <div class="card"><h3>The Junkyard</h3>Your home base. Blueprints found during runs are kept forever and add new add-ons, guns, parts and places to future runs. A few upgrade your starting ship.</div>
+    <div class="card"><h3>Ships and captains</h3>Different starting ships play differently (a fast hot rod, a bus with a lounge, a hedgehog with two guns). A captain adds one rule twist to a run.</div>
+    <div class="card"><h3>Your journey</h3>Every run is kept as a logbook page: the ship's name and final shape, the route, the scars, and an award for each player (Fire Chief, Smooth Pilot, Best Host).</div>
+  </div>
+</div></section>
+
+<section id="crew" class="night"><div class="wrap">
+  <h2>With 2 players, and with 8</h2>
+  <div class="grid">
+    <div class="card"><h3>2 players</h3>Close and cozy. Usually one flies while the other does everything else, and you swap. Only 2 or 3 things ever need you at once; the rest can wait or be automated with parts.</div>
+    <div class="card"><h3>4 to 5</h3>The sweet spot. One flies, one guns, one catches and carries, one keeps the Core happy.</div>
+    <div class="card"><h3>6 to 8</h3>A bigger ship from the start, more passengers, more two-person moments, and a comedy of bumping. Problems scale so it's never 8 people and 1 job.</div>
+  </div>
+</div></section>
+
+<section id="now"><div class="wrap">
+  <h2>What's actually built today</h2>
+  <div class="status">
+    <div class="card"><h3><span class="dot" style="background:#2fb8a3"></span>Playable</h3><ul>
+      <li>The phone controller app (through Expo Go), game controllers on the PC, and the web controller as a backup</li>
+      <li>Joining, robot crew, the build break with boxes you carry and place</li>
+      <li>Flying the ship freely around a system, places to visit, the Devourer front</li>
+      <li>Power beads, surges, parts, the jump, scrap</li>
+      <li>Fires, dents and shorts, pirates, passengers</li>
+      <li>Sector 1 with the Lantern Moth, wreck and win cards</li>
+      <li>All the sound, synthesized</li>
+      <li>A test runner that plays hundreds of runs to check balance</li>
+    </ul></div>
+    <div class="card"><h3><span class="dot" style="background:#ffc94d"></span>Being built now</h3><ul>
+      <li>Each system as a stretch of the journey: a route with the beacon at the far end and the dark behind</li>
+      <li>Add-ons you bolt onto the hull during the run</li>
+      <li>A generated ship, generated add-on looks and scenery</li>
+      <li>The critic's fixes: nothing drawn through the hull, no hidden busywork, a bigger ship for big crews</li>
+    </ul></div>
+    <div class="card"><h3><span class="dot" style="background:#6b5a85"></span>Planned, not started</h3><ul>
+      <li>Sectors 2 to 4, their bosses, the final run Home</li>
+      <li>More weapons (harpoon, flak, chain lightning, mines)</li>
+      <li>Derelicts, rare moments, contracts, shortcuts</li>
+      <li>The Junkyard, blueprints, starting ships, captains</li>
+      <li>Generated aliens and their babble lines, the dispatcher's voice</li>
+      <li>Saving a run, settings, accessibility options</li>
+    </ul></div>
+  </div>
+</div></section>
+
+<section id="questions"><div class="wrap">
+  <h2>Where your call matters most</h2>
+  <p class="big">These are the parts I've been filling in from references. Your answers will shape the game more than anything else right now.</p>
+  <ol class="q">
+    <li><b>Who are we, and why are we going Home?</b>Right now the crew is a family in a junk ship fleeing a darkness, with no more why than that. A light reason (a lost home planet, a delivery job, a lighthouse keeper's family) could tie the journey together without written stories.</li>
+    <li><b>What does the pilot do on a quiet straight?</b>Flying is the adventure, but cruising between places could be dull for whoever holds the wheel. Options: hazards across the path, something to collect while flying, or the pilot is free to hop off while the ship coasts.</li>
+    <li><b>Do we ever leave the ship?</b>The design has boarding derelicts with head lamps. A tethered spacewalk, landing a little shuttle on a planet, or none of it at all.</li>
+    <li><b>How should winning feel?</b>Reaching Home: a big ending, a cozy harbor, the ship you built parked among others. And what pulls a family back for "one more run"?</li>
+    <li><b>What should make the room laugh or shout?</b>Bumping, passengers with silly needs, the stick tug-of-war, a pet on board, a crew member getting sucked toward the hatch? The moments you picture telling someone about later.</li>
+    <li><b>How hard?</b>Today's aim is that a parent and child win about half their sector-1 attempts, and a whole run home takes several tries. Too soft, too hard, or right?</li>
+    <li><b>Does the ship's growth have a direction?</b>Free-form building, or a few "kinds" of ship you lean into (a trader, a gunboat, a passenger liner) that change how you play?</li>
+  </ol>
+  <p class="soft" style="margin-top:16px">Ideas I think could be really cool, if they fit your picture: hitchhikers you rescue who become robot crew; a ship pet that wanders and needs feeding; scars and patches that stay visible all run; a postcard of your finished ship at the end; a stretch where the lights go out and only lamps you placed show the inside.</p>
+</div></section>
+
+<footer><div class="wrap soft">Hearthship design overview, written from the design doc and the redesign after the first family playtest (17 Dec). Details change as the prototype is played.</div></footer>
+</body>
+</html>
