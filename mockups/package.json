@@ -11,7 +11,9 @@
     "@fontsource/baloo-2": "^5.3.1",
     "@fontsource/fredoka": "^5.3.1",
     "@fontsource/im-fell-english-sc": "^5.3.1",
-    "pixi.js": "^8.23.0"
+    "@types/three": "^0.187.0",
+    "pixi.js": "^8.23.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "typescript": "~5.9.3",

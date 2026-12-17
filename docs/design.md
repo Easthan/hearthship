@@ -22,12 +22,13 @@
 - **One dispatcher voice**, sparse and recorded. Everyone else babbles in generated gibberish.
 - **Bosses** are built from parts, use every role, have readable tells, never use mash buttons, and must pass a "nobody idle" simulation check.
 - **Tuned by simulation:** a deterministic, seeded sim runs both the game and thousands of headless bot runs.
-- **Look:** really polished, fairly detailed and stylized, **far above Yap Trap**, and chosen above all for how well it fits procedural parts, darkness and lamp light. There is a testable visual bar ([tech.md §3](tech.md)). Claude mocks up 3 directions and Ethan picks by eye.
+- **Look:** really polished, fairly detailed and stylized, **far above Yap Trap**, and chosen above all for how well it fits procedural parts, darkness and lamp light. There is a testable visual bar ([tech.md §3](tech.md)). Of the 3 mocked-up directions, Ethan picked the **inked storybook** look (16 Dec), and it's now being tried in **top-down 3D** (an angled camera like PlateUp, cel shading, ink outlines, hatching, paper grain).
 - **Clean screens:** no subheadings, labels or explanatory text on the TV. Icons, numbers and the world itself do the talking.
 - **View:** close and top-down, like PlateUp. The whole ship fills the TV with its roof off, always facing up, and the action comes to the ship. The galaxy map is only a quick overview (§3.1).
 - **The ship grows** during a run. It starts as a janky two-room wreck, and the point of a run is to keep it alive and keep expanding it: new rooms, engines, lamps, armor and weapons (§3.3–3.4). The variety lives in the planets, the terrain, the events, the ship and the crew (§3.2).
 - **Your journey.** You name your ship and make your own characters (saved on your phone). Everything else is generated under strict no-jank rules, so no two journeys are the same, and each one is kept in the Logbook (§9.7–9.8, §13).
-- **Engine (Ethan: "try it for now"):** TypeScript + PixiJS for the TV, the same codebase for phones, one shared deterministic simulation. Godot stays the fallback ([tech.md §2](tech.md)).
+- **Engine (Ethan: "try it for now"):** TypeScript in the browser, the same codebase for phones, one shared deterministic simulation. The 2D mockups use PixiJS; the 3D test uses Three.js. Godot stays the fallback ([tech.md §1–2](tech.md)).
+- **Host hardware:** the game targets a PC or laptop driving the TV (HDMI or casting). It is **not** held back to fit Fire Stick-class devices.
 - **Checked against PlateUp, Balatro and Jackbox** ([benchmarks.md](benchmarks.md)). Every feature must feed Charge, scrap, the Devourer or the crew.
 - **Order of work:** concept approval, then art mockups, then voice samples, then a grey-box prototype, then the full build.
 - **Separate from Yap Trap.** Nothing is based on it: no code, art, look, names, tech choices or hosting. Never hosted on ethanstirnemann.com.
@@ -528,7 +529,7 @@ The library in §8.1. It is generated per sector, then checked by the "nobody id
 
 ### 9.7 Your crew character (player customization)
 - **Made on your phone** in the Junkyard or at ports (never mid-stop), in under 30 seconds. **Saved on the phone,** so your character comes with you to any TV.
-- **Parts:** body shape, head, face (eyes, mouth, brows), hair or helmet or hat, suit color and pattern, an accessory (backpack, scarf, antenna), and **your own babble voice** (pitch and style) for the little noises your character makes.
+- **One simple body for everyone,** like PlateUp or Among Us: a bean-shaped astronaut with a visor. You're told apart by **suit color** and **accessories** (hats, scarves, antennas, bows, headphones, goggles, sprouts and more), plus **your own babble voice** (pitch and style) for the little noises your character makes. Keeping the body simple means every combination looks good.
 - A **dice button** gives a random, good-looking start. More parts unlock with crew XP (§13).
 - **Always readable:** every part is designed to fit every other part, and your player color always shows as a clear band on your suit and a ring under your feet.
 - **Name:** pick from generated names, or type one (filtered in Family mode).

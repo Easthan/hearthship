@@ -1,6 +1,10 @@
+import { resolve } from "node:path";
 import { defineConfig } from "vite";
 
 export default defineConfig({
   base: "./",
-  build: { outDir: "dist", assetsInlineLimit: 0, chunkSizeWarningLimit: 2000 },
+  build: {
+    outDir: "dist",
+    rollupOptions: { input: { main: resolve(__dirname, "index.html"), flat: resolve(__dirname, "2d.html") } },
+  },
 });

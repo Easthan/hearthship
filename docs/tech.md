@@ -14,6 +14,8 @@
 | Desktop / Steam (later) | Wrap the same web build in a desktop shell (Tauri or Electron) |
 | Godot | The fallback. See §2 for why it wasn't chosen and what would change that |
 
+**Update (16 Dec):** Ethan picked the inked storybook look and asked to try it in **top-down 3D**. The 3D test uses **Three.js** (WebGL 2): cel-shaded materials, real lamp light and shadows, and one full-screen ink pass that draws outlines (with a slight hand-drawn wobble), hatches the shadows and adds paper grain. The host is assumed to be a PC or laptop driving the TV, not a Fire Stick-class device. If 3D wins, Three.js replaces PixiJS on the TV; phones can stay 2D.
+
 The visual gap is **not** caused by the browser. How a game looks comes from art direction, animation, light and juice. Balatro is built on LÖVE, a small 2D framework, and gets its look from a strong palette, a CRT shader and very careful motion. §3 turns "much better" into a checklist we can test against.
 
 ---

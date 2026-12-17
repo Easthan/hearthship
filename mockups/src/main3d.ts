@@ -1,0 +1,61 @@
+import "@fontsource/im-fell-english-sc/400.css";
+import * as THREE from "three";
+import { InkPipeline } from "./three/ink";
+import { CrewView, Hud, TVView, View } from "./three/scenes";
+
+const W = 1920, H = 1080;
+
+async function start() {
+  await document.fonts.load('400 64px "IM Fell English SC"').catch(() => undefined);
+  const params = new URLSearchParams(location.search);
+  const stage = document.getElementById("stage")!;
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  stage.appendChild(renderer.domElement);
+  const ink = new InkPipeline(renderer);
+
+  let viewName = params.get("view") === "crew" ? "crew" : "tv";
+  let view: View;
+  let hud: Hud | null = null;
+  const build = () => {
+    hud?.el.remove();
+    hud = null;
+    if (viewName === "tv") { hud = new Hud(stage); view = new TVView(hud); }
+    else view = new CrewView();
+    ink.uniforms.devourAmt.value = view.devour ? 1 : 0;
+    document.querySelectorAll<HTMLButtonElement>("#bar button").forEach((b) => b.classList.toggle("on", b.dataset.view === viewName));
+    try { const u = new URL(location.href); u.searchParams.set("view", viewName); history.replaceState(null, "", u); } catch { /* sandboxed */ }
+  };
+  document.querySelectorAll<HTMLButtonElement>("#bar button").forEach((b) => { b.onclick = () => { viewName = b.dataset.view!; build(); }; });
+  if (params.get("ui") === "0") document.getElementById("bar")!.style.display = "none";
+
+  // ?crop=x,y,w zooms into a part of the frame (for reviewing detail).
+  const crop = params.get("crop")?.split(",").map(Number);
+  const fit = () => {
+    let s = Math.min(innerWidth / W, innerHeight / H), ox = (innerWidth - W * s) / 2, oy = (innerHeight - H * s) / 2;
+    if (crop) { s = innerWidth / crop[2]; ox = -crop[0] * s; oy = -crop[1] * s; }
+    stage.style.transform = `translate(${ox}px, ${oy}px) scale(${s})`;
+    renderer.setPixelRatio(Math.min(crop ? 3 : 1.5, s * (devicePixelRatio || 1)));
+    renderer.setSize(W, H, false);
+    const v = renderer.getDrawingBufferSize(new THREE.Vector2());
+    ink.setSize(v.x, v.y);
+  };
+  addEventListener("resize", fit);
+  build();
+  fit();
+
+  let t = 0;
+  const fixed = Number(params.get("t") || 0);
+  if (fixed) for (let i = 0; i < Math.round(fixed * 30); i++) view!.update(i / 30, 1 / 30);
+  t = fixed;
+  const clock = new THREE.Clock();
+  renderer.setAnimationLoop(() => {
+    const dt = Math.min(0.05, clock.getDelta());
+    t += dt;
+    view.update(t, dt);
+    ink.render(view.scene, view.camera, t);
+  });
+}
+
+start();

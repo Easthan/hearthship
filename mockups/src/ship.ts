@@ -22,9 +22,9 @@ export const SHIP = {
   holdCenter: { x: 880, y: 680 },
 };
 
-const HULL = [690, 470, 752, 470, 752, 292, 788, 228, 838, 186, 880, 170, 922, 186, 972, 228, 1008, 292, 1008, 470,
+export const HULL = [690, 470, 752, 470, 752, 292, 788, 228, 838, 186, 880, 170, 922, 186, 972, 228, 1008, 292, 1008, 470,
   1070, 470, 1086, 496, 1086, 858, 1062, 890, 700, 890, 674, 862, 674, 500];
-const COCKPIT_FLOOR = [774, 486, 774, 302, 806, 250, 850, 212, 880, 200, 910, 212, 954, 250, 986, 302, 986, 486];
+export const COCKPIT_FLOOR = [774, 486, 774, 302, 806, 250, 850, 212, 880, 200, 910, 212, 954, 250, 986, 302, 986, 486];
 
 /** Layers, bottom to top. Each layer gets its own shadows, so props shadow the floor but not the reverse. */
 export function shipLayers(): Shape[][] {
