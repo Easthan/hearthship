@@ -1,0 +1,322 @@
+// The host page (game.html): runs on the PC and is shown on the TV. Runs the rules at a fixed
+// 60 Hz (an accumulator, independent of the render rate), fills empty crew slots with bots,
+// takes phones' thumbs through the dev-server relay, plays the sound, and draws the state with
+// the inked-storybook renderer at 1920x1080 scaled to fit.
+//
+// URL:   game.html                     lobby; phones join at the address on screen
+//        ?bots=4                       four bots play a whole run by themselves (no phones needed)
+//        &level=easy|normal|hard       their skill        &seed=7     a fixed run
+//        &at=stop|shop|fork|port|boss|won|lost            start straight in that phase
+//        &speed=2                      run the game faster     &shake=0   no screen shake
+// Hooks: window.hs.step(seconds)       advance the game by hand and draw one frame (the built-in
+//                                      browser pane doesn't animate while it's hidden)
+//        window.hs.state               the game state         hs.at("boss")  jump to a phase
+// Keys:  in the lobby B adds a bot, Backspace removes one; arrows/WASD + Space (+ E to shout,
+//        R ready) let someone at the PC play too.
+import "@fontsource/im-fell-english-sc/400.css";
+import "@fontsource/fredoka/600.css";
+import * as THREE from "three";
+import { InkPipeline } from "../three/ink";
+import { GameAudio } from "./audio/index.ts";
+import { makeBrain, makeTeam, teamInputs } from "./bots.ts";
+import type { Team } from "./bots.ts";
+import { Host } from "./net/host.ts";
+import { addCrew, newGame, setControl, startRun, step } from "./sim/index.ts";
+import { end } from "./sim/flow.ts";
+import { T } from "./sim/tuning.ts";
+import { NO_INPUT } from "./sim/types.ts";
+import type { BotLevel, CrewSpec, GameState, Input } from "./sim/types.ts";
+import { ACCESSORIES } from "./view/crew";
+import { GameView } from "./view/index";
+
+const W = 1920, H = 1080;
+const params = new URLSearchParams(location.search);
+const LEVELS: BotLevel[] = ["easy", "normal", "hard"];
+const num = (k: string, d: number) => { const v = Number(params.get(k)); return Number.isFinite(v) && params.has(k) ? v : d; };
+
+let seed = num("seed", Math.floor(Math.random() * 1e6));
+let botLevel: BotLevel = LEVELS.includes(params.get("level") as BotLevel) ? params.get("level") as BotLevel : "normal";
+const autoBots = Math.max(0, Math.min(8, num("bots", 0)));
+const speed = Math.max(0.1, Math.min(8, num("speed", 1)));
+
+// ------------------------------------------------------------------ the game and who drives whom
+
+let s: GameState;
+let team: Team;
+/** Crew drawn as crew robots: filler bots and the stand-ins of a ?bots= run. */
+const robots = new Set<number>();
+/** Crew that belong to a person (a phone or the keyboard), even while a bot minds them. */
+const people = new Set<number>();
+let kbCrew = -1;
+let againHold = 0;
+let fastForward = false;
+
+function brainFor(id: number, level = botLevel) {
+  team.brains = team.brains.filter((b) => b.crew !== id);
+  team.brains.push(makeBrain(s.crew[id], seed + id, level));
+}
+const dropBrain = (id: number) => { team.brains = team.brains.filter((b) => b.crew !== id); };
+
+/** A fresh game. `specs` keeps the same crew (colors, people, bots) for "fly again". */
+function newRun(specs?: CrewSpec[]) {
+  s = newGame({ seed, crew: specs ?? [] });
+  team = makeTeam(s, seed, []);
+  if (!specs) {
+    robots.clear();
+    // ?bots=N: stand-ins that play like people (they shop and steer the fork) but look like robots.
+    for (let i = 0; i < autoBots; i++) {
+      const id = addCrew(s, { control: "human", botLevel });
+      robots.add(id);
+    }
+  }
+  for (const c of s.crew) if (robots.has(c.id) || (c.control === "bot")) brainFor(c.id, c.botLevel ?? botLevel);
+  againHold = 0;
+}
+
+newRun();
+
+// ------------------------------------------------------------------ phones
+
+const host = new Host({
+  state: () => s,
+  join: (id) => joinCrew(id),
+  dropped: (crew, gone) => {
+    if (!s.crew[crew]) return;
+    if (gone) { setControl(s, crew, "bot", botLevel); brainFor(crew); }
+    else { setControl(s, crew, "human"); dropBrain(crew); }
+  },
+  accessory: (crew) => ACCESSORIES[crew % 8],
+  hold: (crew) => holdOf(crew),
+});
+
+/** A person wants to play: a new crew member in the lobby, or take over a bot's spot mid-run. */
+function joinCrew(_who: string): number {
+  if (s.phase === "lobby" && s.crew.length < 8) {
+    const id = addCrew(s, { control: "human" });
+    people.add(id);
+    return id;
+  }
+  const bot = s.crew.find((c) => robots.has(c.id));
+  if (!bot) return -1;
+  robots.delete(bot.id);
+  people.add(bot.id);
+  setControl(s, bot.id, "human");
+  dropBrain(bot.id);
+  return bot.id;
+}
+
+/** 0..1: the hold in progress that this crew member's phone should show. */
+function holdOf(crew: number) {
+  const c = s.crew[crew];
+  if (!c) return 0;
+  if (s.phase === "lobby") return s.startHold / 1.5;
+  if (s.phase === "won" || s.phase === "lost") return againHold / 1.5;
+  if (s.shop) {
+    const it = s.shop.items[s.shop.over[crew]];
+    return it ? Math.max(0, s.shop.hold[crew]) / (it.kind === "ready" ? T.readyHold : T.buyHold) : 0;
+  }
+  const j = c.job;
+  if (!j) return 0;
+  if (j.kind === "fire" || j.kind === "breach" || j.kind === "short") return s.damage.find((d) => d.id === j.id)?.progress ?? 0;
+  const st = { crank: "crank", core: "core", lever: "lever", crack: "crates", hatch: "hatch", ready: null }[j.kind];
+  return st ? s.stations[st as "crank"].progress : 0;
+}
+
+// ------------------------------------------------------------------ the keyboard (someone at the PC)
+
+const keys = new Set<string>();
+let kbShout = false, kbReady = false;
+addEventListener("keydown", (e) => {
+  if (e.repeat) return;
+  keys.add(e.code);
+  if (s.phase === "lobby" && e.code === "KeyB" && s.crew.length < 8) { const id = addCrew(s, { control: "bot", botLevel }); robots.add(id); brainFor(id); return; }
+  if (s.phase === "lobby" && e.code === "Backspace") { removeLastBot(); return; }
+  const play = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD", "Space"].includes(e.code);
+  if (play && kbCrew < 0) kbCrew = joinCrew("keyboard");
+  if (e.code === "KeyE") kbShout = true;
+  if (e.code === "KeyR") kbReady = true;
+  if (play) e.preventDefault();
+});
+addEventListener("keyup", (e) => keys.delete(e.code));
+function kbInput(): Input {
+  const k = (a: string, b: string) => (keys.has(a) || keys.has(b) ? 1 : 0);
+  let sx = k("ArrowRight", "KeyD") - k("ArrowLeft", "KeyA"), sy = k("ArrowDown", "KeyS") - k("ArrowUp", "KeyW");
+  const m = Math.hypot(sx, sy); if (m > 1) { sx /= m; sy /= m; }
+  const out = { sx, sy, btn: keys.has("Space"), shout: kbShout, ready: kbReady };
+  kbShout = kbReady = false;
+  return out;
+}
+function removeLastBot() {
+  const last = s.crew[s.crew.length - 1];
+  if (!last || !robots.has(last.id)) return;
+  s.crew.pop();
+  robots.delete(last.id);
+  dropBrain(last.id);
+}
+
+// ------------------------------------------------------------------ one tick
+
+const audio = new GameAudio();
+audio.unlockOn(window);
+let view: GameView;
+
+function tick() {
+  const bots = teamInputs(s, team);
+  const inputs: Input[] = s.crew.map((c) => host.input(c.id) ?? (c.id === kbCrew ? kbInput() : null) ?? bots[c.id] ?? NO_INPUT);
+  step(s, inputs);
+  if (fastForward) return;
+  audio.frame(s, T.dt);
+  view.onEvents(s, s.events);
+  for (const e of s.events) {
+    if (e.type === "hit" || e.type === "shieldBlock") host.buzzAll("hit");
+    else if (e.type === "bite" || e.type === "mothAttack" && !e.countered && e.attack !== "dust") host.buzzAll("big");
+    else if (e.type === "pickup" || e.type === "loaded") host.buzz(e.crew, "tick");
+    else if (e.type === "plated" || e.type === "repaired") host.buzz(e.by, "tick");
+    else if (e.type === "buy") host.buzz(e.crew, "buy");
+    else if (e.type === "jump") host.buzzAll("jump");
+  }
+  // The lobby starts itself for a bots-only run; the end card waits for someone to hold the button.
+  if (s.phase === "lobby" && autoBots && !people.size && s.phaseTime > 2.5) startRun(s);
+  if (s.phase === "won" || s.phase === "lost") {
+    const holding = inputs.some((inp, i) => inp.btn && people.has(i) && s.crew[i].control === "human");
+    againHold = holding && s.phaseTime > 3 ? againHold + T.dt : 0;
+    if (againHold >= 1.5) flyAgain();
+  }
+}
+
+function flyAgain() {
+  const specs: CrewSpec[] = s.crew.map((c) => ({
+    name: c.name, color: c.color, botLevel: c.botLevel ?? botLevel,
+    control: robots.has(c.id) && autoBots && c.control === "human" ? "human" : c.control,
+  }));
+  seed = (seed * 16807 + 11) % 2147483647 % 1e6;
+  newRun(specs);
+}
+
+// ------------------------------------------------------------------ jumping straight to a phase (reviews)
+
+function jumpTo(at: string) {
+  fastForward = true;
+  if (s.phase === "lobby") startRun(s);
+  const limit = s.time + 60 * 40;
+  const until = (done: () => boolean) => {
+    while (!done() && s.time < limit && s.phase !== "won" && s.phase !== "lost") {
+      tick();
+      if (s.ship.hull < 45) s.ship.hull = 45; // keep it alive on the way there
+    }
+  };
+  switch (at) {
+    case "stop": until(() => s.phase === "stop" && (s.stop?.t ?? 0) > 6); break;
+    case "shop": until(() => s.phase === "shop" && (s.shop?.t ?? 0) > 2.6); break;
+    case "fork": until(() => s.phase === "fork" && s.phaseTime > 2); break;
+    case "port": until(() => s.phase === "port" && (s.shop?.t ?? 0) > 2.6); break;
+    case "boss": until(() => s.stop?.kind === "boss" && s.stop.t > 8); break;
+    case "won":
+      until(() => s.stop?.kind === "boss" && s.stop.t > 8);
+      if (s.moth) s.moth.hp = 0;
+      tick();
+      if (s.phase !== "won") end(s, "won", "boss beaten");
+      break;
+    case "lost":
+      until(() => s.phase === "stop" && (s.stop?.index ?? 0) >= 2 && (s.stop?.t ?? 0) > 10);
+      s.ship.hull = 0;
+      tick();
+      break;
+  }
+  fastForward = false;
+  if (s.phase === "stop" && s.stop) view.onEvents(s, [{ type: "arrive", kind: s.stop.kind }]);
+}
+
+// ------------------------------------------------------------------ the page
+
+let joinUrl = `${location.origin}${location.pathname.replace(/[^/]*$/, "")}pad.html`;
+fetch("/hs-addr").then((r) => r.json()).then((urls: string[]) => {
+  const lan = urls.filter((u) => !u.includes("//100.")); // skip Tailscale
+  const u = lan[0] ?? urls[0];
+  if (u) joinUrl = `${u.replace(/\/$/, "")}/pad.html`;
+}).catch(() => undefined);
+
+async function start() {
+  await document.fonts.load('400 64px "IM Fell English SC"').catch(() => undefined);
+  const stage = document.getElementById("stage")!;
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  stage.appendChild(renderer.domElement);
+  const ink = new InkPipeline(renderer);
+
+  view = new GameView(stage, {
+    robot: (c) => robots.has(c.id),
+    minded: (c) => people.has(c.id) && c.control === "bot",
+    joinUrl: () => joinUrl, online: () => host.online, botLevel: () => botLevel, again: () => againHold / 1.5,
+    shake: params.get("shake") !== "0",
+  });
+  view.hud.onSlot = (slot, act) => {
+    if (s.phase !== "lobby") return;
+    const c = s.crew[slot];
+    if (act === "add" && s.crew.length < 8) { const id = addCrew(s, { control: "bot", botLevel }); robots.add(id); brainFor(id); }
+    else if (act === "cycle" && c && robots.has(c.id)) {
+      const next = LEVELS[(LEVELS.indexOf(c.botLevel ?? "normal") + 1) % 3];
+      c.botLevel = next; brainFor(c.id, next);
+    } else if (act === "remove" && c && robots.has(c.id) && slot === s.crew.length - 1) removeLastBot();
+  };
+  view.hud.onLevel = (l) => { botLevel = l; };
+
+  let crop = params.get("crop")?.split(",").map(Number);
+  const fit = () => {
+    let k = Math.min(innerWidth / W, innerHeight / H), ox = (innerWidth - W * k) / 2, oy = (innerHeight - H * k) / 2;
+    if (crop) { k = innerWidth / crop[2]; ox = -crop[0] * k; oy = -crop[1] * k; }
+    stage.style.transform = `translate(${ox}px, ${oy}px) scale(${k})`;
+    // Render at twice the shown size and let the browser scale it down: smooth ink edges.
+    const pr = Math.min(crop ? 2.1 : 2, k * (devicePixelRatio || 1) * 2); // the GPU tops out near 4096 px wide
+    renderer.setPixelRatio(pr);
+    view.scene.traverse((o) => { if (o instanceof THREE.Points && o.userData.base) (o.material as THREE.PointsMaterial).size = (o.userData.base as number) * pr; });
+    renderer.setSize(W, H, false);
+    const v = renderer.getDrawingBufferSize(new THREE.Vector2());
+    ink.setSize(v.x, v.y);
+    view.fx.setScale(v.y / (2 * Math.tan(THREE.MathUtils.degToRad(15))));
+  };
+  addEventListener("resize", fit);
+  fit();
+
+  const at = params.get("at");
+  if (at) jumpTo(at);
+
+  const render = () => {
+    ink.uniforms.devourAmt.value = view.devour;
+    ink.render(view.scene, view.camera, performance.now() / 1000);
+  };
+  let acc = 0;
+  const clock = new THREE.Clock();
+  renderer.setAnimationLoop(() => {
+    const dt = Math.min(0.1, clock.getDelta());
+    acc += dt * speed;
+    let n = 0;
+    while (acc >= T.dt && n < 30) { tick(); acc -= T.dt; n++; }
+    host.frame(dt);
+    view.update(s, dt);
+    render();
+  });
+
+  // Review hooks.
+  (window as unknown as { hs: unknown }).hs = {
+    get state() { return s; },
+    view,
+    /** Advance the game by `seconds` of game time (bots and phones keep playing), then draw a frame. */
+    step(seconds = 1) {
+      document.body.classList.add("manual");
+      const ticks = Math.round(seconds / T.dt);
+      for (let i = 0; i < ticks; i++) { tick(); view.update(s, T.dt); }
+      host.frame(seconds);
+      render();
+      return { phase: s.phase, stop: s.stop?.kind ?? null, t: +(s.stop?.t ?? s.phaseTime).toFixed(1), hull: Math.round(s.ship.hull), gauge: Math.round(s.jump.gauge), target: s.jump.target };
+    },
+    at(phase: string) { jumpTo(phase); view.update(s, T.dt); render(); return s.phase; },
+    render,
+    /** Magnify a part of the 1920x1080 stage to fill the window (x, y, width), or no args to fit. */
+    crop(x?: number, y?: number, w?: number) { crop = x === undefined ? undefined : [x, y ?? 0, w ?? 640]; fit(); view.update(s, 0); render(); },
+    restart(sd?: number) { if (sd !== undefined) seed = sd; newRun(); },
+  };
+}
+
+start();

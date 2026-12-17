@@ -105,7 +105,8 @@ export class Bean {
   /** What this crew member is carrying (held in front in both mittens), if anything. */
   private carried: THREE.Object3D | null = null;
 
-  constructor(color: number, acc: Accessory, accColor = 0xd24b62, ringColor = color) {
+  /** `robot`: a filler bot (design §3.7: visible crew robots) gets screen eyes, rivets and a bulb antenna. */
+  constructor(color: number, acc: Accessory, accColor = 0xd24b62, ringColor = color, robot = false) {
     const suit = toon(color);
     const dark = toon(shade(color, 0.62));
     for (const s of [-1, 1]) {
@@ -122,8 +123,37 @@ export class Bean {
       .map(([r, y]) => new THREE.Vector2(r, y));
     const curve = new THREE.SplineCurve(prof);
     this.body.add(mesh(new THREE.LatheGeometry(curve.getPoints(24), 32), suit));
-    // Face: two dot eyes with a glint. That's all.
-    for (const s of [-1, 1]) {
+    // Face: two dot eyes with a glint. That's all. (Robots: two glowing screen eyes and rivets.)
+    if (robot) {
+      // A metal dome over the top half (reads as "robot" from above), a dark visor band with two
+      // glowing screen eyes, rivets, and an antenna with a red bulb on top.
+      const dome = mesh(new THREE.SphereGeometry(0.4, 28, 12, 0, Math.PI * 2, 0, Math.PI / 2), toon(new THREE.Color(color).lerp(new THREE.Color(0xc3ccd6), 0.45).getHex()), 0, 0.64, 0);
+      dome.scale.set(1.04, 1.06, 1.04);
+      this.body.add(dome);
+      const rim = mesh(new THREE.TorusGeometry(0.41, 0.03, 8, 32), toon(PAL.metalDark), 0, 0.64, 0);
+      rim.rotation.x = Math.PI / 2;
+      this.body.add(rim);
+      const visor = mesh(new THREE.CylinderGeometry(0.43, 0.43, 0.15, 24, 1, true, -0.95, 1.9), toon(0x1a1d24), 0, 0.76, 0);
+      (visor.material as THREE.Material).side = THREE.DoubleSide;
+      this.body.add(visor);
+      for (const s of [-1, 1]) {
+        const eye = mesh(new THREE.BoxGeometry(0.1, 0.08, 0.03), lit(0xb8fbff), s * 0.13, 0.76, 0.41);
+        eye.rotation.y = s * 0.3;
+        eye.castShadow = false;
+        this.body.add(eye);
+        const rivet = mesh(new THREE.SphereGeometry(0.035, 8, 6), toon(PAL.metal), s * 0.3, 0.42, 0.33);
+        rivet.castShadow = false;
+        this.body.add(rivet);
+      }
+      const cap = mesh(new THREE.CylinderGeometry(0.15, 0.17, 0.06, 20), toon(0xc3ccd6), 0, 1.05, 0);
+      this.body.add(cap);
+      this.body.add(mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.3, 6), toon(PAL.metalDark), 0, 1.18, 0));
+      this.body.add(mesh(new THREE.SphereGeometry(0.075, 10, 8), lit(0xff5a4a), 0, 1.36, 0));
+      const g = glow(0xff5a4a, 0.45, 0.8);
+      g.position.set(0, 1.36, 0);
+      this.body.add(g);
+    }
+    for (const s of robot ? [] : [-1, 1]) {
       const eye = mesh(new THREE.SphereGeometry(1, 12, 10), toon(0x16120e), s * 0.12, 0.66, 0.385);
       eye.scale.set(0.055, 0.08, 0.035);
       eye.castShadow = false;
@@ -269,7 +299,7 @@ export class Bean {
  *  with a round sucker mouth ringed with teeth. Nothing about it needs a floor. */
 export class Gnawer3D {
   root = new THREE.Group();
-  private bodyMat = new THREE.MeshToonMaterial({ color: 0x40374f, gradientMap: toonGradient(), emissive: 0x000000 });
+  readonly bodyMat = new THREE.MeshToonMaterial({ color: 0x40374f, gradientMap: toonGradient(), emissive: 0x000000 });
   private body = new THREE.Group();
   private segs: THREE.Group[] = [];
   private lip: THREE.Mesh;

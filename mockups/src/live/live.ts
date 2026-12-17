@@ -87,7 +87,7 @@ export class Live {
     this.list = this.el.querySelector(".players")!;
     (window as unknown as { hsLive: Live }).hsLive = this; // for poking at it from the console
     fetch("/hs-addr").then((r) => r.json()).then((urls: string[]) => {
-      const pad = (u: string) => `${u.replace(/\/$/, "")}/pad.html`;
+      const pad = (u: string) => `${u.replace(/\/$/, "")}/pad.html?lag=1`; // pad.html alone joins the game
       const tail = urls.filter((u) => u.includes("//100.")); // Tailscale
       const lan = urls.filter((u) => !u.includes("//100."));
       this.el.querySelector(".urls")!.innerHTML = [...lan.map((u) => `<div class="url">${pad(u)}</div>`),

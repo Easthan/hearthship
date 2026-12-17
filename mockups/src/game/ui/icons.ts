@@ -1,0 +1,683 @@
+// Hearthship icons: plain SVG strings in the inked-storybook style (flat toon colors, thick dark
+// ink outlines, warm paper tones). No three.js and no DOM side effects: the phone loads this.
+//
+// - PART_ICONS, STOP_ICONS, SHOP_ICONS and MISC are full-color bodies for viewBox -50..50; wrap
+//   one with `icon(body)` to get a whole <svg>. They fill about 80% of the box.
+// - BUTTON_ICONS are line icons for the phone's big round button, in the convention of
+//   src/three/icons.ts (viewBox -60..60, about +-34; the CSS sets fill:none, stroke and width,
+//   and elements with class="f" are filled).
+// - portraitSvg draws a crew member (a gumdrop in their color) with an accessory, or as a robot.
+
+import type { ButtonIcon, PowerKind, StopKind } from "../sim/types.ts";
+import type { PartId } from "../sim/parts.ts";
+import { ICONS } from "../../three/icons.ts";
+
+export const INK = "#16120e";
+export const PAPER = "#f6ecd2";
+
+export const POWER_COLORS: Record<PowerKind, string> = {
+  hit: "#ffc94d",
+  dodge: "#7cc8ff",
+  repair: "#ff8a3a",
+  delivery: "#63d97a",
+  tune: "#3fe0c6",
+  catch: "#f4f4f4",
+  clutch: "#ff6f9a",
+};
+
+/** Wraps an icon body (drawn for viewBox -50..50) in a whole <svg>. */
+export function icon(body: string, size = "1em"): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-50 -50 100 100" width="${size}" height="${size}" overflow="visible" style="overflow:visible" aria-hidden="true">${body}</svg>`;
+}
+
+// ------------------------------------------------------------------ palette and helpers
+
+const BRASS = "#eab24c";
+const BRASS_D = "#b9822f";
+const METAL = "#d3dbe4";
+const METAL_D = "#8995a7";
+const STEEL = "#7f93a8";
+const RED = "#e2483c";
+const RED_D = "#a8312b";
+const GLASS = "#d4edf0";
+const WOOD = "#a8693a";
+const YEL = "#ffd84a";
+const ORANGE = "#ff8a3a";
+const GREEN = "#63d97a";
+const TEAL = "#3fe0c6";
+const PINK = "#ff6f9a";
+const SKY = "#7cc8ff";
+const GLOW = "#b8fbff";
+const COCOA = "#b0703f";
+const ALIEN = "#8edb6a";
+const LILAC = "#b89af0";
+
+const n = (v: number) => String(Math.round(v * 10) / 10);
+
+/** The standard ink: everything inside gets a 4.5 dark outline with round joins and caps. */
+const ink = (body: string) =>
+  `<g stroke="${INK}" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round">${body}</g>`;
+
+/** A stroked "rod": an ink stroke with a colored core, so lines stay visible on dark grounds. */
+const tube = (d: string, color: string, w: number) =>
+  `<path d="${d}" fill="none" stroke="${INK}" stroke-width="${w + 9}" stroke-linecap="round" stroke-linejoin="round"/>` +
+  `<path d="${d}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"/>`;
+
+/** Motion / sound lines: thin paper rods with ink edges. */
+const motion = (d: string) => tube(d, PAPER, 3);
+
+/** The one small highlight per object. */
+const hl = (cx: number, cy: number, rx: number, ry: number, rot = 0) =>
+  `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" fill="#fff" fill-opacity=".6" stroke="none"${rot ? ` transform="rotate(${rot} ${cx} ${cy})"` : ""}/>`;
+
+/** A four-point twinkle. */
+const sparkle = (cx: number, cy: number, r: number, fill = YEL) => {
+  const k = r * 0.28;
+  return `<path d="M${n(cx)} ${n(cy - r)} L${n(cx + k)} ${n(cy - k)} L${n(cx + r)} ${n(cy)} L${n(cx + k)} ${n(cy + k)} L${n(cx)} ${n(cy + r)} L${n(cx - k)} ${n(cy + k)} L${n(cx - r)} ${n(cy)} L${n(cx - k)} ${n(cy - k)} Z" fill="${fill}" stroke-width="3.5"/>`;
+};
+
+/** A teardrop, point up. */
+const drop = (cx: number, cy: number, r: number, fill: string, sw = 3.5) =>
+  `<path d="M${n(cx)} ${n(cy - r * 1.9)} C${n(cx + r * 1.2)} ${n(cy - r * 0.5)} ${n(cx + r)} ${n(cy + r)} ${n(cx)} ${n(cy + r)} C${n(cx - r)} ${n(cy + r)} ${n(cx - r * 1.2)} ${n(cy - r * 0.5)} ${n(cx)} ${n(cy - r * 1.9)} Z" fill="${fill}" stroke-width="${sw}"/>`;
+
+/** A hex nut (flat top), with its hole. */
+const hexNut = (cx: number, cy: number, r: number, fill: string, sw = 4.5) => {
+  const pts: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3;
+    pts.push(`${n(cx + r * Math.cos(a))},${n(cy + r * Math.sin(a))}`);
+  }
+  return `<polygon points="${pts.join(" ")}" fill="${fill}" stroke-width="${sw}"/>` +
+    `<circle cx="${n(cx)}" cy="${n(cy)}" r="${n(r * 0.38)}" fill="#4a3218" stroke-width="${sw * 0.8}"/>`;
+};
+
+/** Star polygon points: `count` tips, outer radius R, inner radius r, first tip straight up. */
+const starPts = (count: number, R: number, r: number, cx = 0, cy = 0) => {
+  const pts: string[] = [];
+  for (let i = 0; i < count * 2; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / count;
+    const rad = i % 2 ? r : R;
+    pts.push(`${n(cx + rad * Math.cos(a))},${n(cy + rad * Math.sin(a))}`);
+  }
+  return pts.join(" ");
+};
+
+/** A smooth lumpy blob through points at even angles with the given radii (asteroids, puffs). */
+const blob = (cx: number, cy: number, radii: number[]) => {
+  const k = radii.length;
+  const p = radii.map((r, i) => {
+    const a = (i / k) * Math.PI * 2 - Math.PI / 2;
+    return [cx + r * Math.cos(a), cy + r * Math.sin(a)] as const;
+  });
+  const at = (i: number) => p[(i + k) % k];
+  let d = `M${n(p[0][0])} ${n(p[0][1])}`;
+  for (let i = 0; i < k; i++) {
+    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    d += ` C${n(p1[0] + (p2[0] - p0[0]) / 6)} ${n(p1[1] + (p2[1] - p0[1]) / 6)} ${n(p2[0] - (p3[0] - p1[0]) / 6)} ${n(p2[1] - (p3[1] - p1[1]) / 6)} ${n(p2[0])} ${n(p2[1])}`;
+  }
+  return d + " Z";
+};
+
+/** A soft radial glow (the only gradients in the set). Ids are unique per icon. */
+const glow = (id: string, cx: number, cy: number, r: number, color: string, op: number) =>
+  `<defs><radialGradient id="${id}"><stop offset="0" stop-color="${color}" stop-opacity="${op}"/>` +
+  `<stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient></defs>` +
+  `<circle cx="${cx}" cy="${cy}" r="${r}" fill="url(#${id})" stroke="none"/>`;
+
+/** An open-end wrench, head up, centered on y = 0 (length -34..36). */
+const WRENCH_D = "M-6 30 V-6.25 A15 15 0 0 1 -6 -33.75 V-24 H6 V-33.75 A15 15 0 0 1 6 -6.25 V30 A6 6 0 0 1 -6 30 Z";
+
+/** The pirate raider craft (nose right), centered. */
+const raider = () =>
+  `<rect x="-44" y="-8" width="12" height="16" rx="4" fill="${METAL_D}"/>` +
+  `<path d="M-22 -12 L-34 -36 L-18 -36 L-4 -14 Z" fill="#8e3a50"/>` +
+  `<path d="M-22 12 L-36 34 L-20 34 L-4 14 Z" fill="#8e3a50"/>` +
+  `<path d="M-10 -17 C-8 -40 22 -40 24 -15 Z" fill="${GLOW}"/>` +
+  `<path d="M-38 0 C-38 -14 -22 -20 0 -20 C24 -20 40 -10 44 0 C40 10 24 20 0 20 C-22 20 -38 14 -38 0 Z" fill="#d65a48"/>` +
+  `<path d="M-16 -19.6 L-6 -20 L-6 20 L-16 19.6 Z" fill="${INK}" stroke-width="2"/>` +
+  `<path d="M14 8 L40 4 L36 10 L32 7.5 L28 13.5 L24 8.8 L20 14.5 L16 9 Z" fill="${PAPER}" stroke-width="3"/>` +
+  hl(4, -27, 3, 6, 40) + hl(-28, -8, 5, 3, -20);
+
+/** The green check badge. */
+const checkBadge = () =>
+  `<circle r="40" fill="${GREEN}"/>` + tube("M-19 1 L-6 15 L20 -14", PAPER, 10) + hl(-20, -22, 7, 4, -40);
+
+/** A cute alien head (ferry stop, passenger). */
+const alienHead = (color: string, two: boolean) =>
+  (two
+    ? tube("M-12 -20 C-14 -30 -18 -34 -20 -38", color, 4) + tube("M12 -20 C14 -30 18 -34 20 -38", color, 4) +
+      `<circle cx="-21" cy="-40" r="6" fill="${PINK}"/><circle cx="21" cy="-40" r="6" fill="${PINK}"/>`
+    : tube("M0 -24 C0 -34 6 -36 6 -40", color, 4) + `<circle cx="7" cy="-42" r="6.5" fill="${YEL}"/>`) +
+  `<path d="M-35 6 C-35 -16 -20 -30 0 -30 C20 -30 35 -16 35 6 C35 28 20 40 0 40 C-20 40 -35 28 -35 6 Z" fill="${color}"/>` +
+  `<ellipse cx="-12" cy="4" rx="7" ry="9.5" fill="${INK}" stroke="none"/><ellipse cx="12" cy="4" rx="7" ry="9.5" fill="${INK}" stroke="none"/>` +
+  `<circle cx="-14.5" cy="0" r="2.8" fill="#fff" stroke="none"/><circle cx="9.5" cy="0" r="2.8" fill="#fff" stroke="none"/>` +
+  `<ellipse cx="-23" cy="17" rx="5.5" ry="3.2" fill="${PINK}" fill-opacity=".8" stroke="none"/><ellipse cx="23" cy="17" rx="5.5" ry="3.2" fill="${PINK}" fill-opacity=".8" stroke="none"/>` +
+  (two
+    ? `<ellipse cx="0" cy="22" rx="4" ry="5" fill="${INK}" stroke-width="3"/>`
+    : `<path d="M-7 19 Q0 26 7 19" fill="none" stroke-width="3.5"/>`) +
+  hl(-20, -16, 6, 3.5, -35);
+
+/** Two candles' worth of flame: an outer orange and an inner yellow. */
+const flame = (s: number, dx: number, dy: number) =>
+  `<g transform="translate(${dx} ${dy}) scale(${s})">` +
+  `<path d="M0 42 C-24 42 -34 24 -28 6 C-22 -10 -14 -18 -10 -40 C2 -30 8 -20 6 -10 C14 -14 18 -22 18 -28 C30 -14 34 6 28 22 C24 34 14 42 0 42 Z" fill="${ORANGE}" stroke-width="${n(4.5 / s)}"/>` +
+  `<path d="M0 38 C-12 38 -16 28 -12 18 C-9 10 -4 6 -2 -4 C6 6 12 12 12 22 C12 32 8 38 0 38 Z" fill="${YEL}" stroke-width="${n(3.5 / s)}"/></g>`;
+
+// ------------------------------------------------------------------ parts
+
+export const PART_ICONS: Record<PartId, string> = {
+  // A big ceramic plug that crackles.
+  sparkPlug: ink(
+    tube("M20 -40 L30 -34 L23 -28 L34 -20", YEL, 4) + tube("M-20 -40 L-30 -34 L-23 -28 L-34 -20", YEL, 4) +
+    `<rect x="-7" y="-46" width="14" height="11" rx="3" fill="${METAL}"/>` +
+    `<path d="M-11 -36 H11 L15 -4 H-15 Z" fill="${PAPER}"/>` +
+    `<path d="M-12 -26 H12 M-13 -16 H13" fill="none" stroke-width="3.5"/>` +
+    `<rect x="-11" y="12" width="22" height="18" fill="${METAL_D}"/>` +
+    `<path d="M-11 19 L11 16 M-11 26 L11 23" fill="none" stroke-width="3"/>` +
+    `<path d="M-22 -4 H22 L25 5 L22 14 H-22 L-25 5 Z" fill="${METAL}"/>` +
+    `<path d="M-8 -4 V14 M8 -4 V14" fill="none" stroke-width="3.5"/>` +
+    `<path d="M-5 30 V38 H6" fill="none" stroke-width="5"/>` +
+    sparkle(17, 36, 9) + hl(-5, -22, 2.5, 7)),
+
+  // A brass rivet that spins.
+  luckyRivet: ink(
+    motion("M-44 -2 C-46 -18 -38 -30 -26 -36") + motion("M44 18 C46 2 42 -8 34 -16") +
+    `<g transform="rotate(-24 0 2)">` +
+    `<path d="M-9 0 V34 L-5 40 H5 L9 34 V0 Z" fill="${BRASS}"/>` +
+    `<path d="M-9 14 H9 M-9 24 H9" fill="none" stroke-width="3"/>` +
+    `<ellipse cx="0" cy="2" rx="34" ry="8" fill="${BRASS_D}"/>` +
+    `<path d="M-30 0 C-30 -26 30 -26 30 0 C30 5 -30 5 -30 0 Z" fill="${BRASS}"/>` +
+    hl(-12, -10, 7, 3.5, -15) + `</g>` + sparkle(30, -34, 9)),
+
+  // A dented red bucket (full of water).
+  fireBucket: ink(
+    tube("M-28 -18 C-28 -50 28 -50 28 -18", METAL_D, 4) +
+    `<path d="M-30 -18 L30 -18 L26 6 L19 11 L24 17 L22 38 L-22 38 Z" fill="${RED}"/>` +
+    `<path d="M-23.4 28 H22.8" fill="none" stroke-width="3.5"/>` +
+    `<ellipse cx="0" cy="-18" rx="31" ry="8" fill="${RED_D}"/>` +
+    `<ellipse cx="0" cy="-16.5" rx="24" ry="4.5" fill="${SKY}" stroke="none"/>` +
+    hl(-17, 6, 3, 11, -8)),
+
+  // An oil can that squirts.
+  gunOil: ink(
+    `<path d="M-12 -12 L30 -38 L34 -32 L-6 -8 Z" fill="${METAL}"/>` +
+    tube("M-30 10 C-46 10 -46 32 -30 32", METAL_D, 5) +
+    `<rect x="-32" y="4" width="46" height="34" rx="5" fill="#5f9f55"/>` +
+    `<rect x="-32" y="14" width="46" height="10" fill="${BRASS}" stroke-width="3.5"/>` +
+    `<path d="M-30 4 L-14 -14 H-4 L12 4 Z" fill="#5f9f55"/>` +
+    drop(41, -30, 4.5, POWER_COLORS.hit) + drop(45, -16, 3.5, POWER_COLORS.hit) + drop(38, -44, 3, POWER_COLORS.hit, 3) +
+    hl(-12, -4, 3, 6, 40)),
+
+  // A cup that sloshes (hot cocoa).
+  cupholder: ink(
+    `<g transform="rotate(-8)">` +
+    `<path d="M-24 -14 C-22 -28 -10 -24 -6 -34 C-2 -24 6 -26 8 -38 C12 -24 20 -28 24 -14 Z" fill="${COCOA}"/>` +
+    tube("M22 -4 C38 -4 38 22 20 22", PAPER, 6) +
+    `<path d="M-26 -16 L26 -16 L21 36 L-21 36 Z" fill="${PAPER}"/>` +
+    `<path d="M-24.6 -2 L24.6 -2 L23.6 8 L-23.6 8 Z" fill="${RED}" stroke-width="3.5"/>` +
+    `<ellipse cx="0" cy="-16" rx="26" ry="6" fill="${COCOA}"/>` +
+    hl(-15, 20, 3, 8) + `</g>` +
+    drop(-33, -30, 4, COCOA) + drop(31, -38, 3.5, COCOA) + drop(-18, -44, 3, COCOA, 3)),
+
+  // A bell that dings.
+  swerveBell: ink(
+    motion("M-42 -18 Q-48 -4 -42 10") + motion("M42 -18 Q48 -4 42 10") +
+    `<g transform="rotate(-14)">` +
+    `<circle cx="0" cy="-36" r="6" fill="${BRASS_D}"/>` +
+    `<circle cx="0" cy="34" r="8" fill="${BRASS_D}"/>` +
+    `<path d="M-28 22 C-28 0 -26 -30 0 -32 C26 -30 28 0 28 22 C32 24 36 26 36 30 H-36 C-36 26 -32 24 -28 22 Z" fill="${BRASS}"/>` +
+    `<path d="M-28 14 H28" fill="none" stroke-width="3.5"/>` +
+    hl(-13, -10, 4, 10, 10) + `</g>`),
+
+  // A wind-up bee (key on its back).
+  busyBee: ink(
+    tube("M-20 -4 L-32 -24", BRASS_D, 4) +
+    `<ellipse cx="-4" cy="10" rx="28" ry="21" fill="${POWER_COLORS.hit}"/>` +
+    `<path d="M-16 -9 L-8 -10.8 L-8 30.8 L-16 29 Z M0 -10.8 L8 -9 L8 29 L0 30.8 Z" fill="${INK}" stroke="none"/>` +
+    `<ellipse cx="-4" cy="10" rx="28" ry="21" fill="none"/>` +
+    tube("M24 -8 Q24 -18 18 -22", INK, 1) + tube("M31 -8 Q36 -18 42 -18", INK, 1) +
+    `<circle cx="28" cy="4" r="14" fill="${POWER_COLORS.hit}"/>` +
+    `<circle cx="33" cy="1" r="4.2" fill="${INK}" stroke="none"/><circle cx="34.5" cy="-0.6" r="1.5" fill="#fff" stroke="none"/>` +
+    `<ellipse cx="-4" cy="-20" rx="9" ry="15" fill="#e8f4ff" transform="rotate(-25 -4 -20)"/>` +
+    `<ellipse cx="11" cy="-20" rx="9" ry="15" fill="#e8f4ff" transform="rotate(22 11 -20)"/>` +
+    `<circle cx="-27.4" cy="-34.8" r="7" fill="${BRASS}"/><circle cx="-42.6" cy="-25.2" r="7" fill="${BRASS}"/>` +
+    `<circle cx="-35" cy="-30" r="4.5" fill="${BRASS_D}"/>` +
+    hl(-16, 22, 6, 3, -10)),
+
+  // A twitching antenna.
+  penPal: ink(
+    tube("M20 -38 Q26 -28 20 -18", TEAL, 4) + tube("M-8 -38 Q-14 -28 -8 -18", TEAL, 4) +
+    tube("M28 -44 Q38 -28 28 -12", TEAL, 4) + tube("M-16 -44 Q-26 -28 -16 -12", TEAL, 4) +
+    tube("M0 26 C-8 8 12 -6 6 -22", METAL_D, 5) +
+    `<path d="M-26 36 C-26 14 26 14 26 36 Z" fill="${RED}"/>` +
+    `<rect x="-34" y="34" width="68" height="9" rx="4" fill="${WOOD}"/>` +
+    `<circle cx="6" cy="-28" r="9" fill="${YEL}"/>` +
+    hl(3, -31, 3, 2) + hl(-12, 26, 5, 3, -30)),
+
+  // A horseshoe magnet pulling a scrap nut.
+  scrapMagnet: ink(
+    `<g transform="rotate(-15) translate(0 -8)">` +
+    `<path d="M-32 26 V-4 A32 32 0 0 1 32 -4 V26 H14 V-4 A14 14 0 0 0 -14 -4 V26 Z" fill="${RED}"/>` +
+    `<path d="M-32 12 H-14 V26 H-32 Z M14 12 H32 V26 H14 Z" fill="${METAL}"/>` +
+    hl(-20, -20, 4, 8, 40) + `</g>` +
+    motion("M-6 26 L-8 32") + motion("M20 22 L24 28") +
+    hexNut(10, 38, 9, BRASS)),
+
+  // A little robot arm holding the yoke.
+  autopilot: ink(
+    `<g transform="translate(4 -2)">` +
+    `<rect x="-2" y="34" width="28" height="9" rx="3" fill="${WOOD}"/>` +
+    `<rect x="7" y="4" width="10" height="32" fill="${METAL_D}"/>` +
+    `<path d="M-16 -24 H-4 V-8 H28 V-24 H40 V0 C40 6 36 10 30 10 H-6 C-12 10 -16 6 -16 0 Z" fill="${RED}"/>` +
+    tube("M-34 34 L-40 8 L-12 -14", METAL, 9) +
+    `<circle cx="-40" cy="8" r="6" fill="${METAL_D}"/>` +
+    `<path d="M-46 43 C-46 26 -22 26 -22 43 Z" fill="${BRASS}"/>` +
+    `<circle cx="-34" cy="36" r="3.5" fill="${GLOW}" stroke-width="3"/>` +
+    `<circle cx="-10" cy="-16" r="9.5" fill="${METAL}"/>` +
+    hl(30, -2, 5, 3) + `</g>`),
+
+  // A small repair drone carrying a patch.
+  patchDrone: ink(
+    tube("M-34 -14 L-10 -4", METAL_D, 6) + tube("M34 -14 L10 -4", METAL_D, 6) +
+    tube("M-34 -16 V-24", METAL_D, 3) + tube("M34 -16 V-24", METAL_D, 3) +
+    `<ellipse cx="-34" cy="-27" rx="15" ry="4.5" fill="${METAL}"/><ellipse cx="34" cy="-27" rx="15" ry="4.5" fill="${METAL}"/>` +
+    tube("M0 22 V30", METAL_D, 3) +
+    `<rect x="-13" y="30" width="26" height="14" rx="3" fill="#d7b98a"/>` +
+    `<circle cx="-7" cy="37" r="2.2" fill="${INK}" stroke="none"/><circle cx="7" cy="37" r="2.2" fill="${INK}" stroke="none"/>` +
+    `<circle cx="0" cy="4" r="20" fill="${ORANGE}"/>` +
+    `<circle cx="0" cy="6" r="9" fill="${GLOW}"/>` +
+    `<circle cx="-2.5" cy="3.5" r="2.4" fill="#fff" stroke="none"/>` +
+    hl(-11, -6, 5, 3, -40)),
+
+  // A brass horn.
+  echoChamber: ink(
+    motion("M32 -14 Q38 -6 32 2") + motion("M40 -24 Q46 -6 40 12") +
+    `<circle cx="-38" cy="8" r="6.5" fill="${BRASS_D}"/>` +
+    `<path d="M-32 4 C-4 4 10 -8 20 -36 L20 24 C10 4 -4 12 -32 12 Z" fill="${BRASS}"/>` +
+    `<ellipse cx="20" cy="-6" rx="9" ry="30" fill="#7a4f1c"/>` +
+    `<ellipse cx="20" cy="-6" rx="9" ry="30" fill="none" stroke="${BRASS_D}" stroke-width="3"/>` +
+    `<ellipse cx="20" cy="-6" rx="11" ry="32" fill="none"/>` +
+    hl(-6, 5, 7, 2, -12)),
+
+  // A humming fork.
+  tuningFork: ink(
+    `<g transform="rotate(18)">` +
+    tube("M0 14 V34", METAL, 8) +
+    `<circle cx="0" cy="40" r="7.5" fill="${METAL}"/>` +
+    tube("M-12 -40 V2 A12 12 0 0 0 12 2 V-40", METAL, 10) +
+    `<path d="M-14 -34 V-8" stroke="#fff" stroke-opacity=".7" stroke-width="3"/>` +
+    motion("M-28 -36 Q-33 -24 -28 -12") + motion("M28 -36 Q33 -24 28 -12") + `</g>` +
+    sparkle(-28, -36, 8, TEAL)),
+
+  // Three tiny stacked hats.
+  hatTrick: ink(
+    `<ellipse cx="0" cy="36" rx="38" ry="7" fill="#7a5bb0"/>` +
+    `<path d="M-22 4 H22 L20 34 C8 38 -8 38 -20 34 Z" fill="#7a5bb0"/>` +
+    `<path d="M-21.2 22 H21.2 L20.8 29 C8 32 -8 32 -20.8 29 Z" fill="${RED}" stroke-width="3.5"/>` +
+    `<ellipse cx="0" cy="4" rx="26" ry="5" fill="#5fae6e"/>` +
+    `<path d="M-17 3 C-17 -22 17 -22 17 3 Z" fill="#5fae6e"/>` +
+    `<path d="M-16.6 -5 H16.6 L16.9 0 H-16.9 Z" fill="${BRASS}" stroke-width="3.5"/>` +
+    `<g transform="rotate(-12 0 -16)">` +
+    `<ellipse cx="0" cy="-16" rx="15" ry="4" fill="${RED}"/>` +
+    `<path d="M-9 -17 L-8 -40 H8 L9 -17 Z" fill="${RED}"/>` +
+    `<path d="M-8.7 -25 H8.7 L8.8 -21 H-8.8 Z" fill="${PAPER}" stroke-width="3"/>` + `</g>` +
+    hl(-14, 14, 3, 6) + sparkle(30, -30, 9) + sparkle(-30, -14, 7)),
+
+  // A flame in a jar.
+  hotStreak: ink(
+    `<rect x="-24" y="-38" width="48" height="15" rx="4" fill="${BRASS}"/>` +
+    `<path d="M-12 -38 V-23 M0 -38 V-23 M12 -38 V-23" fill="none" stroke-width="3.5"/>` +
+    `<rect x="-30" y="-24" width="60" height="64" rx="14" fill="${GLASS}"/>` +
+    glow("hc-glow-hotstreak", 0, 18, 28, "#ffb84a", 0.75) +
+    `<g transform="translate(0 15) scale(.48)">` +
+    `<path d="M0 42 C-24 42 -34 24 -28 6 C-22 -10 -14 -18 -10 -40 C2 -30 8 -20 6 -10 C14 -14 18 -22 18 -28 C30 -14 34 6 28 22 C24 34 14 42 0 42 Z" fill="${ORANGE}" stroke-width="8"/>` +
+    `<path d="M0 38 C-12 38 -16 28 -12 18 C-9 10 -4 6 -2 -4 C6 6 12 12 12 22 C12 32 8 38 0 38 Z" fill="${YEL}" stroke-width="6"/></g>` +
+    `<rect x="-24" y="-16" width="6" height="30" rx="3" fill="#fff" fill-opacity=".7" stroke="none"/>`),
+
+  // A jar of scrap.
+  hoarder: ink(
+    `<rect x="-32" y="-22" width="64" height="62" rx="14" fill="${GLASS}"/>` +
+    hexNut(-20, 4, 8, METAL, 3.5) + hexNut(-3, 10, 10, BRASS_D, 3.5) + hexNut(19, 13, 9, BRASS, 3.5) +
+    hexNut(-15, 26, 11, BRASS, 3.5) + hexNut(9, 29, 10, METAL, 3.5) +
+    `<rect x="-32" y="-22" width="64" height="62" rx="14" fill="none"/>` +
+    `<rect x="-20" y="-38" width="40" height="17" rx="5" fill="${WOOD}"/>` +
+    `<rect x="-26" y="-14" width="6" height="16" rx="3" fill="#fff" fill-opacity=".7" stroke="none"/>` +
+    sparkle(32, -34, 9)),
+
+  // A siren.
+  fireDrill: ink(
+    glow("hc-glow-firedrill", 0, -4, 46, "#ff5a3a", 0.45) +
+    `<path d="M-20 -8 L-46 -24 L-46 6 Z" fill="${YEL}"/><path d="M20 -8 L46 -24 L46 6 Z" fill="${YEL}"/>` +
+    `<circle cx="0" cy="-24" r="5" fill="${RED_D}"/>` +
+    `<path d="M-24 12 C-24 -30 24 -30 24 12 Z" fill="${RED}"/>` +
+    `<path d="M-10 10 C-10 -8 10 -8 10 10 Z" fill="${YEL}" stroke-width="3.5"/>` +
+    `<rect x="-32" y="10" width="64" height="14" rx="4" fill="${METAL_D}"/>` +
+    `<rect x="-24" y="24" width="48" height="10" rx="3" fill="${METAL}"/>` +
+    hl(-13, -4, 3.5, 7, 25)),
+
+  // A razor on a spring.
+  closeShave: ink(
+    motion("M-28 6 Q-33 16 -28 26") + motion("M28 6 Q33 16 28 26") +
+    `<rect x="-24" y="34" width="48" height="9" rx="4" fill="${WOOD}"/>` +
+    tube("M0 34 L-14 28 L14 20 L-14 12 L14 4 L-14 -4 L0 -10", METAL_D, 4) +
+    `<rect x="-38" y="-28" width="76" height="18" rx="4" fill="${METAL}"/>` +
+    `<path d="M-18 -19 H18" stroke-width="5"/>` +
+    `<path d="M-31 -24 H31" stroke="#fff" stroke-opacity=".85" stroke-width="2.5"/>` +
+    sparkle(36, -34, 9, PAPER)),
+
+  // A huge, humming battery.
+  bigBattery: ink(
+    motion("M-37 -10 Q-43 4 -37 18") + motion("M37 -10 Q43 4 37 18") +
+    `<rect x="-10" y="-43" width="20" height="11" rx="3" fill="${METAL}"/>` +
+    `<rect x="-28" y="-34" width="56" height="76" rx="10" fill="#4f7de0"/>` +
+    `<path d="M-28 -18 V-24 C-28 -30 -24 -34 -18 -34 H18 C24 -34 28 -30 28 -24 V-18 Z" fill="${METAL}"/>` +
+    `<path d="M6 -10 L-14 14 L-2 14 L-8 34 L14 8 L2 8 Z" fill="${YEL}"/>` +
+    `<rect x="-22" y="-10" width="5" height="40" rx="2.5" fill="#fff" fill-opacity=".55" stroke="none"/>`),
+
+  // A mirrored coil: copper on one side of the mirror, chrome on the other.
+  mirrorLine: ink(
+    `<rect x="-44" y="-7" width="40" height="14" rx="5" fill="${METAL_D}"/>` +
+    `<rect x="4" y="-7" width="40" height="14" rx="5" fill="${METAL_D}"/>` +
+    [-35, -26, -17].map((x) =>
+      `<ellipse cx="${x}" cy="0" rx="6" ry="20" fill="none" stroke-width="11" transform="rotate(15 ${x} 0)"/>` +
+      `<ellipse cx="${x}" cy="0" rx="6" ry="20" fill="none" stroke="#e08a4a" stroke-width="4" transform="rotate(15 ${x} 0)"/>`).join("") +
+    [17, 26, 35].map((x) =>
+      `<ellipse cx="${x}" cy="0" rx="6" ry="20" fill="none" stroke-width="11" transform="rotate(-15 ${x} 0)"/>` +
+      `<ellipse cx="${x}" cy="0" rx="6" ry="20" fill="none" stroke="#dff1fb" stroke-width="4" transform="rotate(-15 ${x} 0)"/>`).join("") +
+    `<rect x="-7" y="-40" width="14" height="80" rx="5" fill="#bfe6f5"/>` +
+    `<path d="M-2 -32 V-10" stroke="#fff" stroke-width="3" stroke-opacity=".9"/>` +
+    sparkle(12, -38, 8, PAPER)),
+
+  // A tiny chandelier.
+  fullHouse: ink(
+    glow("hc-glow-fullhouse", 0, -6, 48, "#ffd27a", 0.5) +
+    tube("M0 -48 V-30", METAL_D, 3) +
+    tube("M-6 2 C-16 18 -34 16 -34 -2", BRASS, 5) + tube("M6 2 C16 18 34 16 34 -2", BRASS, 5) +
+    tube("M-4 4 C-10 10 -17 8 -17 0", BRASS, 5) + tube("M4 4 C10 10 17 8 17 0", BRASS, 5) +
+    `<rect x="-38" y="-18" width="8" height="16" rx="2" fill="${PAPER}" stroke-width="3.5"/>` +
+    `<rect x="30" y="-18" width="8" height="16" rx="2" fill="${PAPER}" stroke-width="3.5"/>` +
+    `<rect x="-21" y="-16" width="8" height="16" rx="2" fill="${PAPER}" stroke-width="3.5"/>` +
+    `<rect x="13" y="-16" width="8" height="16" rx="2" fill="${PAPER}" stroke-width="3.5"/>` +
+    drop(-34, -23, 4, YEL) + drop(34, -23, 4, YEL) + drop(-17, -21, 4, YEL) + drop(17, -21, 4, YEL) +
+    `<path d="M-5 -30 H5 L3 -10 C10 -8 11 4 0 8 C-11 4 -10 -8 -3 -10 Z" fill="${BRASS}"/>` +
+    drop(0, 20, 5, "#bfe6f5") +
+    hl(-4, -2, 2, 3)),
+
+  // A glowing stove.
+  furnace: ink(
+    glow("hc-glow-furnace", 0, 10, 48, "#ff9a3a", 0.55) +
+    `<rect x="-7" y="-44" width="14" height="20" fill="${METAL_D}"/>` +
+    `<rect x="-11" y="-48" width="22" height="7" rx="2" fill="${METAL_D}"/>` +
+    `<rect x="-26" y="30" width="10" height="11" rx="2" fill="${METAL_D}"/><rect x="16" y="30" width="10" height="11" rx="2" fill="${METAL_D}"/>` +
+    `<rect x="-20" y="-28" width="40" height="10" rx="3" fill="${METAL_D}"/>` +
+    `<ellipse cx="0" cy="6" rx="32" ry="28" fill="#4e6d8c"/>` +
+    `<ellipse cx="0" cy="10" rx="16" ry="14" fill="#ffb03a"/>` +
+    `<ellipse cx="0" cy="13" rx="10" ry="8" fill="#ffe27a" stroke="none"/>` +
+    `<path d="M-6 -3 V23 M6 -3 V23" fill="none" stroke-width="4"/>` +
+    `<ellipse cx="0" cy="10" rx="16" ry="14" fill="none"/>` +
+    `<circle cx="-24" cy="-36" r="3" fill="${YEL}" stroke-width="2.5"/><circle cx="20" cy="-40" r="2.5" fill="${YEL}" stroke-width="2.5"/>` +
+    hl(-19, -6, 4, 7, 30)),
+};
+
+// ------------------------------------------------------------------ map stops
+
+export const STOP_ICONS: Record<StopKind, string> = {
+  // A small pirate raider craft.
+  combat: ink(raider()),
+
+  // A cluster of asteroids.
+  hazard: ink(
+    motion("M30 6 L44 2") + motion("M-40 -20 L-46 -26") +
+    `<path d="${blob(-8, 6, [27, 30, 25, 29, 26, 31, 24, 28])}" fill="#a88f7a"/>` +
+    `<ellipse cx="-17" cy="-2" rx="7" ry="6" fill="#7a6556" stroke="none"/>` +
+    `<ellipse cx="2" cy="17" rx="5" ry="4.5" fill="#7a6556" stroke="none"/>` +
+    `<ellipse cx="5" cy="-9" rx="4" ry="3.5" fill="#7a6556" stroke="none"/>` +
+    `<path d="${blob(26, -24, [15, 17, 13, 16, 14, 13])}" fill="#9a8271"/>` +
+    `<ellipse cx="23" cy="-25" rx="4" ry="3.5" fill="#7a6556" stroke="none"/>` +
+    `<path d="${blob(27, 28, [10, 11, 9, 11, 9])}" fill="#9a8271"/>` +
+    `<path d="${blob(-33, -32, [7, 8, 6, 7, 6])}" fill="#9a8271"/>` +
+    hl(-22, -14, 6, 3, -30) + hl(20, -32, 3.5, 2, -30)),
+
+  // A cute round alien face with one antenna.
+  ferry: ink(alienHead(ALIEN, false)),
+
+  // A space station / dock ring with a lit window.
+  port: ink(
+    tube("M0 -30 V30 M-30 0 H30", METAL_D, 4) +
+    `<circle r="30" fill="none" stroke-width="17"/><circle r="30" fill="none" stroke="${METAL}" stroke-width="8"/>` +
+    [[21.2, 21.2], [-21.2, 21.2], [21.2, -21.2], [-21.2, -21.2]].map(([x, y]) =>
+      `<circle cx="${x}" cy="${y}" r="3.5" fill="${YEL}" stroke-width="2.5"/>`).join("") +
+    tube("M0 -38 V-42", METAL_D, 3) + `<circle cx="0" cy="-44" r="5" fill="${RED}" stroke-width="3.5"/>` +
+    glow("hc-glow-port", 0, 0, 24, "#ffd27a", 0.7) +
+    `<circle r="13" fill="${STEEL}"/>` +
+    `<circle r="7" fill="${YEL}" stroke-width="3.5"/>` +
+    hl(-3, -3, 2, 1.5) + hl(-20, -16, 2, 4, 50)),
+
+  // The boss: a big moth.
+  boss: ink(
+    `<g>` +
+    `<path d="M-4 -12 C-14 -36 -38 -46 -46 -32 C-52 -18 -32 -2 -6 2 Z" fill="#8a6bb8"/>` +
+    `<path d="M-6 2 C-26 4 -42 20 -34 34 C-28 44 -10 36 -4 16 Z" fill="#6f5aa0"/>` +
+    `<circle cx="-30" cy="-20" r="9" fill="${YEL}"/><circle cx="-30" cy="-20" r="4" fill="${INK}" stroke="none"/>` +
+    `<circle cx="-22" cy="24" r="5.5" fill="${PINK}" stroke-width="3.5"/>` +
+    `<circle cx="-14" cy="-8" r="2.5" fill="${PAPER}" stroke="none"/><circle cx="-40" cy="-32" r="2.5" fill="${PAPER}" stroke="none"/>` +
+    `<path d="M-4 -29 C-8 -40 -18 -48 -28 -46 C-22 -40 -12 -34 -4 -29 Z" fill="#d9b48a" stroke-width="3.5"/>` +
+    `</g><g transform="scale(-1 1)">` +
+    `<path d="M-4 -12 C-14 -36 -38 -46 -46 -32 C-52 -18 -32 -2 -6 2 Z" fill="#8a6bb8"/>` +
+    `<path d="M-6 2 C-26 4 -42 20 -34 34 C-28 44 -10 36 -4 16 Z" fill="#6f5aa0"/>` +
+    `<circle cx="-30" cy="-20" r="9" fill="${YEL}"/><circle cx="-30" cy="-20" r="4" fill="${INK}" stroke="none"/>` +
+    `<circle cx="-22" cy="24" r="5.5" fill="${PINK}" stroke-width="3.5"/>` +
+    `<circle cx="-14" cy="-8" r="2.5" fill="${PAPER}" stroke="none"/><circle cx="-40" cy="-32" r="2.5" fill="${PAPER}" stroke="none"/>` +
+    `<path d="M-4 -29 C-8 -40 -18 -48 -28 -46 C-22 -40 -12 -34 -4 -29 Z" fill="#d9b48a" stroke-width="3.5"/>` +
+    `</g>` +
+    `<ellipse cx="0" cy="8" rx="9" ry="25" fill="#d9b48a"/>` +
+    `<path d="M-8 8 H8 M-7 18 H7 M-5 26 H5" fill="none" stroke-width="3.5"/>` +
+    `<circle cx="0" cy="-20" r="11" fill="#d9b48a"/>` +
+    glow("hc-glow-moth", 0, -21, 20, "#fff27a", 0.6) +
+    `<circle cx="-5" cy="-21" r="4.5" fill="#fff27a" stroke-width="3"/><circle cx="5" cy="-21" r="4.5" fill="#fff27a" stroke-width="3"/>`),
+};
+
+// ------------------------------------------------------------------ shop
+
+export const SHOP_ICONS: Record<"repair" | "fuel" | "reroll" | "ready", string> = {
+  // A wrench crossed over a hull plate.
+  repair: ink(
+    `<g transform="rotate(-8)">` +
+    `<rect x="-34" y="-30" width="68" height="60" rx="8" fill="${STEEL}"/>` +
+    [[-24, -20], [24, -20], [-24, 20], [24, 20]].map(([x, y]) =>
+      `<circle cx="${x}" cy="${y}" r="4.5" fill="${METAL}" stroke-width="3.5"/>`).join("") + `</g>` +
+    `<g transform="rotate(45) scale(1.12)"><path d="${WRENCH_D}" fill="${ORANGE}" stroke-width="4"/>` +
+    `<circle cx="0" cy="22" r="3" fill="${INK}" stroke="none"/></g>` +
+    hl(10, -15, 2.5, 6, 45)),
+
+  // A fuel canister.
+  fuel: ink(
+    tube("M-18 -26 V-38 H6 V-26", RED_D, 6) +
+    tube("M14 -26 L26 -40", METAL, 7) +
+    `<rect x="-28" y="-26" width="54" height="68" rx="8" fill="${RED}"/>` +
+    `<path d="M-17 -14 L15 30 M15 -14 L-17 30" fill="none" stroke="${RED_D}" stroke-width="6"/>` +
+    `<rect x="-22" y="-20" width="42" height="56" rx="4" fill="none" stroke="${RED_D}" stroke-width="3"/>` +
+    drop(36, -24, 4.5, YEL) +
+    hl(-17, -8, 3, 8)),
+
+  // Two circular arrows.
+  reroll: ink(
+    tube("M-27.6 -4.9 A28 28 0 0 1 24.2 -14", POWER_COLORS.hit, 7) +
+    `<polygon points="31.2,-1.9 33.3,-19.8 14.8,-8.2" fill="${POWER_COLORS.hit}"/>` +
+    tube("M27.6 4.9 A28 28 0 0 1 -24.2 14", POWER_COLORS.hit, 7) +
+    `<polygon points="-31.2,1.9 -33.3,19.8 -14.8,8.2" fill="${POWER_COLORS.hit}"/>`),
+
+  // A big check mark in a green circle.
+  ready: ink(checkBadge()),
+};
+
+// ------------------------------------------------------------------ the phone's big button (line icons)
+
+export const BUTTON_ICONS: Record<ButtonIcon, string> = {
+  ...ICONS,
+  patch: `<g transform="rotate(-12)"><rect x="-28" y="-26" width="56" height="52" rx="6"/>` +
+    `<circle cx="-18" cy="-16" r="3.5" class="f"/><circle cx="18" cy="-16" r="3.5" class="f"/>` +
+    `<circle cx="-18" cy="16" r="3.5" class="f"/><circle cx="18" cy="16" r="3.5" class="f"/></g>`,
+  snack: `<path d="M9.6 -26.3 A28 28 0 1 0 26.3 -9.6 A8 8 0 0 1 17 -16 A8 8 0 0 1 9.6 -26.3 Z"/>` +
+    `<circle cx="-10" cy="-8" r="4" class="f"/><circle cx="6" cy="8" r="4" class="f"/>` +
+    `<circle cx="-8" cy="14" r="4" class="f"/><circle cx="-16" cy="4" r="3" class="f"/><circle cx="14" cy="-2" r="3" class="f"/>`,
+  cell: `<rect x="-17" y="-28" width="34" height="60" rx="14"/><path d="M-7 -34 H7"/>` +
+    `<path d="M4 -16 L-9 4 L0 4 L-4 20 L9 0 L0 0 Z" class="f"/>`,
+  cart: `<path d="M-32 -6 H32 L23 26 H-23 Z"/><path d="M-18 -6 C-18 -34 18 -34 18 -6"/>` +
+    `<path d="M-10 4 V16 M0 4 V16 M10 4 V16"/>`,
+  ready: `<path d="M-26 2 L-8 20 L26 -18"/>`,
+  fire: `<path d="M0 32 C-18 32 -26 20 -22 6 C-18 -6 -10 -12 -7 -32 C5 -22 10 -12 8 -3 C14 -7 16 -13 16 -17 C25 -7 27 6 23 17 C19 27 10 32 0 32 Z"/>` +
+    `<path d="M0 25 C-7 25 -10 19 -8 13 C-6 9 -2 6 0 0 C4 6 8 10 7 16 C6 22 4 25 0 25 Z" class="f"/>`,
+  weld: `<g transform="translate(-8 8) rotate(45)"><rect x="-8" y="-4" width="16" height="36" rx="4"/>` +
+    `<path d="M-4 -4 L-3 -20 H3 L4 -4"/></g>` +
+    `<path d="M20 -20 L30 -30 M24 -10 L34 -10 M10 -24 L10 -34"/><circle cx="12" cy="-12" r="4" class="f"/>`,
+  wrench: `<g transform="rotate(45)"><path d="${WRENCH_D}"/></g>`,
+  hatch: `<circle r="30"/><circle r="19"/><rect x="-40" y="-12" width="9" height="24" rx="2"/>` +
+    `<path d="M0 0 L22 -22"/><circle r="5" class="f"/><circle cx="24" cy="-24" r="6" class="f"/>`,
+  none: "",
+};
+
+// ------------------------------------------------------------------ misc bits
+
+export const MISC: Record<string, string> = {
+  // A hex scrap nut (currency pip).
+  nut: ink(hexNut(0, 0, 36, BRASS, 5) + hl(-14, -18, 6, 3.5, -30)),
+  // A big bright nut (= 5).
+  bignut: ink(hexNut(0, 2, 42, "#ffcf5a", 5) + hl(-17, -20, 7, 4, -30) + sparkle(34, -34, 11, PAPER)),
+  // A tiny robot head badge.
+  bot: ink(
+    tube("M0 -22 V-34", METAL_D, 3) + `<circle cx="0" cy="-38" r="7" fill="#ff4a4a"/>` +
+    `<rect x="-38" y="-6" width="8" height="18" rx="3" fill="${METAL_D}"/><rect x="30" y="-6" width="8" height="18" rx="3" fill="${METAL_D}"/>` +
+    `<rect x="-31" y="-24" width="62" height="54" rx="11" fill="#b9c6d4"/>` +
+    `<rect x="-20" y="-10" width="13" height="13" rx="3.5" fill="${GLOW}"/><rect x="7" y="-10" width="13" height="13" rx="3.5" fill="${GLOW}"/>` +
+    `<path d="M-12 17 H12" fill="none" stroke-width="4.5"/>` +
+    hl(-20, -17, 6, 3) + hl(-2, -40, 2, 1.5)),
+  // A green check badge.
+  check: ink(checkBadge()),
+  // A ship hull plate with rivets.
+  hull: ink(
+    `<rect x="-38" y="-30" width="76" height="60" rx="8" fill="${STEEL}"/>` +
+    `<path d="M-38 0 H38" fill="none" stroke-width="3.5"/>` +
+    [[-27, -19], [27, -19], [-27, 19], [27, 19], [0, -19], [0, 19]].map(([x, y]) =>
+      `<circle cx="${x}" cy="${y}" r="4.5" fill="${METAL}" stroke-width="3.5"/>`).join("") +
+    hl(-22, -8, 8, 3)),
+  // A broken ship half, sad.
+  wreck: ink(
+    `<path d="${blob(22, -32, [8, 9, 7, 9, 8, 7])}" fill="#9a93a3"/>` +
+    `<path d="${blob(34, -42, [5, 6, 5, 6, 5])}" fill="#9a93a3"/>` +
+    `<g transform="rotate(14) translate(-2 2) scale(1.08)">` +
+    `<path d="M-30 -14 L-40 -34 L-24 -34 L-12 -18 Z" fill="${STEEL}"/>` +
+    `<path d="M-42 2 C-42 -16 -26 -24 -4 -24 L8 -24 L2 -14 L12 -6 L4 2 L14 10 L6 22 C-20 26 -42 20 -42 2 Z" fill="#8fb0c8"/>` +
+    `<circle cx="-26" cy="-4" r="3.5" fill="${INK}" stroke="none"/><circle cx="-10" cy="-4" r="3.5" fill="${INK}" stroke="none"/>` +
+    `<path d="M-31 -13 L-23 -11 M-5 -13 L-13 -11" fill="none" stroke-width="3"/>` +
+    `<path d="M-23 10 Q-18 5 -13 10" fill="none" stroke-width="3.5"/>` +
+    drop(-4, 8, 2.5, SKY, 2.5) +
+    hl(-30, -14, 5, 2.5, -10) + `</g>` +
+    `<path d="M24 14 L36 6 L42 20 L34 30 L24 26 Z" fill="#8fb0c8"/>`),
+  // A gold star.
+  star: ink(`<polygon points="${starPts(5, 44, 20, 0, 3)}" fill="${POWER_COLORS.hit}" stroke-width="5"/>` + hl(-8, -10, 4, 7, 30)),
+  // A heart.
+  heart: ink(
+    `<path d="M0 38 C-20 24 -42 8 -42 -12 C-42 -28 -30 -38 -18 -38 C-8 -38 -2 -32 0 -24 C2 -32 8 -38 18 -38 C30 -38 42 -28 42 -12 C42 8 20 24 0 38 Z" fill="${PINK}" stroke-width="5"/>` +
+    hl(-24, -20, 7, 4.5, -40)),
+  // A flame.
+  flame: ink(flame(1, 0, -1) + hl(-14, 14, 3, 7, 15)),
+  // A cute alien passenger.
+  passenger: ink(alienHead(LILAC, true)),
+  // A raider kill: a little raider with a star burst.
+  kill: ink(
+    `<polygon points="${starPts(10, 47, 30)}" fill="${YEL}"/>` +
+    `<polygon points="${starPts(10, 34, 22)}" fill="${ORANGE}" stroke="none" transform="rotate(18)"/>` +
+    `<g transform="rotate(-14) scale(.66)" stroke-width="6.8">${raider()}</g>`),
+  // A lightning bolt (power).
+  bolt: ink(`<path d="M10 -44 L-26 6 L-4 6 L-12 44 L26 -8 L4 -8 Z" fill="${POWER_COLORS.hit}" stroke-width="5"/>` + hl(-2, -16, 2.5, 8, 35)),
+  // An hourglass.
+  hourglass: ink(
+    tube("M-25 -34 V34", WOOD, 4) + tube("M25 -34 V34", WOOD, 4) +
+    `<path d="M-19 -32 C-19 -12 -6 -6 -6 0 C-6 6 -19 12 -19 32 H19 C19 12 6 6 6 0 C6 -6 19 -12 19 -32 Z" fill="${GLASS}"/>` +
+    `<path d="M-14 -16 C-10 -9 -4 -6 0 -4 C4 -6 10 -9 14 -16 Z" fill="#f0c060" stroke="none"/>` +
+    `<path d="M0 -4 V14" stroke="#f0c060" stroke-width="3"/>` +
+    `<path d="M-17 30 C-14 19 -4 15 0 13 C4 15 14 19 17 30 Z" fill="#f0c060" stroke="none"/>` +
+    `<path d="M-19 -32 C-19 -12 -6 -6 -6 0 C-6 6 -19 12 -19 32 H19 C19 12 6 6 6 0 C6 -6 19 -12 19 -32 Z" fill="none"/>` +
+    `<rect x="-32" y="-44" width="64" height="11" rx="4" fill="${WOOD}"/>` +
+    `<rect x="-32" y="33" width="64" height="11" rx="4" fill="${WOOD}"/>` +
+    hl(-12, -22, 2.5, 6, -20)),
+};
+
+// ------------------------------------------------------------------ crew portraits
+
+export type Accessory = "antenna" | "scarf" | "beanie" | "propeller" | "sprout" | "bow" | "headphones" | "goggles";
+
+const S = `stroke="${INK}" stroke-linejoin="round" stroke-linecap="round"`;
+
+function accessory(acc: Accessory): string {
+  switch (acc) {
+    case "antenna":
+      return `<path d="M0 -44 V-60" fill="none" stroke="${INK}" stroke-width="8" stroke-linecap="round"/>` +
+        `<path d="M0 -44 V-60" fill="none" stroke="#ffd27a" stroke-width="3.5" stroke-linecap="round"/>` +
+        `<circle cy="-66" r="7" fill="#ffd27a" ${S} stroke-width="3"/>`;
+    case "beanie":
+      return `<path d="M-26 -30 C-24 -56 24 -56 26 -30 Z" fill="${PAPER}" ${S} stroke-width="3.5"/>` +
+        `<circle cy="-52" r="7" fill="${PAPER}" ${S} stroke-width="3"/>`;
+    case "scarf":
+      return `<path d="M-36 4 C-12 14 12 14 36 4 L36 14 C12 24 -12 24 -36 14 Z" fill="${PAPER}" ${S} stroke-width="3"/>` +
+        `<path d="M18 14 L24 36 L12 36 Z" fill="${PAPER}" ${S} stroke-width="3"/>`;
+    case "propeller":
+      return `<path d="M-26 -30 C-24 -56 24 -56 26 -30 Z" fill="${RED}" ${S} stroke-width="3.5"/>` +
+        `<path d="M-9 -48 C-12 -40 -13 -34 -13 -30.5 H13 C13 -34 12 -40 9 -48 Z" fill="${YEL}" ${S} stroke-width="3"/>` +
+        `<path d="M0 -50 V-58" ${S} stroke-width="4"/>` +
+        `<ellipse cx="-12" cy="-60" rx="12" ry="4" fill="${SKY}" ${S} stroke-width="3"/>` +
+        `<ellipse cx="12" cy="-60" rx="12" ry="4" fill="${SKY}" ${S} stroke-width="3"/>` +
+        `<circle cy="-60" r="4" fill="${YEL}" ${S} stroke-width="3"/>`;
+    case "sprout":
+      return `<path d="M0 -44 C0 -52 2 -56 0 -60" fill="none" stroke="${INK}" stroke-width="8" stroke-linecap="round"/>` +
+        `<path d="M0 -44 C0 -52 2 -56 0 -60" fill="none" stroke="#5fae4a" stroke-width="3.5" stroke-linecap="round"/>` +
+        `<path d="M0 -58 C-6 -70 -20 -70 -24 -62 C-16 -56 -6 -56 0 -58 Z" fill="#7ccf5a" ${S} stroke-width="3"/>` +
+        `<path d="M0 -60 C6 -74 20 -76 24 -68 C16 -60 6 -58 0 -60 Z" fill="#7ccf5a" ${S} stroke-width="3"/>`;
+    case "bow":
+      return `<g transform="translate(-20 -38) rotate(-20)">` +
+        `<path d="M0 0 C-8 -13 -22 -13 -22 0 C-22 13 -8 13 0 0 Z" fill="${PINK}" ${S} stroke-width="3"/>` +
+        `<path d="M0 0 C8 -13 22 -13 22 0 C22 13 8 13 0 0 Z" fill="${PINK}" ${S} stroke-width="3"/>` +
+        `<circle r="5" fill="${PINK}" ${S} stroke-width="3"/></g>`;
+    case "headphones":
+      return `<path d="M-36 -16 C-38 -60 38 -60 36 -16" fill="none" stroke="${INK}" stroke-width="12" stroke-linecap="round"/>` +
+        `<path d="M-36 -16 C-38 -60 38 -60 36 -16" fill="none" stroke="#5a5f6e" stroke-width="5" stroke-linecap="round"/>` +
+        `<rect x="-48" y="-28" width="15" height="26" rx="6" fill="${PINK}" ${S} stroke-width="3.5"/>` +
+        `<rect x="33" y="-28" width="15" height="26" rx="6" fill="${PINK}" ${S} stroke-width="3.5"/>`;
+    case "goggles":
+      return `<path d="M-38 -32 C-20 -40 20 -40 38 -32" fill="none" stroke="${INK}" stroke-width="11" stroke-linecap="round"/>` +
+        `<path d="M-38 -32 C-20 -40 20 -40 38 -32" fill="none" stroke="#8a5a3a" stroke-width="5" stroke-linecap="round"/>` +
+        `<circle cx="-12" cy="-37" r="10" fill="${GLOW}" stroke="${BRASS}" stroke-width="4"/>` +
+        `<circle cx="12" cy="-37" r="10" fill="${GLOW}" stroke="${BRASS}" stroke-width="4"/>` +
+        `<circle cx="-12" cy="-37" r="12" fill="none" ${S} stroke-width="2.5"/><circle cx="12" cy="-37" r="12" fill="none" ${S} stroke-width="2.5"/>` +
+        `<circle cx="-15" cy="-40" r="2.5" fill="#fff"/><circle cx="9" cy="-40" r="2.5" fill="#fff"/>`;
+  }
+}
+
+/** A crew member's portrait: a gumdrop in their color, with their accessory. Robots get
+ *  glowing square eyes, a metal antenna with a red bulb and two rivets. */
+export function portraitSvg(color: string, acc: Accessory, robot = false): string {
+  const body = `<ellipse cy="50" rx="38" ry="7" fill="rgba(0,0,0,.4)"/>` +
+    `<path d="M-40 44 C-46 10 -36 -40 0 -46 C36 -40 46 10 40 44 Z" fill="${color}" ${S} stroke-width="4"/>` +
+    `<circle cx="-44" cy="16" r="9" fill="${color}" ${S} stroke-width="3.5"/><circle cx="44" cy="16" r="9" fill="${color}" ${S} stroke-width="3.5"/>`;
+  let face: string;
+  let extra = "";
+  if (robot) {
+    face = `<rect x="-17" y="-21" width="12" height="13" rx="3.5" fill="${GLOW}" ${S} stroke-width="3"/>` +
+      `<rect x="5" y="-21" width="12" height="13" rx="3.5" fill="${GLOW}" ${S} stroke-width="3"/>` +
+      `<rect x="-14.5" y="-18.5" width="3" height="3" rx="1" fill="#fff"/><rect x="7.5" y="-18.5" width="3" height="3" rx="1" fill="#fff"/>` +
+      `<circle cx="-24" cy="24" r="3.5" fill="${METAL}" ${S} stroke-width="2.5"/><circle cx="24" cy="24" r="3.5" fill="${METAL}" ${S} stroke-width="2.5"/>`;
+    // The antenna goes on top unless a hat or plant is up there; then it comes out of the side.
+    const side = acc === "beanie" || acc === "propeller" || acc === "sprout";
+    const [d, bx, by] = side ? ["M-26 -34 L-36 -54", -38, -58] as const : ["M0 -44 V-60", 0, -64] as const;
+    extra = `<path d="${d}" fill="none" stroke="${INK}" stroke-width="8" stroke-linecap="round"/>` +
+      `<path d="${d}" fill="none" stroke="${METAL}" stroke-width="3.5" stroke-linecap="round"/>` +
+      `<circle cx="${bx}" cy="${by}" r="7" fill="#ff4a4a" ${S} stroke-width="3"/>` +
+      `<circle cx="${bx - 2.5}" cy="${by - 2.5}" r="2" fill="#fff"/>`;
+  } else {
+    face = `<ellipse cx="-11" cy="-14" rx="5" ry="7" fill="${INK}"/><ellipse cx="11" cy="-14" rx="5" ry="7" fill="${INK}"/>` +
+      `<circle cx="-12.5" cy="-17" r="1.8" fill="#fff"/><circle cx="9.5" cy="-17" r="1.8" fill="#fff"/>`;
+  }
+  const a = robot && acc === "antenna" ? "" : accessory(acc);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -80 120 140">${body}${face}${extra}${a}</svg>`;
+}

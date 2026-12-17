@@ -114,7 +114,10 @@ export const SOCKETS = {
 } as const;
 
 /** Part slots on the power line, from the Core up to the jump drive (the order surges pass them). */
-export const PART_SLOTS: Pt[] = [{ x: 880, y: 702 }, { x: 880, y: 540 }, { x: 880, y: 440 }, { x: 880, y: 412 }];
+/** (Moved 17 Dec for the TV view: each slot sits where crew can't walk, so parts never clip: between
+ *  the two line sockets, on a pedestal behind the helm seat, and on top of the jump drive. The gap
+ *  between the lamps socket and the Core stays open: it's the walkway across the hold.) */
+export const PART_SLOTS: Pt[] = [{ x: 880, y: 624 }, { x: 880, y: 394 }, { x: 880, y: 292 }];
 
 /** Passenger seats: the bunk, the hold's corners, then one in the cockpit. */
 export const SEATS: Pt[] = [
@@ -150,6 +153,7 @@ const R = CREW_R;
 const BLOCK_RECTS: Rect[] = [
   [824, 256, 936, 304], // helm dash
   [852, 366, 908, 382], // helm seat back
+  [860, 382, 900, 408], // part pedestal behind the helm seat
   [790, 382, 834, 410], // gun console
   SOCKETS.guns.rect, SOCKETS.shields.rect, SOCKETS.engines.rect, SOCKETS.lamps.rect,
   USE.crank.area, // crank base

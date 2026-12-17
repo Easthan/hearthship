@@ -1,0 +1,38 @@
+// What the phones and the TV say to each other in the game (channels "hs:gpad" and "hs:gtv",
+// passed on by the dev server's relay in vite.config.ts). Phones send intents only: the stick,
+// the big button, Shout and Ready. The TV runs the game and tells each phone what it needs to
+// draw: its color and accessory, its button icon, what it carries, the two readouts and buzzes.
+// Kept free of 3D code so the phone page stays light.
+import type { ButtonIcon, ItemKind, Phase } from "../sim/types.ts";
+import type { Accessory } from "../ui/icons.ts";
+
+export const PAD_CHANNEL = "hs:gpad";
+export const TV_CHANNEL = "hs:gtv";
+
+/** Phone -> TV. `in` goes out whenever a thumb moves (at most 60 a second) and as a keep-alive.
+ *  `shout` and `ready` are counters: each tap adds one, so a lost packet never loses a tap. */
+export type PadMsg =
+  | { k: "in"; id: string; seq: number; sx: number; sy: number; btn: boolean; shout: number; ready: number }
+  | { k: "ping"; id: string; n: number; t0: number; rtt: number }
+  | { k: "bye"; id: string };
+
+export type Buzz = "tick" | "hit" | "big" | "buy" | "jump";
+
+/** TV -> phone. */
+export type TvMsg =
+  | { k: "pong"; to: string; n: number; t0: number }
+  | {
+    k: "state"; to: string;
+    /** Your crew member: their color (0xRRGGBB) and accessory. */
+    color: number; acc: Accessory;
+    icon: ButtonIcon; carry: ItemKind | null; phase: Phase;
+    /** Devourer time left and jump gauge, 0..1 (null outside stops). */
+    timer: number | null; gauge: number | null; full: boolean;
+    /** Between stops: whether you're marked ready (null when there's nothing to be ready for). */
+    ready: boolean | null;
+    /** A hold in progress (buying, launching, flying again), 0..1. */
+    hold: number;
+  }
+  | { k: "buzz"; to: string; kind: Buzz }
+  | { k: "full"; to: string }
+  | { k: "hello" };

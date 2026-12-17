@@ -81,7 +81,7 @@ export const T = {
   raiderHp: 6,
   raiderOrbit: 430,
   raiderFire: 4.2,
-  raiderAim: 0.8, // tell before a shot
+  raiderAim: 1.5, // tell before a shot (the barrel glows; design: tells 1.5 s or more)
   raiderShotSpeed: 330,
   raiderShotDamage: 2,
   leechHp: 4,

@@ -1,20 +1,31 @@
-// The phone controller for the lag test, held sideways: a floating stick for the left thumb,
-// one big context button for the right, and Shout. It only sends thumbs; the PC runs the game.
+// The phone controller, held sideways: a floating stick for the left thumb, one big context
+// button for the right, and Shout. It only sends thumbs; the PC runs the game.
+//   pad.html         joins the game on the TV (game.html): your crew member's color and
+//                    accessory, the button's icon for what you'd do now, what you're carrying, a
+//                    small timer and gauge, buzzes, and a Ready button between stops.
+//   pad.html?lag=1   the lag test (index.html's live mode), as before.
 import "@fontsource/fredoka/600.css";
 import "@fontsource/im-fell-english-sc/400.css";
-import { CREW, PadMsg, TvMsg, Who } from "./live/protocol";
-import { Icon, ICONS, portrait } from "./three/icons";
+import { CREW } from "./live/protocol";
+import type { PadMsg as LagPad, TvMsg as LagTv, Who } from "./live/protocol";
+import { ICONS, portrait } from "./three/icons";
+import type { Icon } from "./three/icons";
+import { PAD_CHANNEL, TV_CHANNEL } from "./game/net/protocol";
+import type { Buzz, PadMsg as GamePad, TvMsg as GameTv } from "./game/net/protocol";
+import { BUTTON_ICONS, portraitSvg } from "./game/ui/icons";
 
 const $ = (id: string) => document.getElementById(id)!;
 const hot = import.meta.hot;
 const params = new URLSearchParams(location.search);
+const LAG = params.has("lag");
 const id = sessionStorage.getItem("hs-id") ?? Math.random().toString(36).slice(2, 10);
 sessionStorage.setItem("hs-id", id);
+document.body.classList.toggle("game", !LAG);
 
 // ------------------------------------------------------------------ haptics
 // Android: the vibration API. iPhone (iOS 18+): Safari has no vibration API, but toggling a
 // native switch control plays the system tick, so we toggle a hidden one.
-function tick(ms = 12) {
+function tick(ms: number | number[] = 12) {
   if (navigator.vibrate) { navigator.vibrate(ms); return; }
   const label = document.createElement("label");
   label.ariaHidden = "true";
@@ -28,17 +39,19 @@ function tick(ms = 12) {
   label.remove();
 }
 const tickOnRelease = params.get("tick") === "up"; // in case a press-down tick doesn't fire on some iPhones
+const BUZZ: Record<Buzz, number | number[]> = { tick: 12, hit: 45, big: [70, 50, 90], buy: [20, 40, 20], jump: [30, 30, 120] };
 
 // ------------------------------------------------------------------ sending
 let seq = Date.now();
-let sx = 0, sy = 0, btn = false, shout = 0;
+let sx = 0, sy = 0, btn = false, shout = 0, ready = 0;
 let lastSend = 0, pending = 0;
-const send = (m: PadMsg) => hot?.send("hs:pad", m);
+const send = (m: LagPad | GamePad) => hot?.send(LAG ? "hs:pad" : PAD_CHANNEL, m);
 function sendIn() {
   const now = performance.now();
   if (now - lastSend < 15) { if (!pending) pending = window.setTimeout(() => { pending = 0; sendIn(); }, 16); return; }
   lastSend = now;
-  send({ k: "in", id, seq: seq++, sx: +sx.toFixed(3), sy: +sy.toFixed(3), btn, shout });
+  const base = { k: "in" as const, id, seq: seq++, sx: +sx.toFixed(3), sy: +sy.toFixed(3), btn, shout };
+  send(LAG ? base : { ...base, ready });
 }
 // Keep-alive, so the TV knows you're still here even with thumbs still.
 setInterval(() => { if (joined && performance.now() - lastSend > (sx || sy || btn ? 100 : 1000)) sendIn(); }, 50);
@@ -52,19 +65,38 @@ setInterval(() => {
   send({ k: "ping", id, n: n++, t0: performance.now(), rtt: median() });
   if (performance.now() - lastPong > 3000) $("lag").innerHTML = hot ? "looking for the TV…" : "needs the dev server";
 }, 500);
+function pong(t0: number) {
+  lastPong = performance.now();
+  rtts.push(lastPong - t0);
+  if (rtts.length > 15) rtts.shift();
+  $("lag").innerHTML = LAG ? `delay <b>${Math.round(median())} ms</b> round trip` : `<b>${Math.round(median())}</b> ms`;
+}
+
+// ------------------------------------------------------------------ drawing the button
+const R = 56, C = 2 * Math.PI * R;
+let shown = "", holdK = 0;
+function drawBtn(body: string) {
+  if (body === shown) return;
+  shown = body;
+  $("btn").innerHTML = `<svg viewBox="-60 -60 120 120"><circle class="hold" r="${R}" stroke-dasharray="0 ${C}" transform="rotate(-90)"/><g class="cicon" transform="scale(1.25)">${body}</g></svg>`;
+  setHold(holdK);
+}
+function setHold(k: number) {
+  holdK = k;
+  const c = $("btn").querySelector(".hold");
+  c?.setAttribute("stroke-dasharray", `${C * Math.max(0, Math.min(1, k))} ${C}`);
+  if (c) (c as SVGElement).style.opacity = k > 0.01 ? "1" : "0";
+}
+drawBtn(ICONS.hand);
 
 // ------------------------------------------------------------------ what the TV tells us
+// Lag test.
 let who: Who | null = null, icon: Icon | null = null, carry: Icon | null | undefined;
-hot?.on("hs:tv", (m: TvMsg) => {
+function onLag(m: LagTv) {
   if (m.to !== id) return;
-  if (m.k === "pong") {
-    lastPong = performance.now();
-    rtts.push(lastPong - m.t0);
-    if (rtts.length > 15) rtts.shift();
-    $("lag").innerHTML = `delay <b>${Math.round(median())} ms</b> round trip`;
-  } else if (m.k === "full") {
-    $("full").classList.add("on");
-  } else if (m.k === "state") {
+  if (m.k === "pong") pong(m.t0);
+  else if (m.k === "full") $("full").classList.add("on");
+  else if (m.k === "state") {
     $("full").classList.remove("on");
     if (m.who && m.who !== who) {
       who = m.who;
@@ -73,10 +105,7 @@ hot?.on("hs:tv", (m: TvMsg) => {
       $("me").innerHTML = portrait(c.color, c.acc);
       $("name").textContent = c.name;
     }
-    if (m.icon !== icon) {
-      icon = m.icon;
-      $("btn").innerHTML = `<svg viewBox="-60 -60 120 120"><g class="cicon" transform="scale(1.25)">${ICONS[icon]}</g></svg>`;
-    }
+    if (m.icon !== icon) { icon = m.icon; drawBtn(ICONS[icon]); }
     if (m.carry !== carry) {
       carry = m.carry;
       $("holding").classList.toggle("on", !!carry);
@@ -84,8 +113,47 @@ hot?.on("hs:tv", (m: TvMsg) => {
       tick(20);
     }
   }
-});
-$("btn").innerHTML = `<svg viewBox="-60 -60 120 120"><g class="cicon" transform="scale(1.25)">${ICONS.hand}</g></svg>`;
+}
+
+// The game.
+let me = "", gCarry: string | null | undefined, wasReady: boolean | null = null;
+function onGame(m: GameTv) {
+  if (m.k === "hello") { if (joined) sendIn(); return; }
+  if (m.to !== id) return;
+  if (m.k === "pong") { pong(m.t0); return; }
+  if (m.k === "full") { $("full").classList.add("on"); return; }
+  if (m.k === "buzz") { tick(BUZZ[m.kind]); return; }
+  if (m.k !== "state") return;
+  $("full").classList.remove("on");
+  const hex = `#${m.color.toString(16).padStart(6, "0")}`;
+  if (me !== hex + m.acc) {
+    me = hex + m.acc;
+    $("pad").style.setProperty("--pc", hex);
+    $("me").innerHTML = portraitSvg(hex, m.acc);
+  }
+  drawBtn(BUTTON_ICONS[m.icon] ?? BUTTON_ICONS.hand);
+  setHold(m.hold);
+  if (m.carry !== gCarry) {
+    if (gCarry !== undefined) tick(20);
+    gCarry = m.carry;
+    $("holding").classList.toggle("on", !!m.carry);
+    $("holding").innerHTML = m.carry ? `<svg viewBox="-60 -60 120 120"><g class="hicon">${BUTTON_ICONS[m.carry]}</g></svg>` : "";
+  }
+  // The Devourer's timer and the jump gauge, small, during a stop.
+  $("mini").classList.toggle("on", m.timer !== null);
+  if (m.timer !== null) {
+    $("mtimer").style.background = `conic-gradient(#b07cff 0 ${m.timer * 360}deg, rgba(0,0,0,.5) 0)`;
+    ($("mgauge").firstElementChild as HTMLElement).style.width = `${(m.gauge ?? 0) * 100}%`;
+    $("mini").classList.toggle("full", m.full);
+  }
+  // Ready, between stops.
+  $("ready").classList.toggle("on", m.ready !== null);
+  $("ready").classList.toggle("ok", !!m.ready);
+  if (m.ready !== wasReady && m.ready) tick([15, 30, 15]);
+  wasReady = m.ready;
+}
+if (LAG) hot?.on("hs:tv", onLag);
+else hot?.on(TV_CHANNEL, onGame);
 
 // ------------------------------------------------------------------ thumbs
 const RAD = 52;
@@ -125,7 +193,7 @@ addEventListener("pointermove", (e) => {
   sendIn();
 });
 
-const bigBtn = $("btn"), shoutBtn = $("shout");
+const bigBtn = $("btn"), shoutBtn = $("shout"), readyBtn = $("ready");
 let btnId: number | null = null, shoutId: number | null = null;
 bigBtn.addEventListener("pointerdown", (e) => {
   if (btnId !== null) return;
@@ -142,6 +210,12 @@ shoutBtn.addEventListener("pointerdown", (e) => {
   if (!tickOnRelease) tick(8);
   sendIn();
 });
+readyBtn.addEventListener("pointerdown", () => {
+  ready++;
+  readyBtn.classList.toggle("ok"); // the TV confirms a moment later
+  tick(10);
+  sendIn();
+});
 const release = (e: PointerEvent) => {
   if (e.pointerId === stickId) { stickId = null; sx = 0; sy = 0; restStick(); sendIn(); }
   if (e.pointerId === btnId) { btnId = null; btn = false; bigBtn.classList.remove("down"); if (tickOnRelease) tick(); sendIn(); }
@@ -156,6 +230,7 @@ document.addEventListener("contextmenu", (e) => e.preventDefault());
 
 // ------------------------------------------------------------------ joining
 let joined = false;
+if (!LAG) $("fulltext").textContent = "All eight crew spots are taken. Try again when someone leaves.";
 $("go").addEventListener("click", async () => {
   tick(); // the first tick from a real tap also wakes up iPhone haptics
   joined = true;
@@ -168,3 +243,5 @@ $("go").addEventListener("click", async () => {
   } catch { /* not supported here */ }
 });
 addEventListener("pagehide", () => send({ k: "bye", id }));
+// Reviews: pad.html?auto=1 joins without the tap.
+if (params.has("auto")) $("go").click();

@@ -11,6 +11,21 @@ const relay: Plugin = {
   configureServer(server) {
     server.ws.on("hs:pad", (data) => server.ws.send("hs:pad", data));
     server.ws.on("hs:tv", (data) => server.ws.send("hs:tv", data));
+    // The game (game.html + pad.html): phone messages go only to TV pages, and TV messages only
+    // to the phone they're addressed to, so phones don't hear each other's thumbs.
+    type Client = { send: (event: string, payload?: unknown) => void };
+    const tvs = new Set<Client>();
+    const phones = new Map<string, Client>();
+    server.ws.on("hs:gtv", (data: { to?: string }, client: Client) => {
+      tvs.add(client);
+      const phone = data.to ? phones.get(data.to) : undefined;
+      if (phone) { try { phone.send("hs:gtv", data); } catch { phones.delete(data.to!); } }
+      else if (!data.to) server.ws.send("hs:gtv", data);
+    });
+    server.ws.on("hs:gpad", (data: { id: string }, client: Client) => {
+      phones.set(data.id, client);
+      for (const tv of tvs) { try { tv.send("hs:gpad", data); } catch { tvs.delete(tv); } }
+    });
     // The TV page asks which addresses phones can reach this PC on.
     server.middlewares.use("/hs-addr", (_req, res) => {
       res.setHeader("content-type", "application/json");
@@ -30,6 +45,7 @@ export default defineConfig({
         flat: resolve(__dirname, "2d.html"),
         pad: resolve(__dirname, "pad.html"),
         sound: resolve(__dirname, "sound.html"),
+        game: resolve(__dirname, "game.html"),
       },
     },
   },

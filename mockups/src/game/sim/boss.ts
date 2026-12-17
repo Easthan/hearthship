@@ -52,7 +52,7 @@ export function updateBoss(s: GameState, dt: number) {
   let tx = SHIP_CENTER.x + Math.cos(m.orbit) * T.mothOrbit, ty = SHIP_CENTER.y + Math.sin(m.orbit) * T.mothOrbit * 0.7;
   if (a?.kind === "lunge" && a.stage === "active") { tx = STERN.x; ty = STERN.y; }
   if (a?.kind === "lunge" && a.stage === "tell") { tx = m.x + (m.x - STERN.x) * 0.05; ty = m.y + (m.y - STERN.y) * 0.05; }
-  if (m.grab) { tx = SHIP_CENTER.x + 40; ty = SHIP_CENTER.y - 60; }
+  if (m.grab) { tx = SHIP_CENTER.x; ty = 92; } // she hugs the nose, face to the gun
   const k = Math.min(1, dt * (a?.kind === "lunge" && a.stage === "active" ? 5 : 1.5));
   m.x += (tx - m.x) * k; m.y += (ty - m.y) * k;
   m.facing = Math.atan2(SHIP_CENTER.y - m.y, SHIP_CENTER.x - m.x);

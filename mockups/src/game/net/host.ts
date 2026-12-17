@@ -1,0 +1,123 @@
+// The TV side of the phones: phones join as crew, their thumbs become each tick's Input, and each
+// phone hears back what it needs to draw (its color and accessory, its button icon, what it
+// carries, the timer and gauge, buzzes). A phone that goes quiet for 4 s hands its crew member
+// to a bot until it comes back (design §3.7); the same phone id gets the same crew member back.
+import { buttonIcon } from "../sim/crew.ts";
+import type { GameState, Input } from "../sim/types.ts";
+import type { Accessory } from "../ui/icons.ts";
+import { PAD_CHANNEL, TV_CHANNEL } from "./protocol.ts";
+import type { Buzz, PadMsg, TvMsg } from "./protocol.ts";
+
+interface Phone {
+  id: string;
+  crew: number;
+  sx: number; sy: number; btn: boolean;
+  shout: number; shoutSeen: number;
+  ready: number; readySeen: number;
+  seq: number;
+  last: number;
+  rtt: number;
+  sent: string; sentAt: number;
+  gone: boolean;
+}
+
+export interface HostGame {
+  state(): GameState;
+  /** A new phone wants a crew member: return its crew index, or -1 if the ship is full. */
+  join(id: string): number;
+  /** A phone went quiet (true) or came back (false). */
+  dropped(crew: number, gone: boolean): void;
+  accessory(crew: number): Accessory;
+  /** 0..1 hold progress to show on that phone (shop buy, lobby launch, end card). */
+  hold(crew: number): number;
+}
+
+export class Host {
+  phones = new Map<string, Phone>();
+  private now = 0;
+  private hot = import.meta.hot;
+  online = !!this.hot;
+
+  constructor(private game: HostGame) {
+    this.hot?.on(PAD_CHANNEL, this.onMsg);
+    this.send({ k: "hello" });
+  }
+  dispose() { this.hot?.off?.(PAD_CHANNEL, this.onMsg); }
+
+  private send(m: TvMsg) { this.hot?.send(TV_CHANNEL, m); }
+
+  private onMsg = (m: PadMsg) => {
+    if (m.k === "ping") {
+      this.send({ k: "pong", to: m.id, n: m.n, t0: m.t0 });
+      const p = this.phones.get(m.id);
+      if (p) { p.rtt = m.rtt; this.alive(p); }
+      return;
+    }
+    if (m.k === "bye") { const p = this.phones.get(m.id); if (p) this.drop(p); return; }
+    let p = this.phones.get(m.id);
+    if (!p) {
+      const crew = this.game.join(m.id);
+      if (crew < 0) { this.send({ k: "full", to: m.id }); return; }
+      // Taps already counted on the phone before it joined don't count.
+      p = { id: m.id, crew, sx: 0, sy: 0, btn: false, shout: m.shout, shoutSeen: m.shout, ready: m.ready, readySeen: m.ready,
+        seq: -1, last: this.now, rtt: 0, sent: "", sentAt: -9, gone: false };
+      this.phones.set(m.id, p);
+    }
+    if (m.seq <= p.seq) return; // late and out of order: a newer one already arrived
+    p.seq = m.seq;
+    this.alive(p);
+    p.sx = m.sx; p.sy = m.sy; p.btn = m.btn; p.shout = m.shout; p.ready = m.ready;
+  };
+
+  private alive(p: Phone) {
+    p.last = this.now;
+    if (p.gone) { p.gone = false; this.game.dropped(p.crew, false); }
+  }
+  private drop(p: Phone) {
+    if (!p.gone) { p.gone = true; p.btn = false; p.sx = p.sy = 0; this.game.dropped(p.crew, true); }
+  }
+
+  /** This tick's input for a crew member driven by a phone (null if none or it dropped). */
+  input(crew: number): Input | null {
+    for (const p of this.phones.values()) {
+      if (p.crew !== crew || p.gone) continue;
+      const shout = p.shout > p.shoutSeen, ready = p.ready > p.readySeen;
+      p.shoutSeen = p.shout; p.readySeen = p.ready;
+      return { sx: p.sx, sy: p.sy, btn: p.btn, shout, ready };
+    }
+    return null;
+  }
+  hasPhone(crew: number) { for (const p of this.phones.values()) if (p.crew === crew && !p.gone) return true; return false; }
+  /** A new game: forget phones' crew links that no longer exist. */
+  remap(fn: (crew: number) => number) { for (const p of this.phones.values()) p.crew = fn(p.crew); }
+
+  buzz(crew: number, kind: Buzz) {
+    for (const p of this.phones.values()) if (p.crew === crew && !p.gone) this.send({ k: "buzz", to: p.id, kind });
+  }
+  buzzAll(kind: Buzz) { for (const p of this.phones.values()) if (!p.gone) this.send({ k: "buzz", to: p.id, kind }); }
+
+  /** Once per rendered frame: time out quiet phones, send each phone its state when it changes. */
+  frame(dt: number) {
+    this.now += dt;
+    // Say hello now and then, so the relay knows where the TV is (also after a dev-server restart).
+    if (Math.floor(this.now / 2) !== Math.floor((this.now - dt) / 2)) this.send({ k: "hello" });
+    const s = this.game.state();
+    for (const p of this.phones.values()) {
+      if (!p.gone && this.now - p.last > 4) this.drop(p);
+      if (p.gone) continue;
+      const c = s.crew[p.crew];
+      if (!c) continue;
+      const stop = s.phase === "stop";
+      const msg: TvMsg = {
+        k: "state", to: p.id, color: c.color, acc: this.game.accessory(p.crew), icon: buttonIcon(s, p.crew), carry: c.carrying, phase: s.phase,
+        timer: stop && s.devourer.total ? +(s.devourer.timeLeft / s.devourer.total).toFixed(3) : null,
+        gauge: stop ? +Math.min(1, s.jump.gauge / Math.max(1, s.jump.target)).toFixed(3) : null,
+        full: s.jump.full && s.stop?.kind !== "boss",
+        ready: s.shop ? s.shop.ready[p.crew] ?? false : null,
+        hold: +this.game.hold(p.crew).toFixed(2),
+      };
+      const key = JSON.stringify({ ...msg, timer: msg.timer === null ? null : Math.round(msg.timer * 60), gauge: msg.gauge === null ? null : Math.round(msg.gauge * 60) });
+      if (key !== p.sent || this.now - p.sentAt > 1) { p.sent = key; p.sentAt = this.now; this.send(msg); }
+    }
+  }
+}

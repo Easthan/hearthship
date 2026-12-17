@@ -48,6 +48,10 @@ export function updateShop(s: GameState, inputs: readonly Input[], dt: number): 
     const inp = inputs[c.id];
     const i = c.id;
     if (!inp) continue;
+    if (inp.ready) {
+      shop.ready[i] = !shop.ready[i];
+      if (shop.ready[i]) s.events.push({ type: "ready", crew: i });
+    }
     c.pointer.x = Math.max(0, Math.min(1, c.pointer.x + inp.sx * T.pointerSpeed * dt));
     c.pointer.y = Math.max(0, Math.min(1, c.pointer.y + inp.sy * T.pointerSpeed * dt));
     let over = -1, bd = OVER_R;

@@ -63,6 +63,9 @@ export interface Input {
   btn: boolean;
   /** Shout is pressed (an edge: true on the tick it was pressed). */
   shout: boolean;
+  /** The phone's Ready button between stops (an edge: true on the tick it was tapped). Toggles
+   *  this crew member's ready mark in the shop, the same as holding on the Ready item. */
+  ready?: boolean;
 }
 export const NO_INPUT: Input = { sx: 0, sy: 0, btn: false, shout: false };
 
