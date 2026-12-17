@@ -26,7 +26,18 @@ prototype, how the code is laid out, and what's deliberately left out.
 - **Headless runner** (design §16): plays many seeded runs with bot crews of 2, 4 and 8 and writes a
   report of the measures that apply to one sector.
 
-**Out for now:** rooms and ship growth, Refits, weapons other than the nose gun's Peashooter,
+**Then keep going (Ethan, 17 Dec: "a polished vertical slice, but don't stop there"):** once the
+sector 1 slice is polished and the critic is happy, keep adding the full vision in this order:
+1. Sound: babble, surge pitch climb, hits, the Devourer's rumble (synthesized, no assets needed).
+2. Ship growth: rooms on sockets (Gun Room, Engine Room, Lounge, Cargo Bay, Med Bay), Refits, armor, lamps, engines; the hull rebuilt around them.
+3. More weapons (Harpoon, Flak Bloom, Chain Lightning, Mines) and hardpoints.
+4. Sectors 2–4 with their biomes, targets and bosses (Old Harbor, the Hollow Choir), then the final run Home.
+5. Derelicts (head lamps), mystery signals, contracts, shortcut lanes and tags, Tune-ups, Gadgets, Crates.
+6. Meta-progression: the Junkyard, blueprints, starting wrecks, captains.
+7. Procedural aliens and planets, the intercom dispatcher (text first), rare moments.
+Each step stays playable, passes the critic, and gets committed.
+
+**Out for the first slice:** rooms and ship growth, Refits, weapons other than the nose gun's Peashooter,
 derelicts, mystery signals, contracts, meta-progression, NPC speech and voices, sound, saving.
 
 ## Code layout
