@@ -173,7 +173,7 @@ function valid(s: GameState, t: Task, c: Crew): boolean {
     case "reload": return s.ship.gun.ammo < s.ship.gun.maxAmmo;
     case "crank": return s.ship.needle > 0.03 && !s.stations.crank.shorted;
     case "crack": return s.ship.crates > 0;
-    case "cell": return s.cells[t.cell] !== undefined;
+    case "cell": return s.cells[t.cell] !== undefined && s.cells[t.cell].socket !== t.to; // done once it's in
     // A shorted station does nothing: fix it first.
     case "helm": return !s.stations.helm.shorted && (s.stations.helm.user === null || s.stations.helm.user === c.id);
     case "gun": return !s.stations.gun.shorted && (s.stations.gun.user === null || s.stations.gun.user === c.id);
@@ -245,7 +245,14 @@ function candidates(s: GameState, c: Crew, b: Brain): [Task, number][] {
   }
 
   // Cells.
-  if (b.p.movesCells) { const t = cellPlan(s); if (t) out.push([t, 34]); }
+  if (b.p.movesCells) {
+    // Carrying a cell to its socket: keep at it. (cellPlan only sees cells lying about, so without
+    // this the bot forgot the cell in its hands, plugged it back where it came from, and picked it
+    // up again: hundreds of moves a run.)
+    const t = b.task;
+    if (t.k === "cell" && c.carrying === "cell" && c.carryCell === t.cell && s.sockets[t.to].cell === null) out.push([t, 60]);
+    else { const plan = cellPlan(s); if (plan) out.push([plan, 34]); }
+  }
 
   // Filler.
   if (s.ship.crates > 0) out.push([{ k: "crack" }, 16]);
@@ -447,12 +454,21 @@ function act(s: GameState, b: Brain, c: Crew, dt: number): Input {
     case "cell": {
       const cell = s.cells[t.cell];
       if (c.carrying === "cell" && c.carryCell === t.cell) {
-        return distToRect(c.x, c.y, SOCKETS[t.to].rect) <= 26 ? tapIn(b, c) : walkTo(b, c, SOCKETS[t.to].spot, dt);
+        // Tap only where the target is the nearest free socket: the button plugs the nearest one, and
+        // the guns and engines sockets (and shields and lamps) are close enough to be confused.
+        const d = distToRect(c.x, c.y, SOCKETS[t.to].rect);
+        const nearer = SOCKET_IDS.some((id) => id !== t.to && s.sockets[id].cell === null && distToRect(c.x, c.y, SOCKETS[id].rect) <= d);
+        return d <= 26 && !nearer ? tapIn(b, c) : walkTo(b, c, SOCKETS[t.to].spot, dt);
       }
       if (c.carrying) return dropHere(s, b, c, dt);
-      if (cell.carriedBy !== null) return IDLE;
+      if (cell.carriedBy !== null || cell.socket === t.to) return IDLE;
       const g = cell.socket ? SOCKETS[cell.socket].spot : { x: cell.x, y: cell.y };
-      const near = cell.socket ? distToRect(c.x, c.y, SOCKETS[cell.socket].rect) <= 26 : Math.hypot(cell.x - c.x, cell.y - c.y) < 28;
+      // (As when plugging in: tap only where this socket is the nearest one with a cell in it.)
+      const from = cell.socket;
+      const d = from ? distToRect(c.x, c.y, SOCKETS[from].rect) : 0;
+      const near = from
+        ? d <= 26 && !SOCKET_IDS.some((id) => id !== from && s.sockets[id].cell !== null && distToRect(c.x, c.y, SOCKETS[id].rect) <= d)
+        : Math.hypot(cell.x - c.x, cell.y - c.y) < 28;
       return near ? tapIn(b, c) : walkTo(b, c, g, dt);
     }
   }
