@@ -53,6 +53,14 @@ between. The Devourer is behind you the whole way.
   you can see: explore the far side of the system and it gets close. If it reaches you, it bites some
   hull and you jump anyway.
 
+### Procedural everything (Ethan, 17 Dec: "the environments and ship and addons were supposed to be procedural too")
+- **The ship** is generated per run from the seed: hull shape, length, width, bulges and trim, always
+  within rules so it plays well (a nose with the Helm, a hold with the Core, wall spots on both sides).
+- **Add-ons** (guns, hatches, cranks, crates, shelves, lamps, parts) are each built from parts with
+  their own look, so no two runs' ships look alike.
+- **Environments**: each system's route has its own biome, planets, moons, belts and stations,
+  generated from parts under the no-jank rules (design §9.8).
+
 ### 3. Gentle, clear trouble
 - About **one problem at a time per player**, never a pile-up. Every fire is a one-person job and
   spreads slowly. A hull hit makes one small thing to fix.
