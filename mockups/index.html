@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hearthship art mockups</title>
+  <meta name="claude:search" content="Three animated art-direction mockups for a couch co-op space game seen from above: a small, battered two-room ship drifting past a cratered moon while two little astronauts crank the engine and shoot a many-legged creature chewing the hull. Switch between a lit diorama, a cut-paper look and an inked storybook look, on the TV view or two phone controller screens." />
+  <style>
+    html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
+    #app { position: fixed; inset: 0; }
+    #bar { position: fixed; left: 12px; top: 12px; display: flex; gap: 6px; flex-wrap: wrap; z-index: 2; }
+    #bar button { font: 600 13px system-ui, sans-serif; color: #e9e6df; background: rgba(20,20,28,.72); border: 1px solid rgba(255,255,255,.18);
+      border-radius: 999px; padding: 7px 12px; cursor: pointer; backdrop-filter: blur(6px); }
+    #bar button.on { background: #e9e6df; color: #111; }
+    #bar .gap { width: 8px; }
+    #hint { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; color: #ccc; font: 15px system-ui; text-align: center; padding: 24px; pointer-events: none; }
+    @media (orientation: portrait) and (max-width: 700px) { #hint { display: flex; align-items: flex-end; padding-bottom: 40px; } }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="bar">
+    <button data-style="diorama">A · Lit diorama</button>
+    <button data-style="paper">B · Cut paper</button>
+    <button data-style="ink">C · Inked storybook</button>
+    <span class="gap"></span>
+    <button data-view="tv">TV</button>
+    <button data-view="phone">Phones</button>
+  </div>
+  <div id="hint">Turn your phone sideways for the full frame.</div>
+  <script type="module" src="./src/main.ts"></script>
+</body>
+</html>

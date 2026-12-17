@@ -1,0 +1,20 @@
+{
+  "name": "hearthship-mockups",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host --port 5173",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@fontsource/baloo-2": "^5.3.1",
+    "@fontsource/fredoka": "^5.3.1",
+    "@fontsource/im-fell-english-sc": "^5.3.1",
+    "pixi.js": "^8.23.0"
+  },
+  "devDependencies": {
+    "typescript": "~5.9.3",
+    "vite": "^8.4.4"
+  }
+}
