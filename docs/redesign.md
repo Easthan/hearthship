@@ -1,0 +1,72 @@
+# Redesign after the first playtest (17 Dec)
+
+Ethan and his dad tried the first slice on a Mac. Verdict: "not near good enough". Too brutal (tons of
+fires that needed two people), nothing very clear, no adventure, and a ship full of clutter nobody put
+down. Ethan's direction: **look at PlateUp** (an empty kitchen you fill yourselves), **steering and
+exploring should be part of it** (someone flies the ship), **events not stories** (mechanical, not
+written or AI-sounding), and **a controller app** instead of a finicky web page. The new decisions are
+at the top of [design.md](design.md); this file is the plan for the rebuild.
+
+## The loop, version 2
+
+**A run** is a string of star systems, about 6–8 minutes each in the slice, with a build break in
+between. The Devourer is behind you the whole way.
+
+### 1. Build break (between systems), like PlateUp's night
+- Untimed, calm. Ends when everyone is Ready.
+- The ship's interior is a **floor grid**. The ship starts nearly bare: walls, floor, the **Helm**
+  (cockpit) and the **Core** with its jump lever. That's it.
+- New things arrive as **boxes on the delivery pad**: pick one of a few offered (free choice of 1 each
+  break, more if you buy with scrap). Carry the box and **place it** on any free floor tile (or a wall
+  tile for guns and hatches). Anything can be picked up and moved again later.
+- Placeable things: Gun (wall), Hatch (wall), Crank, Ammo crate, Snack shelf, Patch bin, Power socket,
+  Bunk, Lamp, Parts on the power line, later Rooms that extend the floor.
+- Layout matters the PlateUp way: short runs between the things that work together (ammo next to the
+  gun, snacks next to the hatch).
+
+### 2. A star system: fly, explore, charge the jump drive
+- The ship flies around a small system. **Whoever takes the Helm flies it**: the ship stays upright and
+  drifts where the stick points, with weight. The camera follows the ship; the interior never turns.
+- **Places to visit** show as icons at the screen edge (pointing to where they are) and on a small
+  system ring in a corner. The crew decides where to go. Examples, all mechanical with clear rules:
+  - **Scrap cloud**: fly through slowly; whoever is at the hatch catches pieces (Catch power, scrap).
+  - **Ore rock**: park beside it; the gunner shoots it apart; chunks drift to the hatch (Hit, Catch).
+  - **Distress pod**: pull alongside, open the hatch, a passenger comes aboard; carry them a snack; drop
+    them at the planet they point to (Delivery, tips).
+  - **Trader**: dock and buy one thing on the spot.
+  - **Comet**: chase its tail for a shower of scrap.
+  - **Space whale**: fly alongside it; it hums power into the ship while you keep pace (Tune).
+  - **Pirates**: they chase and shoot; the gunner fights, the helm dodges, or you outrun them.
+  - **Nebula**: inside, lamps go dim; power goes further (a gamble).
+- **Power** still flows to the Core from every job, surges still run up the power line through the
+  parts, and the jump gauge still fills. When it's full, pull the lever and jump.
+- **The Devourer** is a visible dark front sweeping across the system from one side. It sets the pace
+  you can see: explore the far side of the system and it gets close. If it reaches you, it bites some
+  hull and you jump anyway.
+
+### 3. Gentle, clear trouble
+- About **one problem at a time per player**, never a pile-up. Every fire is a one-person job and
+  spreads slowly. A hull hit makes one small thing to fix.
+- The first system of a run is calm: no pirates, just places to visit.
+- One clear goal at a time: the jump gauge and the edge icons say where power is. The station or thing
+  that needs you pulses; an optional helper arrow points from each player to the most useful job.
+- Hull carries over; ports/traders repair. A run still ends at hull 0 or a lost boss.
+
+### 4. Excitement
+- Celebrate: big surges and jumps get a cheer moment (camera push, sound, everyone's phone buzzes).
+- Moments that need two people are fun, not chores: the helm lines up a pod while someone opens the
+  hatch; the helm chases a comet while the hatch catches.
+- Bosses stay: they arrive in the last system of a sector.
+
+## Controllers
+- **iPhone/Android app via Expo Go** (`controller/`): native touch, real haptics (Taptic Engine), no
+  text selection or highlighting. Talks to the PC over the home Wi-Fi with a plain WebSocket.
+- **Real game controllers** (Xbox, PlayStation, Switch) on the PC through the browser's Gamepad API.
+- **The web controller** (`pad.html`) stays as the no-install fallback, with the highlighting fixed.
+
+## Build order
+1. Controller app (independent of the rules).
+2. Rules v2: free-flying ship in a system, places to visit, placing things in the build break, gentle
+   trouble, bots that fly and place.
+3. TV picture v2: the bare ship, placed things, the flying camera, the places, the Devourer front.
+4. Critic as a playtester, then fixes, then the earlier full-vision list (sectors, bosses, rooms...).
