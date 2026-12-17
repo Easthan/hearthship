@@ -9,8 +9,16 @@
 
 ## Decisions so far
 
+**Rethink after the first family playtest (Ethan and his dad, 17 Dec).** The first slice "wasn't near good enough": too brutal (fires needing two people, tons of them), nothing very clear, no sense of adventure, and the ship full of clutter nobody put down. These new decisions outrank older ones below where they disagree:
+
+- **Fun and exciting first, then hard.** Still a roguelite, but forgiving: problems scale to the crew (about one at a time per player), every fire is a one-person job, damage is light, and the first stop of a run is calm so you learn by doing. Difficulty comes from choices and the Devourer, not from a pile-up of chores.
+- **A bare ship you fill yourselves, like PlateUp.** The ship starts nearly empty: floor, walls, the Core and the helm. Everything else (guns, crank, crates, sockets, beds) is bought and **placed by the crew**, and can be carried and moved. Nothing on board that you didn't put there; no decorative clutter.
+- **Steering and exploring are the adventure.** Each stop is a small star system you fly around. Someone takes the helm and flies the ship (it stays upright and drifts in the stick's direction, so the interior never turns), while the camera follows. Places to visit show up in the system, and the crew decides where to go before the Devourer arrives.
+- **Events, not stories.** Things you meet are mechanical encounters with clear rules (a distress pod to tow in, a comet trail to catch scrap from, pirates who chase you, a space whale that gives power if you fly alongside), not written scenes or AI-written text.
+- **An iPhone controller app.** Phones join through a real app (first through Expo Go, no install of our own), for solid touch and real haptics instead of a finicky web page. The web controller stays as a fallback, and real game controllers plugged into the PC work too.
+
 - **Name: Hearthship.** Your tiny ship is your hearth, your little home in the dark. (Chosen 16 Dec 2026, earlier placeholder "Hullabaloo". A quick search found no game with this name; a proper trademark check comes before launch.)
-- **Format:** a PC (or laptop) plugged into the TV runs the game, and phones are the controllers. Join with a room code or QR, nothing to install on the phones. 2–8 players, and bots can fill empty spots in the crew.
+- **Format:** a PC (or laptop) plugged into the TV runs the game, and phones are the controllers. Join with a room code or QR. (Now through a controller app; see the rethink above.) 2–8 players, and bots can fill empty spots in the crew.
 - **Genre:** a roguelite first and a party game second. Runs last about 35 minutes over 4 sectors and can really fail.
 - **Hard on purpose.** A family's first runs end early. Blueprints carried home make each run go further, and the first win comes after several runs (§13).
 - **Tone:** cozy and funny in the light, truly spooky in the dark. A slow, suspenseful start (§1).
