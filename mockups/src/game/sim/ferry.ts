@@ -1,179 +1,284 @@
-// The hatch and passengers (design §3.5 Hatch/Lounge, §7.3 Ferry, simplified): shuttles and
-// salvage pods dock at the hatch; holding the hatch open brings them in. Passengers sit down,
-// want a snack carried from the shelf (some get peckish again), ride a while, then wait at the
-// hatch to be dropped off. Floating scrap drifts past the hatch side of the ship: hold the hatch
-// open while a piece is close to catch it (Catch power, §6.1).
+// The hatch and its jobs (redesign §2): hold a hatch to
+// - catch floating pieces in reach outside it (Catch power, some scrap),
+// - take a distress pod's passenger aboard (pull alongside first),
+// - dock with a trader (its wares appear on the pad),
+// - drop a passenger off at the planet they point to (Delivery power, a tip).
+// Passengers sit on a bunk (or stand near the hatch), want a snack if there's a shelf, then want
+// to go to their planet. Nothing here can fail: grumpy passengers just tip less.
+// Flotsam is WORLD FRAME; hatches, passengers and beads are SHIP FRAME.
 
-import { HATCH, SEATS, SHIP_CENTER } from "./layout.ts";
+import { makeOffers, putOnPad, thingsOf } from "./build.ts";
+import { GRID_H, GRID_W, TILE, idx, tileAt, tileCenter, tileKind, tileOpen, toShip, toWorld } from "./grid.ts";
 import { navStep } from "./nav.ts";
-import { addBead } from "./power.ts";
-import { chance, int, pick, range } from "./rng.ts";
+import { finishPlace, markActive } from "./places.ts";
+import { addBead, clutch } from "./power.ts";
+import { chance, int, range } from "./rng.ts";
 import { T } from "./tuning.ts";
-import type { Dock, Flotsam, GameState, Passenger } from "./types.ts";
+import type { Flotsam, GameState, Passenger, Place, Thing, Vec } from "./types.ts";
 
 export const SPECIES = ["Plobbit", "Zirra", "Mmkt", "Oolo", "Fennik", "Quib"];
-/** Where passengers wait to get off, just inside the hatch. */
-export const WAIT_SPOTS = [{ x: 742, y: 612 }, { x: 742, y: 692 }, { x: 768, y: 640 }, { x: 768, y: 552 }, { x: 722, y: 700 }, { x: 772, y: 690 }];
 const WALK = 85;
 
-export function dockArrives(s: GameState, kind: Dock["kind"], passengers = 0) {
-  if (s.dock) return false;
-  s.dock = { kind, arrive: 0, passengers, pickup: false, waitLeft: T.dockWait };
-  return true;
+/** A hatch's outside point (WORLD FRAME): where it catches and docks. */
+export function hatchPoint(s: GameState, h: Thing): Vec {
+  return toWorld(s, h.x + Math.cos(h.facing) * TILE * 0.8, h.y + Math.sin(h.facing) * TILE * 0.8);
+}
+/** How far a hatch reaches to catch (a socket beside it stretches the arm). */
+export const hatchReach = (h: Thing) => T.catchReach * (h.powered ? T.hatchSocketReach : 1);
+
+export type HatchWork =
+  | { kind: "cut"; hold: number }
+  | { kind: "drop"; hold: number; passenger: number }
+  | { kind: "board"; hold: number; place: number }
+  | { kind: "dock"; hold: number; place: number }
+  | { kind: "catch"; hold: number; piece: number };
+
+const shipSpeed = (s: GameState) => Math.hypot(s.ship.vel.x, s.ship.vel.y);
+
+/** What holding this hatch would do right now, or null if nothing. */
+export function hatchWork(s: GameState, h: Thing): HatchWork | null {
+  if (s.phase !== "system" || h.shorted) return null;
+  if (s.moth?.grab) return { kind: "cut", hold: 1 };
+  const sys = s.system;
+  if (!sys) return null;
+  const p = hatchPoint(s, h);
+  const slow = shipSpeed(s) < 160;
+  for (const ps of s.passengers) {
+    if (ps.want !== "dropoff" || ps.mode !== "seated") continue;
+    const dest = sys.places.find((x) => x.id === ps.dest);
+    if (dest && Math.hypot(dest.x - p.x, dest.y - p.y) <= dest.r + T.dropReach && slow) return { kind: "drop", hold: T.hatchHold, passenger: ps.id };
+  }
+  for (const pl of sys.places) {
+    if (pl.state !== "waiting" || !slow) continue;
+    if (pl.kind === "pod" && Math.hypot(pl.x - p.x, pl.y - p.y) <= T.boardReach) return { kind: "board", hold: T.hatchHold, place: pl.id };
+    if (pl.kind === "trader" && Math.hypot(pl.x - p.x, pl.y - p.y) <= pl.r + T.dockReach) return { kind: "dock", hold: T.hatchHold, place: pl.id };
+  }
+  const reach = hatchReach(h);
+  let best: Flotsam | null = null, bd = reach;
+  for (const f of s.flotsam) {
+    const d = Math.hypot(f.x - p.x, f.y - p.y);
+    if (d > bd) continue;
+    if (Math.hypot(f.vx - s.ship.vel.x, f.vy - s.ship.vel.y) > T.catchSpeed) continue;
+    bd = d; best = f;
+  }
+  return best ? { kind: "catch", hold: T.catchHold, piece: best.id } : null;
 }
 
-/** Free passenger seats. */
-export function freeSeats(s: GameState) {
-  const taken = new Set(s.passengers.filter((p) => p.mode !== "gone").map((p) => p.seat));
-  return SEATS.map((_, i) => i).filter((i) => !taken.has(i));
+/** The helm is holding the ship steady while someone works the hatch (a two-person moment). */
+function steadyHelm(s: GameState, by: number) {
+  const helm = s.things.find((t) => t.kind === "helm");
+  return helm && helm.user !== null && helm.user !== by && shipSpeed(s) < T.steadySpeed ? helm.user : -1;
 }
 
-/** Passengers standing at the hatch waiting to get off. */
-export const waitingAtHatch = (s: GameState) =>
-  s.passengers.filter((p) => p.mode === "leaving" && Math.hypot(p.x - WAIT_SPOTS[p.seat].x, p.y - WAIT_SPOTS[p.seat].y) < 8);
-
-/** A dock or passengers to deal with (the slow hatch job: the whole door opens). */
-export const hatchHasDockWork = (s: GameState) => (s.dock !== null && s.dock.arrive >= 1) || waitingAtHatch(s).length > 0;
-
-/** Is there anything for the hatch to do right now? */
-export function hatchHasWork(s: GameState) {
-  return hatchHasDockWork(s) || s.flotsam.some((f) => f.inReach) || (s.moth?.grab ?? null) !== null;
-}
-
-/** The hatch has been held open: bring in what's docked, let off who's waiting, catch what's close. */
-export function openHatch(s: GameState, by: number) {
+/** A hatch job finished. */
+export function doHatch(s: GameState, h: Thing, by: number, w: HatchWork) {
   s.events.push({ type: "hatchOpened", by });
-  const d = s.dock;
-  if (d && d.arrive >= 1) {
-    if (d.kind === "pod") {
-      // Bigger crews' pods often bring a heavy crate: a two-person job (crew.ts).
-      if (chance(s, T.heavyCrate(s.crew.length))) s.ship.heavyCrates++;
-      else s.ship.crates++;
-      addBead(s, "delivery", by, HATCH.x, HATCH.y);
-    } else {
-      const seats = freeSeats(s);
-      for (let k = 0; k < d.passengers && seats.length; k++) {
-        const seat = seats.shift()!;
-        const species = int(s, 0, SPECIES.length - 1);
-        const p: Passenger = {
-          id: s.nextId++, species, name: SPECIES[species], x: HATCH.x + 10, y: HATCH.y + range(s, -20, 20), seat,
-          mode: "boarding", want: null, patience: 1, happy: true, rideLeft: range(s, T.ride[0], T.ride[1]), hungryIn: -1,
-        };
-        s.passengers.push(p);
-        s.events.push({ type: "board", passenger: p.id });
-      }
+  const sys = s.system!;
+  switch (w.kind) {
+    case "cut": return;
+    case "catch": {
+      const f = s.flotsam.find((x) => x.id === w.piece);
+      if (f) catchPiece(s, f, by, h);
+      return;
     }
-    s.dock = null;
+    case "board": {
+      const pl = sys.places.find((x) => x.id === w.place);
+      if (!pl || pl.state !== "waiting") return;
+      for (let i = 0; i < Math.max(1, pl.count); i++) {
+        const pax = board(s, pl, h);
+        if (i === 0) pl.passenger = pax.id;
+        addBead(s, "delivery", by, h.ax, h.ay);
+        s.events.push({ type: "board", passenger: pax.id });
+      }
+      pl.state = "active"; pl.progress = 0.5;
+      markActive(s, pl);
+      const helm = steadyHelm(s, by);
+      if (helm >= 0) clutch(s, "board", [helm, by], h.ax, h.ay);
+      return;
+    }
+    case "dock": {
+      const pl = sys.places.find((x) => x.id === w.place);
+      if (!pl || pl.state !== "waiting") return;
+      pl.state = "active"; pl.pacing = true; pl.timer = 0;
+      s.ship.hull = Math.min(s.ship.maxHull, s.ship.hull + T.traderRepair);
+      const wares = makeOffers(s, T.traderWares, "trader");
+      for (const b of wares) b.trader = pl.id;
+      putOnPad(wares);
+      // (Owned boxes already on the pad stay; wares sit in front of them.)
+      s.boxes.push(...wares);
+      markActive(s, pl);
+      return;
+    }
+    case "drop": {
+      const pax = s.passengers.find((x) => x.id === w.passenger);
+      if (!pax) return;
+      pax.mode = "gone";
+      const bunk = pax.bunk >= 0 ? 1 : 0;
+      const tip = pax.happy ? T.tip + (pax.fed ? 1 : 0) + bunk + (pax.aboard < 60 ? 1 : 0) : 1;
+      s.ship.scrap += tip;
+      s.log.scrapEarned += tip;
+      addBead(s, "delivery", by, h.ax, h.ay, pax.happy ? T.happyDropoff : T.value.delivery);
+      s.log.passengersServed++;
+      s.events.push({ type: "dropoff", passenger: pax.id, tip });
+      const helm = steadyHelm(s, by);
+      if (helm >= 0) clutch(s, "dropoff", [helm, by], h.ax, h.ay);
+      s.passengers = s.passengers.filter((x) => x.mode !== "gone");
+      const pod = sys.places.find((x) => x.id === pax.pod);
+      const left = s.passengers.filter((x) => x.pod === pax.pod).length;
+      if (pod) { pod.progress = 1 - 0.5 * left / Math.max(1, pod.count); if (!left) finishPlace(s, pod); }
+      return;
+    }
   }
-  for (const p of waitingAtHatch(s)) {
-    p.mode = "gone";
-    const tip = p.happy ? T.tip : 0;
-    s.ship.scrap += tip;
-    s.log.scrapEarned += tip;
-    addBead(s, "delivery", by, p.x, p.y, p.happy ? T.happyDropoff : T.value.delivery);
-    s.events.push({ type: "dropoff", passenger: p.id, tip });
-  }
-  s.passengers = s.passengers.filter((p) => p.mode !== "gone");
-  for (const f of s.flotsam.filter((x) => x.inReach)) catchFlotsam(s, f, by);
 }
 
-/** Pull a piece of floating scrap in through the hatch. */
-function catchFlotsam(s: GameState, f: Flotsam, by: number) {
+/** Pull one piece in through a hatch. */
+function catchPiece(s: GameState, f: Flotsam, by: number, h: Thing) {
   s.flotsam = s.flotsam.filter((x) => x !== f);
-  const scrap = f.kind === "scrap" && chance(s, T.catchScrap) ? 1 : 0;
+  const scrap = chance(s, T.catchScrap[f.kind] ?? 0.3) ? 1 : 0;
   s.ship.scrap += scrap;
   s.log.scrapEarned += scrap;
-  if (f.kind === "salvage") s.ship.crates++;
-  addBead(s, "catch", by, HATCH.x, HATCH.y);
+  addBead(s, "catch", by, h.ax, h.ay);
   s.log.catches++;
   const c = s.crew[by];
   if (c) c.stats.catches++;
   s.events.push({ type: "caught", id: f.id, kind: f.kind, by, x: f.x, y: f.y, scrap });
-}
-
-/** A piece of floating scrap starts drifting down past the hatch side, above the screen. */
-export function spawnFlotsam(s: GameState) {
-  const f: Flotsam = {
-    id: s.nextId++, kind: chance(s, T.salvageChance) ? "salvage" : "scrap",
-    x: HATCH.outside.x + range(s, -70, 20), y: -60, vx: range(s, -6, 6), vy: range(s, T.flotsamSpeed[0], T.flotsamSpeed[1]),
-    spin: range(s, 0, Math.PI * 2), inReach: false, seen: false,
-  };
-  s.flotsam.push(f);
-}
-
-/** Flotsam drifts; what's near the hatch can be caught; what's past is gone. */
-export function updateFlotsam(s: GameState, dt: number) {
-  for (const f of s.flotsam) {
-    f.x += f.vx * dt; f.y += f.vy * dt;
-    f.spin += dt * 0.8;
-    f.inReach = Math.hypot(f.x - HATCH.outside.x, f.y - HATCH.outside.y) <= T.catchReach;
-    f.seen = Math.hypot(f.x - SHIP_CENTER.x, f.y - SHIP_CENTER.y) <= s.ship.sight;
+  const pl = s.system?.places.find((x) => x.id === f.place);
+  if (!pl) return;
+  pl.caught++;
+  if (pl.kind === "cloud") {
+    pl.progress = pl.caught / Math.max(1, pl.count);
+    if (pl.state === "waiting") markActive(s, pl);
+    if (!s.flotsam.some((x) => x.place === pl.id)) finishPlace(s, pl);
   }
-  s.flotsam = s.flotsam.filter((f) => f.y < 1150 && Math.abs(f.x - SHIP_CENTER.x) < 1400);
+  if (pl.kind === "comet" && pl.caught === T.bigHaul) {
+    // Chasing a comet with the helm and catching at the hatch: a two-person moment.
+    const helm = steadyHelmAny(s, by);
+    if (helm >= 0) clutch(s, "comet", [helm, by], h.ax, h.ay);
+  }
+}
+function steadyHelmAny(s: GameState, by: number) {
+  const helm = s.things.find((t) => t.kind === "helm");
+  return helm && helm.user !== null && helm.user !== by ? helm.user : -1;
+}
+
+/** A passenger comes aboard from a pod through a hatch. */
+function board(s: GameState, pl: Place, h: Thing): Passenger {
+  const species = int(s, 0, SPECIES.length - 1);
+  const seat = seatFor(s, h);
+  const p: Passenger = {
+    id: s.nextId++, species, name: SPECIES[species], x: h.ax, y: h.ay, seatX: seat.x, seatY: seat.y, bunk: seat.bunk, seat: 0,
+    mode: "boarding", want: null, dest: pl.dest, pod: pl.id, patience: 1, happy: true, fed: false, aboard: 0, rideLeft: 0, hungryIn: -1,
+  };
+  s.passengers.push(p);
+  return p;
+}
+
+/** A free bunk, or else an open floor spot near the hatch nobody's using. */
+function seatFor(s: GameState, h: Thing): { x: number; y: number; bunk: number } {
+  const taken = new Set(s.passengers.filter((p) => p.mode !== "gone").map((p) => p.bunk));
+  const bunk = thingsOf(s, "bunk").find((b) => !taken.has(b.id));
+  if (bunk) return { x: bunk.x, y: bunk.y, bunk: bunk.id };
+  const used = s.passengers.filter((p) => p.mode !== "gone").map((p) => tileAt(p.seatX, p.seatY));
+  const access = new Set(s.things.map((t) => { const a = tileAt(t.ax, t.ay); return idx(a.tx, a.ty); }));
+  let best = { x: h.ax, y: h.ay }, bd = Infinity;
+  for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) {
+    if (!tileOpen(s, tx, ty) || tileKind(tx, ty) !== "floor" || access.has(idx(tx, ty))) continue;
+    if (used.some((u) => u.tx === tx && u.ty === ty)) continue;
+    const c = tileCenter(tx, ty), d = Math.hypot(c.x - h.ax, c.y - h.ay);
+    if (d > TILE * 0.9 && d < bd) { bd = d; best = c; }
+  }
+  return { ...best, bunk: -1 };
 }
 
 /** Hand a snack to a passenger who wants one. */
 export function serve(s: GameState, p: Passenger, by: number) {
-  p.want = null;
+  p.want = "dropoff";
+  p.fed = true;
   p.patience = 1;
-  // Some get peckish again before their ride is up.
-  p.hungryIn = chance(s, T.secondSnack(s.crew.length)) ? range(s, T.hungryAgain[0], T.hungryAgain[1]) : -1;
   addBead(s, "delivery", by, p.x, p.y);
-  s.log.passengersServed++;
   const c = s.crew[by];
   if (c) c.stats.served++;
   s.events.push({ type: "served", passenger: p.id });
 }
 
-export function updateFerry(s: GameState, dt: number) {
-  const d = s.dock;
-  if (d) {
-    d.arrive = Math.min(1, d.arrive + dt / 3);
-    if (d.arrive >= 1) {
-      if (d.waitLeft === T.dockWait) s.events.push({ type: "docked", kind: d.kind });
-      d.waitLeft -= dt;
-      if (d.waitLeft <= 0) s.dock = null; // gave up and flew off
-    }
-  }
-  updateFlotsam(s, dt);
+/** Passengers walk to their seat, want a snack (if there's a shelf), then their planet. */
+export function updatePassengers(s: GameState, dt: number) {
+  const shelf = s.things.some((t) => t.kind === "snacks");
   for (const p of s.passengers) {
-    const goal = p.mode === "leaving" ? WAIT_SPOTS[p.seat] : SEATS[p.seat];
-    const dist = Math.hypot(goal.x - p.x, goal.y - p.y);
-    if (dist > 2) {
-      // Follow the walk grid, then hop straight onto the seat (seats sit on furniture).
-      const st = dist < 70 ? { dx: (goal.x - p.x) / dist, dy: (goal.y - p.y) / dist } : navStep(p.x, p.y, goal.x, goal.y);
-      const step = Math.min(dist, WALK * dt);
-      p.x += st.dx * step; p.y += st.dy * step;
-    } else if (p.mode === "boarding") {
-      p.mode = "seated";
-      p.want = "snack";
-      p.patience = 1;
+    p.aboard += dt;
+    const dist = Math.hypot(p.seatX - p.x, p.seatY - p.y);
+    if (p.mode === "boarding") {
+      if (dist > 2) {
+        const st = dist < 60 ? { dx: (p.seatX - p.x) / dist, dy: (p.seatY - p.y) / dist } : navStep(s, p.x, p.y, p.seatX, p.seatY);
+        const step = Math.min(dist, WALK * dt);
+        p.x += st.dx * step; p.y += st.dy * step;
+      } else {
+        p.mode = "seated";
+        p.want = shelf ? "snack" : "dropoff";
+        p.patience = 1;
+      }
+      continue;
     }
-    if (p.want) {
-      p.patience -= dt / T.passengerPatience;
-      if (p.patience <= 0 && p.happy) {
-        p.happy = false;
+    if (p.want === "snack") {
+      p.patience -= dt / (T.podPatience * (p.bunk >= 0 ? 2 : 1));
+      if (p.patience <= 0) {
+        p.happy = false; p.patience = 0; p.want = "dropoff";
         s.events.push({ type: "grumpy", passenger: p.id });
-        if (p.want === "snack") { p.want = null; p.hungryIn = -1; }
       }
-      p.patience = Math.max(0, p.patience);
-    } else if (p.mode === "seated") {
-      if (p.hungryIn > 0) {
-        p.hungryIn -= dt;
-        if (p.hungryIn <= 0) { p.hungryIn = -1; p.want = "snack"; p.patience = 1; continue; }
-      }
-      p.rideLeft -= dt;
-      if (p.rideLeft <= 0) { p.mode = "leaving"; p.want = "dropoff"; p.patience = 1; p.hungryIn = -1; }
     }
   }
 }
 
-/** A stop ends: whoever is still aboard leaves without paying; docks fly off; scrap drifts away. */
+/** A system ends: passengers still aboard get off at the next port (no tip); pieces drift away. */
 export function clearFerry(s: GameState) {
   s.passengers = [];
-  s.dock = null;
   s.flotsam = [];
 }
 
-/** A random passenger count for a shuttle, scaled by crew. */
-export const shuttleSize = (s: GameState) => Math.min(freeSeats(s).length, s.crew.length >= 6 ? pick(s, [2, 3]) : pick(s, [1, 2]));
+// ------------------------------------------------------------------ flotsam (WORLD FRAME)
+
+export function spawnPiece(s: GameState, kind: Flotsam["kind"], x: number, y: number, vx: number, vy: number, place: number, life = 9999): Flotsam {
+  const f: Flotsam = { id: s.nextId++, kind, x, y, vx, vy, spin: (x * 0.013 + y * 0.007) % (Math.PI * 2), inReach: false, seen: true, place, life };
+  s.flotsam.push(f);
+  return f;
+}
+
+/** Pieces drift (a held-open hatch pulls near ones in); what's in reach of a hatch is catchable.
+ *  Loose junk turns up ahead of the ship now and then (more with more hatches). */
+export function updateFlotsam(s: GameState, dt: number) {
+  const nh = s.things.filter((t) => t.kind === "hatch").length;
+  if (nh && s.stop && s.stop.t >= T.arrival && chance(s, (dt * nh) / T.junkEvery)) {
+    const v = s.ship.vel, sp = Math.hypot(v.x, v.y);
+    const fx = sp > 40 ? v.x / sp : range(s, -1, 1), fy = sp > 40 ? v.y / sp : range(s, -1, 1);
+    const ahead = range(s, 600, 1000), side = range(s, -350, 350);
+    const x = s.ship.pos.x + fx * ahead - fy * side, y = s.ship.pos.y + fy * ahead + fx * side;
+    const sys = s.system;
+    if (sys && x > 100 && y > 100 && x < sys.w - 100 && y < sys.h - 100) spawnPiece(s, "scrap", x, y, range(s, -15, 15), range(s, -15, 15), -1, T.junkLife);
+  }
+  const hatches = thingsOf(s, "hatch").filter((h) => !h.shorted).map((h) => ({ h, p: hatchPoint(s, h), r: hatchReach(h), open: h.user !== null }));
+  for (const f of s.flotsam) {
+    // Loose pieces slow down a little (cloud pieces barely move).
+    const damp = f.kind === "spark" ? 0.25 : f.kind === "scrap" ? 0.6 : 0.1;
+    f.vx -= f.vx * damp * dt; f.vy -= f.vy * damp * dt;
+    f.inReach = false;
+    for (const { p, r, open } of hatches) {
+      const dx = p.x - f.x, dy = p.y - f.y, d = Math.hypot(dx, dy);
+      if (d <= r) f.inReach = true;
+      if (open && d < r * T.catchPull && d > 1) {
+        // Drift toward the open hatch, with the ship's motion.
+        const k = Math.min(1, dt * 3);
+        f.vx += ((dx / d) * T.catchPullSpeed + s.ship.vel.x - f.vx) * k;
+        f.vy += ((dy / d) * T.catchPullSpeed + s.ship.vel.y - f.vy) * k;
+      }
+    }
+    f.x += f.vx * dt; f.y += f.vy * dt;
+    f.spin += dt * 0.8;
+    f.life -= dt;
+    f.seen = Math.hypot(f.x - s.ship.pos.x, f.y - s.ship.pos.y) <= s.ship.sight;
+  }
+  const sys = s.system;
+  s.flotsam = s.flotsam.filter((f) => f.life > 0 && (!sys || (f.x * sys.front.nx + f.y * sys.front.ny >= sys.front.edge)));
+}
+
+/** Hull point a piece would bump (unused by rules; for the renderer: the ship-frame spot). */
+export const pieceInShip = (s: GameState, f: Flotsam) => toShip(s, f.x, f.y);

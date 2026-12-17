@@ -426,8 +426,8 @@ export class GameAudio {
 function moodOf(s: GameState): MusicMood {
   switch (s.phase) {
     case "lobby": case "launch": return "lobby";
-    case "stop": return s.stop?.kind === "boss" ? "boss" : "stop";
-    case "shop": return "shop";
+    case "stop": case "system": return s.stop?.kind === "boss" ? "boss" : "stop";
+    case "shop": case "build": return "shop";
     case "port": return "port";
     case "fork": return "fork";
     case "jump": return "none";

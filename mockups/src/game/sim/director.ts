@@ -1,158 +1,193 @@
-// Heat and the director (design §3.6–3.7). Each tick it works out how much every station matters
-// right now ("hot" stations glow on the TV), then spawns the stop's events, keeping the number
-// of hot things near crew + 1: never 6 crises for 2 people, never 1 crisis for 6.
+// Heat, idle hands, and the helper arrow (redesign §3).
+//
+// - Heat: each tick every thing works out whether it matters right now ("hot"), and whether it
+//   needs someone who isn't there (`needsYou`: the TV pulses it). Problems count too.
+// - Idle hands: if someone has had nothing to do for a while and there's less going on than
+//   there are people, a small spare chore turns up (a short at a station nobody's using).
+// - Helper: for each crew member, the most useful job for them right now (an arrow on the TV and
+//   a hint on their phone), worked out a few times a second by a greedy assignment.
+// Places, pirates and the Devourer are the real events now (places.ts, threats.ts, flow.ts).
 
-import { dockArrives, freeSeats, hatchHasDockWork, shuttleSize, spawnFlotsam } from "./ferry.ts";
+import { canPlace, nearThing, placeTileFor, suggestTile } from "./build.ts";
 import { spawnDamage } from "./damage.ts";
-import { DAMAGE_SPOTS } from "./layout.ts";
-import { pick, pickWeighted, range } from "./rng.ts";
-import { incomingRock, spawnEnemy, spawnRock } from "./threats.ts";
+import { hatchWork } from "./ferry.ts";
+import { tileCenter } from "./grid.ts";
+import { chance } from "./rng.ts";
+import { gunTargets } from "./threats.ts";
 import { T } from "./tuning.ts";
-import type { GameState, StationId } from "./types.ts";
+import type { Crew, GameState, Helper, HelperKind, Thing } from "./types.ts";
 
-/** Stations that count toward "hot" (patches feed breaches, which count on their own). */
-const COUNTED: StationId[] = ["helm", "gun", "crank", "core", "lever", "ammo", "hatch", "snacks", "sockets", "crates"];
+/** Is something out there for the guns (in sight)? */
+export const gunWork = (s: GameState) => gunTargets(s).some((t) => Math.hypot(t.x - s.ship.pos.x, t.y - s.ship.pos.y) < Math.min(s.ship.sight, 1500));
 
 export function updateHeat(s: GameState) {
-  const st = s.stations, ship = s.ship, m = s.moth;
-  const heat: Partial<Record<StationId, number>> = {};
-  const shotsIn = s.shots.some((x) => x.from === "enemy");
-  const bossThreat = !!m && (m.grab !== null || (m.attack !== null && (m.attack.kind === "gust" || m.attack.kind === "lunge" || m.attack.kind === "grab")));
-  heat.helm = incomingRock(s) || shotsIn || bossThreat ? 1 : 0;
-  const enemies = s.enemies.some((e) => e.seen);
-  heat.gun = enemies || (m !== null && m.eyesOpen > 0) ? 1 : s.rocks.some((r) => r.seen) ? 0.3 : 0;
-  // The crank is "always a little" warm (§3.5); it's hot once a cell is in danger of going dark.
-  heat.crank = ship.needle >= T.needleGreen
-    ? (ship.needleHot >= T.needleDarkAfter * T.crankHotAt || ship.needle >= 0.7 ? 1 : 0.4)
-    : ship.needle * 0.8;
-  heat.core = m && m.eyesOpen > 0 && s.core.bank.length > 0 ? 1 : 0;
-  heat.lever = s.jump.full && s.stop?.kind !== "boss" ? 1 : 0;
-  heat.ammo = ship.gun.ammo < ship.gun.maxAmmo * 0.3 && heat.gun >= 0.5 ? 1 : 0;
-  heat.crates = s.ship.heavyCrates > 0 ? 0.6 : s.ship.crates > 0 ? 0.25 : 0;
-  // Floating scrap in reach makes the hatch warm (worth a look), not hot: it's a bonus, not a crisis.
-  heat.hatch = hatchHasDockWork(s) || (m?.grab ?? null) !== null ? 1 : s.flotsam.some((f) => f.inReach) ? 0.4 : 0;
-  heat.snacks = s.passengers.some((p) => p.want === "snack") ? 1 : 0;
-  heat.patches = s.damage.some((d) => d.kind === "breach" && !d.plated) && !s.crew.some((c) => c.carrying === "patch") ? 1 : 0;
-  const darkRoom = m !== null && (m.dark.cockpit > 0 || m.dark.hold > 0) && (s.sockets.lamps.cell === null);
-  heat.sockets = s.cells.some((c) => c.dark) || darkRoom ? 0.8 : 0;
-  heat.repairs = s.damage.length ? 1 : 0;
+  const ship = s.ship, m = s.moth;
+  const guns = gunWork(s);
+  const shellsLow = s.things.some((t) => t.gun && t.gun.ammo < t.gun.maxAmmo * 0.3);
+  const snack = s.passengers.some((p) => p.want === "snack" && p.mode === "seated");
+  const breach = s.damage.some((d) => d.kind === "breach") && !s.crew.some((c) => c.carrying === "patch");
   let hot = 0;
-  for (const id of Object.keys(st) as StationId[]) {
-    const h = heat[id] ?? 0;
-    st[id].heat = h;
-    st[id].hot = h >= 0.5;
-    if (st[id].hot && COUNTED.includes(id)) hot++;
+  for (const t of s.things) {
+    let h = 0;
+    switch (t.kind) {
+      case "helm": h = s.phase === "system" ? 1 : 0; break;
+      case "gun": h = guns || (m?.here && m.eyesOpen > 0) ? 1 : 0; break;
+      case "hatch": h = hatchWork(s, t) !== null ? 1 : s.flotsam.some((f) => f.inReach) ? 0.4 : 0; break;
+      case "crank": h = ship.needle >= T.needleGreen ? 1 : ship.needle * 0.8; break;
+      case "core": h = m?.here && m.eyesOpen > 0 && s.core.bank.length > 0 ? 1 : 0; break;
+      case "lever": h = s.jump.full && s.stop?.system !== "boss" ? 1 : 0; break;
+      case "ammo": h = shellsLow && guns ? 1 : 0; break;
+      case "snacks": h = snack ? 1 : 0; break;
+      case "patches": h = breach ? 1 : 0; break;
+      case "lamp": h = ((m?.dust ?? 0) > 0 || ship.inNebula) ? 0.6 : 0; break;
+      default: h = 0;
+    }
+    if (t.shorted) h = 1;
+    t.heat = h;
+    t.hot = h >= 0.5;
+    if (t.hot && !t.shorted) hot++; // (a short counts as its problem)
+    const tended = t.user !== null || s.crew.some((c) => !c.station && nearThing(c, t) && (c.working || c.job?.id === t.id));
+    t.needsYou = t.hot && !tended;
   }
   s.director.hotNow = hot + s.damage.length;
 }
 
-type Ev = "raiders" | "leech" | "short" | "fire" | "pod" | "rocks" | "shuttle";
-
-const EVENTS: Record<string, [Ev, number][]> = {
-  combat: [["raiders", 5], ["leech", 2.5], ["short", 1], ["pod", 1], ["fire", 0.5]],
-  hazard: [["rocks", 5], ["pod", 2], ["short", 1], ["leech", 1], ["fire", 0.5]],
-  ferry: [["shuttle", 5], ["short", 1], ["leech", 1], ["pod", 0.5], ["fire", 0.5]],
-  boss: [["leech", 1], ["short", 1], ["fire", 1]],
-};
-
-/** Run the stop: background hazards plus the director's events. */
+/**
+ * Each tick in a system: idle hands. Once a second, anyone who has had nothing to do for
+ * T.choreIdle seconds may find a small chore beside them: a short at a thing nobody is using
+ * (it makes Repair power when fixed). Never more problems than there are people.
+ */
 export function updateDirector(s: GameState, dt: number) {
   const stop = s.stop, d = s.director;
   if (!stop || stop.t < T.arrival) return;
-  const n = s.crew.length;
-  d.hotTarget = T.hotTarget(n);
-
-  // Hazard stops: a steady rain of rocks, heavier in bursts and at later stops.
-  if (stop.kind === "hazard") {
-    d.rockIn -= dt;
-    if (d.rockIn <= 0) {
-      spawnRock(s, range(s, 0, 1) < 0.25);
-      // (Not scaled by crew: there's one helm, whoever's aboard.)
-      d.rockIn = (T.rockEvery - 0.25 * stop.index) * range(s, 0.6, 1.4);
-    }
-  }
-
-  // Floating scrap drifts past the hatch now and then, in every stop.
-  d.flotsamIn -= dt;
-  if (d.flotsamIn <= 0) {
-    spawnFlotsam(s);
-    d.flotsamIn = T.flotsamEvery(n) * range(s, 0.6, 1.4);
-  }
-
-  // Big crews: while too few things are hot, sparks keep flying at stations nobody's using (no
-  // hull damage: a job for spare hands, most of all in the boss fight, which has fewer events).
-  if (T.choreEvery(n) > 0) {
-    d.choreIn = (d.choreIn ?? T.choreEvery(n)) - dt;
-    if (d.choreIn <= 0) {
-      d.choreIn = T.choreEvery(n) * range(s, 0.7, 1.3);
-      if (d.hotNow <= d.hotTarget - T.burstGap) fire(s, "short");
-    }
-  }
-
-  d.nextIn -= dt;
-  if (d.nextIn > 0) return;
-  const every = T.eventEvery(n) * (stop.kind === "boss" ? T.bossEventSlow(n) : 1);
-  if (d.hotNow >= d.hotTarget - T.hotSlack(n)) { d.nextIn = 1.5; return; }
-  d.nextIn = every * range(s, 0.8, 1.2) * (d.hotNow < d.hotTarget - 1 ? 0.75 : 1);
-
-  // Bigger crews get more of the jobs that need hands rather than the one gun (shorts, pods, leeches).
-  const extra = Math.max(0, (n - 2) / 2);
-  const table = (EVENTS[stop.kind] ?? EVENTS.combat).map(([e, w]): [Ev, number] =>
-    [e, w + (e === "short" ? extra : e === "pod" || e === "leech" ? extra * 0.5 : 0)]);
-  const drill = s.parts.includes("fireDrill") ? 1.5 : 1;
-  const weight = ([e, w]: [Ev, number]) => {
-    if (e === "shuttle" && (d.passengersLeft <= 0 || s.dock || freeSeats(s).length === 0)) return 0;
-    if (e === "pod" && s.dock) return 0;
-    // One nose gun, whatever the crew size: cap the raiders it has to deal with.
-    if (e === "raiders" && s.enemies.filter((x) => x.kind === "raider").length >= T.maxRaiders(n)) return 0;
-    return e === "fire" ? w * drill : w;
-  };
-  // Big crews: several things at once (§3.7, 4-8 hot), each a job for different hands.
-  fire(s, pickWeighted(s, table, weight)[0]);
-  // Big crews: more things at once (§3.7, 4-8 hot), but jobs for hands inside the ship, not more
-  // for the one gun and the one helm.
-  if (d.hotNow <= d.hotTarget - T.burstGap) {
-    // Mostly things that bring work rather than hull damage: salvage pods (heavy crates),
-    // shuttles, shorts; a fire now and then.
-    const inside = table.filter(([e]) => e !== "raiders" && e !== "rocks" && e !== "leech")
-      .map(([e, w]): [Ev, number] => [e, e === "fire" ? w * T.burstFire : e === "pod" ? w + 1 : w]);
-    for (let i = 1; i < T.burst(n); i++) fire(s, pickWeighted(s, inside, weight)[0]);
+  d.hotTarget = T.hotTarget(s.crew.length);
+  d.choreIn -= dt;
+  if (d.choreIn > 0) return;
+  d.choreIn = 1;
+  for (const c of s.crew) {
+    if (c.station || c.stats.lull < T.choreIdle || c.carrying || c.carryBox !== null || c.job) continue;
+    if (!chance(s, T.choreChance)) continue;
+    spawnDamage(s, "short", c.x, c.y, true);
   }
 }
 
-function fire(s: GameState, ev: Ev) {
-  const stop = s.stop!;
-  switch (ev) {
-    case "raiders": {
-      const count = 1 + (stop.index >= 2 && range(s, 0, 1) < 0.5 ? 1 : 0);
-      for (let i = 0; i < count; i++) spawnEnemy(s, "raider");
-      return;
-    }
-    case "leech": spawnEnemy(s, "leech"); return;
-    case "rocks": spawnRock(s, true); return;
-    case "pod": dockArrives(s, "pod"); return;
-    case "shuttle": {
-      const k = Math.min(shuttleSize(s), s.director.passengersLeft);
-      if (k > 0 && dockArrives(s, "shuttle", k)) s.director.passengersLeft -= k;
-      return;
-    }
-    case "short": {
-      if (s.damage.filter((x) => x.kind === "short").length >= T.maxShorts(s.crew.length)) return;
-      const p = pick(s, DAMAGE_SPOTS); spawnDamage(s, "short", p.x, p.y, true); return;
-    }
-    case "fire": { const p = pick(s, DAMAGE_SPOTS); spawnDamage(s, "fire", p.x, p.y); return; }
-  }
-}
-
-/** Set up the director for a new stop. */
 export function startDirector(s: GameState) {
-  const n = s.crew.length, stop = s.stop!;
   const d = s.director;
-  d.nextIn = 0.3; // something to do as soon as the arrival is over
-  d.rockIn = 0.5;
-  d.flotsamIn = range(s, 2, 6);
-  d.choreIn = T.choreEvery(s.crew.length) + 4;
-  d.hotTarget = T.hotTarget(n);
-  d.passengersLeft = stop.kind === "ferry" ? Math.round((3 + stop.index) * T.crewScale(n)) : 0;
-  if (stop.kind === "ferry") { dockArrives(s, "shuttle", Math.min(2, d.passengersLeft)); d.passengersLeft -= Math.min(2, d.passengersLeft); }
+  d.choreIn = 4;
+  d.hotTarget = T.hotTarget(s.crew.length);
+  d.hotNow = 0;
 }
+
+// ------------------------------------------------------------------ the helper arrow
+
+interface JobSpot { kind: HelperKind; x: number; y: number; thing: number | null; value: number; hands: number }
+
+/** Jobs open right now, with how much each matters. */
+export function openJobs(s: GameState): JobSpot[] {
+  const out: JobSpot[] = [];
+  const add = (kind: HelperKind, x: number, y: number, thing: number | null, value: number, hands = 1) => out.push({ kind, x, y, thing, value, hands });
+  if (s.phase === "build") {
+    const b = s.build;
+    for (const box of s.boxes) {
+      if (box.carriedBy !== null) continue;
+      if (box.state === "owned") add("box", box.x, box.y, box.id, 8);
+      else if ((b?.freeLeft ?? 0) > 0 && box.from !== "trader") add("box", box.x, box.y, box.id, 6);
+      else if (s.ship.scrap >= box.price) add("buy", box.x, box.y, box.id, 2);
+    }
+    return out;
+  }
+  if (s.phase !== "system") return out;
+  for (const d of s.damage) add("repair", d.x, d.y, d.id, d.kind === "fire" ? 9 : 8);
+  for (const e of s.enemies) if (e.mode === "latched") add("prise", e.insideX, e.insideY, e.id, 6);
+  for (const t of s.things) {
+    if (t.shorted) continue;
+    const v = (t.hot ? 7 : t.heat * 5);
+    switch (t.kind) {
+      case "helm": add("helm", t.ax, t.ay, t.id, 10); break;
+      case "gun": if (t.hot) add("gun", t.ax, t.ay, t.id, 7.5); break;
+      case "hatch": if (t.heat > 0) add("hatch", t.ax, t.ay, t.id, v + 0.5); break;
+      case "crank": if (s.ship.needle > 0.25) add("crank", t.x, t.y, t.id, 2 + s.ship.needle * 6); break;
+      case "core": if (t.hot) add("core", t.x, t.y, t.id, 6); break;
+      case "lever": if (t.hot) add("lever", t.x, t.y, t.id, 9.5); break;
+      case "ammo": if (t.hot) add("ammo", t.x, t.y, t.id, 6); break;
+      case "snacks": if (t.hot) add("snack", t.x, t.y, t.id, 5); break;
+      case "patches": if (t.hot) add("patch", t.x, t.y, t.id, 4); break;
+      default: break;
+    }
+  }
+  for (const b of s.boxes) if (b.carriedBy === null && b.from === "trader" && s.ship.scrap >= b.price) add("buy", b.x, b.y, b.id, 3);
+  for (const b of s.boxes) if (b.carriedBy === null && b.state === "owned") add("box", b.x, b.y, b.id, 3);
+  return out;
+}
+
+/** What a crew member is in the middle of, as a helper (they should carry on). */
+function ongoing(s: GameState, c: Crew): Helper | null {
+  if (c.station) {
+    const t = s.things.find((x) => x.id === c.stationThing);
+    return t ? { kind: c.station === "gun" ? "gun" : "helm", x: t.ax, y: t.ay, thing: t.id } : null;
+  }
+  if (c.carryBox !== null) {
+    const box = s.boxes.find((b) => b.id === c.carryBox);
+    if (!box || box.item === "repair") return null;
+    const tile = suggestTile(s, box.item, null);
+    if (!tile) return null;
+    const p = tileCenter(tile.tx, tile.ty);
+    return { kind: "place", x: p.x, y: p.y, thing: null };
+  }
+  if (c.carrying === "shells") {
+    const g = s.things.filter((t) => t.gun).sort((a, b) => a.gun!.ammo - b.gun!.ammo)[0];
+    if (g) return { kind: "load", x: g.ax, y: g.ay, thing: g.id };
+  }
+  if (c.carrying === "snack") {
+    const p = s.passengers.find((x) => x.want === "snack" && x.mode === "seated");
+    if (p) return { kind: "serve", x: p.x, y: p.y, thing: null };
+  }
+  if (c.carrying === "patch") {
+    const d = s.damage.find((x) => x.kind === "breach");
+    if (d) return { kind: "repair", x: d.x, y: d.y, thing: d.id };
+  }
+  if (c.job && c.working) {
+    const t = s.things.find((x) => x.id === c.job!.id);
+    const d = s.damage.find((x) => x.id === c.job!.id);
+    if (d) return { kind: "repair", x: d.x, y: d.y, thing: d.id };
+    if (t) return { kind: (t.kind === "hatch" ? "hatch" : t.kind === "crank" ? "crank" : t.kind === "lever" ? "lever" : "core") as HelperKind, x: t.x, y: t.y, thing: t.id };
+  }
+  return null;
+}
+
+/** Recompute everyone's helper (a few times a second). */
+export function updateHelpers(s: GameState) {
+  if (s.phase !== "system" && s.phase !== "build") { for (const c of s.crew) c.helper = null; return; }
+  const jobs = openJobs(s);
+  const taken = new Map<JobSpot, number>();
+  const free: Crew[] = [];
+  for (const c of s.crew) {
+    const h = ongoing(s, c);
+    c.helper = h;
+    if (h) {
+      const j = jobs.find((x) => x.kind === h.kind && x.thing === h.thing) ?? jobs.find((x) => x.thing === h.thing && h.thing !== null);
+      if (j) taken.set(j, (taken.get(j) ?? 0) + 1);
+    } else free.push(c);
+  }
+  // Greedy: the best (value minus walking distance) pair first.
+  while (free.length) {
+    let best: { c: Crew; j: JobSpot; v: number } | null = null;
+    for (const c of free) for (const j of jobs) {
+      if ((taken.get(j) ?? 0) >= j.hands) continue;
+      const v = j.value - Math.hypot(j.x - c.x, j.y - c.y) / 120;
+      if (!best || v > best.v) best = { c, j, v };
+    }
+    if (!best) break;
+    taken.set(best.j, (taken.get(best.j) ?? 0) + 1);
+    best.c.helper = { kind: best.j.kind, x: best.j.x, y: best.j.y, thing: best.j.thing };
+    free.splice(free.indexOf(best.c), 1);
+  }
+  // Build break: nothing left to carry? Ready up.
+  if (s.phase === "build") for (const c of free) if (!c.helper && !s.build?.ready[c.id]) c.helper = { kind: "ready", x: c.x, y: c.y, thing: null };
+}
+
+/** For bots: would placing this box kind on the tile the crew member faces be fine? */
+export const facingOk = (s: GameState, c: Crew, kind: Thing["kind"]) => {
+  const p = placeTileFor(s, c, kind, null);
+  return p.ok && canPlace(s, kind, p.tx, p.ty);
+};

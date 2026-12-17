@@ -1,8 +1,9 @@
 // Power: beads fly to the Core, the Core banks them and sends surges up the power line, parts act
-// on each surge in order, and the surge lands in the jump gauge (or, in a boss fight, the Lance
-// fires it into the boss). Design §6.1–6.3.
+// on each surge in order, and the surge lands in the jump gauge (or, in the boss system once she's
+// here, the Lance fires it into her). Design §6.1–6.3. All in the SHIP FRAME. Rules v2: the power
+// line is the column of line tiles from the Core up to the helm; parts are placed on it.
 
-import { CORE, PART_SLOTS } from "./layout.ts";
+import { CORE, JUMP_DRIVE, PART_SLOTS } from "./layout.ts";
 import type { PartId } from "./parts.ts";
 import { T } from "./tuning.ts";
 import { POWER_KINDS } from "./types.ts";
@@ -10,6 +11,8 @@ import type { GameState, PowerKind, Surge, SurgeStep } from "./types.ts";
 
 /** Make a bead of power at (x, y), credited to a crew member (-1: automation or the ship). */
 export function addBead(s: GameState, kind: PowerKind, maker: number, x: number, y: number, value = T.value[kind]) {
+  // In a nebula power goes further.
+  if (s.ship.inNebula) value = Math.round(value * T.nebulaPower);
   s.beads.push({ id: s.nextId++, kind, value, maker, fromX: x, fromY: y, t: 0 });
   const c = s.crew[maker];
   if (c) { c.stats.power[kind] += value; c.stats.beads++; }
@@ -29,7 +32,7 @@ export function updatePower(s: GameState, dt: number) {
   const core = s.core;
   const minded = s.crew.some((c) => Math.hypot(c.x - CORE.x, c.y - CORE.y) < CORE.r + 60 && !c.station);
   // (Once the jump gauge is full there's nothing to bank for: it goes on the usual 15 s.)
-  const banking = minded && !(s.jump.full && s.stop?.kind !== "boss");
+  const banking = minded && !(s.jump.full && s.stop?.system !== "boss");
   core.autoAt = hasPart(s, "bigBattery") ? T.bigBatteryAuto : banking ? T.bankMax : T.autoSurge;
   core.cap = T.coreCap * (hasPart(s, "bigBattery") ? 2 : 1);
   core.sinceSurge += dt;
@@ -54,8 +57,8 @@ export function updatePower(s: GameState, dt: number) {
 
 /** Where on the line (0 = Core, 1 = jump drive) a part slot sits. */
 export function slotT(slot: number) {
-  const y = PART_SLOTS[slot]?.y ?? 500;
-  return Math.max(0.05, Math.min(0.95, (CORE.y - y) / (CORE.y - 300)));
+  const y = PART_SLOTS[slot]?.y ?? (CORE.y + JUMP_DRIVE.y) / 2;
+  return Math.max(0.05, Math.min(0.95, (CORE.y - y) / (CORE.y - JUMP_DRIVE.y)));
 }
 
 /** Send everything in the bank up the line now. Returns false if there's nothing to send. */
@@ -93,7 +96,7 @@ export function startSurge(s: GameState, auto: boolean): boolean {
   const total = Math.round(ctx.power * ctx.boost);
   const surge: Surge = {
     id: s.nextId++, t: 0, dur: T.surgeDur, kinds, counts, basePower, baseBoost, steps, reached: 0,
-    power: ctx.power, boost: ctx.boost, total, lance: s.stop?.kind === "boss",
+    power: ctx.power, boost: ctx.boost, total, lance: !!s.moth?.here,
   };
   s.surge = surge;
   s.core.bank = [];
@@ -104,6 +107,8 @@ export function startSurge(s: GameState, auto: boolean): boolean {
   // Scrap Magnet: +1 scrap for a busy surge (3+ kinds).
   if (kinds.length >= 3) for (const p of line) if (p === "scrapMagnet") { s.ship.scrap++; s.log.scrapEarned++; }
   s.events.push({ type: "surge", id: surge.id, total, kinds: kinds.length, power: ctx.power, boost: ctx.boost, auto });
+  const share = total / Math.max(1, s.jump.target);
+  if (share >= T.bigSurge) s.events.push({ type: "bigSurge", id: surge.id, total, share });
   return true;
 }
 
@@ -184,7 +189,7 @@ export function resetPower(s: GameState, target: number) {
 }
 
 /** A two-person job done together: a Clutch heart for each partner (design §6.1). */
-export function clutch(s: GameState, job: "breach" | "crate" | "grab", by: number[], x: number, y: number) {
+export function clutch(s: GameState, job: "breach" | "crate" | "grab" | "board" | "dropoff" | "comet", by: number[], x: number, y: number) {
   for (const id of by) {
     addBead(s, "clutch", id, x, y);
     const c = s.crew[id];

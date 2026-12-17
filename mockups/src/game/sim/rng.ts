@@ -48,3 +48,13 @@ export function pickWeighted<T>(h: RngHolder, list: readonly T[], weight: (t: T)
 export function gauss(h: RngHolder): number {
   return (rand(h) + rand(h) + rand(h) + rand(h) - 2) * 1.732;
 }
+
+/** A shuffled copy of a list. */
+export function shuffle<T>(h: RngHolder, list: readonly T[]): T[] {
+  const out = list.slice();
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand(h) * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}

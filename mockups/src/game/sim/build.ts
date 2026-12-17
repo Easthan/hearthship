@@ -1,0 +1,407 @@
+// Placed things and the build break (redesign §1, like PlateUp's night). The ship starts bare:
+// walls, floor, the helm, the Core and its lever. New things arrive as boxes on the delivery pad:
+// the starter kit before system 1, then a few offers after each system (free picks, then hold to
+// buy with scrap), more at the port. Carry a box and tap facing a free tile to place it (a wall
+// tile for guns and hatches, the power line for parts). In a build break anything placed can be
+// picked up and moved. The break ends when every person taps Ready.
+//
+// Placing is checked so the ship always works: every open floor tile stays connected, and every
+// thing keeps a free tile to be used from.
+
+import { PARTS, PART_IDS, RARITY_WEIGHT } from "./parts.ts";
+import type { PartId } from "./parts.ts";
+import {
+  CORE_TILE, FIXED, GRID_H, GRID_W, HELM_SEAT, LINE_TILES, NEIGHBORS4, PAD_TILES, SHIP_CENTER, TILE, WALL_SPOTS,
+  distToTile, idx, inGrid, nearestWalkable, reachableTiles, tileAt, tileCenter, tileKind, walkable as walkableAt, wallSpot,
+} from "./grid.ts";
+import { pickWeighted } from "./rng.ts";
+import { T } from "./tuning.ts";
+import type { Box, Crew, GameState, Input, Thing, ThingKind } from "./types.ts";
+
+export const WALL_KINDS: readonly ThingKind[] = ["gun", "hatch"];
+export const FLOOR_KINDS: readonly ThingKind[] = ["crank", "ammo", "snacks", "patches", "socket", "lamp", "bunk"];
+export const isWallKind = (k: ThingKind) => k === "gun" || k === "hatch";
+
+// ------------------------------------------------------------------ things
+
+/** Make a thing on a tile (doesn't add it to the state). */
+export function makeThing(s: GameState, kind: ThingKind, tx: number, ty: number, part: PartId | null = null, id?: number): Thing {
+  const c = tileCenter(tx, ty);
+  let facing = -Math.PI / 2, ax = c.x, ay = c.y;
+  if (isWallKind(kind)) {
+    const w = wallSpot(tx, ty)!;
+    facing = w.facing;
+    const inside = tileCenter(w.ix, w.iy);
+    ax = inside.x; ay = inside.y;
+  } else if (kind === "helm") {
+    const seat = tileCenter(HELM_SEAT.tx, HELM_SEAT.ty);
+    ax = seat.x; ay = seat.y;
+  }
+  const slot = kind === "part" ? LINE_TILES.findIndex((t) => t.tx === tx && t.ty === ty) : -1;
+  return {
+    id: id ?? s.nextId++, kind, tx, ty, x: c.x, y: c.y, facing, ax, ay, fixed: kind === "helm" || kind === "core" || kind === "lever",
+    part, slot,
+    gun: kind === "gun" ? { yaw: facing, ammo: T.ammoPerBox, maxAmmo: T.ammoPerBox, cooldown: 0, fired: false, want: facing, trigger: false } : null,
+    dark: false, powered: false, user: null, progress: 0, shorted: false, heat: 0, hot: false, needsYou: false,
+  };
+}
+
+/** Does this thing block its tile? (Wall things sit in the hull and parts in the floor's power
+ *  line, so you walk over those; everything else blocks.) */
+export const blocks = (t: Pick<Thing, "kind">) => !isWallKind(t.kind) && t.kind !== "part";
+
+/** Recompute what the layout implies: blocked tiles, the power line's parts, socket boosts. */
+export function refreshLayout(s: GameState) {
+  const blocked = new Array(GRID_W * GRID_H).fill(0);
+  for (const t of s.things) if (blocks(t)) blocked[idx(t.tx, t.ty)] = 1;
+  s.blocked = blocked;
+  s.parts = LINE_TILES.map((lt) => s.things.find((t) => t.kind === "part" && t.tx === lt.tx && t.ty === lt.ty)?.part ?? null);
+  refreshPowered(s);
+}
+
+/** A lit socket boosts the things on the 8 tiles around it. */
+export function refreshPowered(s: GameState) {
+  const lit = s.things.filter((t) => t.kind === "socket" && !t.dark && !t.shorted);
+  for (const t of s.things) t.powered = t.kind !== "socket" && lit.some((k) => Math.max(Math.abs(k.tx - t.tx), Math.abs(k.ty - t.ty)) === 1);
+}
+
+export const thingsOf = (s: GameState, kind: ThingKind) => s.things.filter((t) => t.kind === kind);
+export const thingAt = (s: GameState, tx: number, ty: number) => s.things.find((t) => t.tx === tx && t.ty === ty) ?? null;
+
+// ------------------------------------------------------------------ where things can go
+
+/** Could a thing of this kind go on this tile right now? (`moving`: a thing being moved, ignored.) */
+export function canPlace(s: GameState, kind: ThingKind, tx: number, ty: number, moving: number | null = null): boolean {
+  if (!inGrid(tx, ty)) return false;
+  const others = s.things.filter((t) => t.id !== moving);
+  if (others.some((t) => t.tx === tx && t.ty === ty)) return false;
+  const tk = tileKind(tx, ty);
+  if (isWallKind(kind)) {
+    const w = wallSpot(tx, ty);
+    if (!w) return false;
+    // Its inside tile must stay open (someone has to stand there).
+    if (others.some((t) => blocks(t) && t.tx === w.ix && t.ty === w.iy)) return false;
+    return true;
+  }
+  if (kind === "part") return tk === "line";
+  if (tk !== "floor") return false;
+  if (tx === HELM_SEAT.tx && ty === HELM_SEAT.ty) return false;
+  // Not on someone's head.
+  for (const c of s.crew) if (distToTile(c.x, c.y, tx, ty) < 8) return false;
+  for (const p of s.passengers) if (p.mode !== "gone" && distToTile(p.x, p.y, tx, ty) < 8) return false;
+  // Not on the inside tile of a gun or hatch.
+  for (const t of others) if (isWallKind(t.kind) && Math.abs(t.ax - tileCenter(tx, ty).x) < 1 && Math.abs(t.ay - tileCenter(tx, ty).y) < 1) return false;
+  // The ship must still work with it there.
+  const blocked = new Array(GRID_W * GRID_H).fill(0);
+  for (const t of others) if (blocks(t)) blocked[idx(t.tx, t.ty)] = 1;
+  blocked[idx(tx, ty)] = 1;
+  return layoutWorks(blocked, others);
+}
+
+/** Every open floor tile connected, and every thing usable from an open tile. */
+function layoutWorks(blocked: number[], things: readonly Thing[]): boolean {
+  const start = tileAt(tileCenter(HELM_SEAT.tx, HELM_SEAT.ty).x, tileCenter(HELM_SEAT.tx, HELM_SEAT.ty).y);
+  const seen = reachableTiles(blocked, start.tx, start.ty);
+  for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) {
+    const k = tileKind(tx, ty);
+    if ((k === "floor" || k === "pad" || k === "line") && !blocked[idx(tx, ty)] && !seen[idx(tx, ty)]) return false;
+  }
+  for (const t of things) {
+    if (isWallKind(t.kind)) {
+      const a = tileAt(t.ax, t.ay);
+      if (!seen[idx(a.tx, a.ty)]) return false;
+    } else if (t.kind !== "part") {
+      if (!NEIGHBORS4.some(([dx, dy]) => inGrid(t.tx + dx, t.ty + dy) && seen[idx(t.tx + dx, t.ty + dy)])) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * The tile a crew member carrying a box would place it on: the neighboring tile they face (the
+ * best-facing valid one within 100 degrees), or the faced one marked not ok.
+ */
+export function placeTileFor(s: GameState, c: Crew, kind: ThingKind, moving: number | null): { tx: number; ty: number; ok: boolean } {
+  const me = tileAt(c.x, c.y);
+  const dirs = isWallKind(kind) || kind === "part" ? NEIGHBORS4 : [...NEIGHBORS4, [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
+  let best: { tx: number; ty: number; ok: boolean } | null = null, bd = Infinity;
+  let faced: { tx: number; ty: number } | null = null, fd = Infinity;
+  for (const [dx, dy] of dirs) {
+    const tx = me.tx + dx, ty = me.ty + dy;
+    const c2 = tileCenter(tx, ty);
+    const a = Math.atan2(c2.y - c.y, c2.x - c.x);
+    const diff = Math.abs(Math.atan2(Math.sin(a - c.facing), Math.cos(a - c.facing)));
+    if (diff < fd) { fd = diff; faced = { tx, ty }; }
+    if (diff < 1.75 && diff < bd && canPlace(s, kind, tx, ty, moving)) { bd = diff; best = { tx, ty, ok: true }; }
+  }
+  return best ?? { tx: faced!.tx, ty: faced!.ty, ok: false };
+}
+
+/**
+ * A good tile for a thing (bots, the helper arrow, and owned boxes left at the end of a break):
+ * short runs between things that work together (ammo by the gun, snacks by the hatch, the crank
+ * by the Core, a socket where it boosts the most). Returns null if there's nowhere.
+ */
+export function suggestTile(s: GameState, kind: ThingKind, moving: number | null = null): { tx: number; ty: number } | null {
+  const others = s.things.filter((t) => t.id !== moving);
+  const near = (k: ThingKind) => others.filter((t) => t.kind === k);
+  const hold = { x: SHIP_CENTER.x, y: tileCenter(0, 9).y };
+  let cands: { tx: number; ty: number }[];
+  if (isWallKind(kind)) cands = WALL_SPOTS.map((w) => ({ tx: w.tx, ty: w.ty }));
+  else if (kind === "part") cands = LINE_TILES.slice();
+  else {
+    cands = [];
+    for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) if (tileKind(tx, ty) === "floor") cands.push({ tx, ty });
+  }
+  const dist = (tx: number, ty: number, x: number, y: number) => Math.hypot(tileCenter(tx, ty).x - x, tileCenter(tx, ty).y - y) / TILE;
+  const minDist = (tx: number, ty: number, list: { x: number; y: number }[]) => list.length ? Math.min(...list.map((p) => dist(tx, ty, p.x, p.y))) : 6;
+  const score = (tx: number, ty: number): number => {
+    const w = wallSpot(tx, ty);
+    switch (kind) {
+      case "gun": {
+        // The nose first (it sees where you fly), then the sides of the cockpit, away from other guns.
+        const up = Math.abs(Math.atan2(Math.sin(w!.facing + Math.PI / 2), Math.cos(w!.facing + Math.PI / 2)));
+        return 10 - up * 3 - ty * 0.3 + Math.min(4, minDist(tx, ty, near("gun").map((g) => ({ x: g.x, y: g.y }))) * 0.8);
+      }
+      case "hatch": {
+        // A side of the hold, away from other hatches and guns.
+        const side = Math.abs(Math.cos(w!.facing)) > 0.9 ? 3 : 0;
+        return 10 + side - Math.abs(ty - 9) * 0.6 + Math.min(4, minDist(tx, ty, near("hatch").map((g) => ({ x: g.x, y: g.y }))) * 0.8)
+          - (near("gun").some((g) => Math.abs(g.tx - tx) + Math.abs(g.ty - ty) <= 1) ? 3 : 0);
+      }
+      case "part": return 10 - LINE_TILES.findIndex((t) => t.tx === tx && t.ty === ty);
+      case "ammo": return 10 - minDist(tx, ty, near("gun").map((g) => ({ x: g.ax, y: g.ay }))) - 0.2 * near("ammo").length;
+      case "crank": { const c = tileCenter(CORE_TILE.tx, CORE_TILE.ty); return 10 - dist(tx, ty, c.x, c.y); }
+      case "snacks": return 10 - minDist(tx, ty, near("hatch").map((g) => ({ x: g.ax, y: g.ay })));
+      case "bunk": return 10 - minDist(tx, ty, near("hatch").map((g) => ({ x: g.ax, y: g.ay }))) * 0.7 - dist(tx, ty, hold.x, hold.y) * 0.2;
+      case "patches": return 10 - dist(tx, ty, hold.x, hold.y);
+      case "lamp": return 10 - dist(tx, ty, hold.x, hold.y - TILE);
+      case "socket": {
+        const worth: Partial<Record<ThingKind, number>> = { gun: 3, helm: 3, hatch: 2, lamp: 1 };
+        let v = 0;
+        for (const t of others) if (Math.max(Math.abs(t.tx - tx), Math.abs(t.ty - ty)) === 1) v += worth[t.kind] ?? 0;
+        for (const k of near("socket")) if (Math.max(Math.abs(k.tx - tx), Math.abs(k.ty - ty)) <= 2) v -= 2;
+        return v;
+      }
+      default: return 0;
+    }
+  };
+  let best: { tx: number; ty: number } | null = null, bv = -Infinity;
+  // Cheap scores first, then the (costlier) placing check only for the best few.
+  const scored = cands.map((c) => ({ ...c, v: score(c.tx, c.ty) })).sort((a, b) => b.v - a.v);
+  for (const c of scored) {
+    if (c.v <= bv) break;
+    if (canPlace(s, kind, c.tx, c.ty, moving)) { best = { tx: c.tx, ty: c.ty }; bv = c.v; break; }
+  }
+  return best;
+}
+
+// ------------------------------------------------------------------ boxes
+
+/** Where box number i of n sits on the delivery pad. */
+function padSpot(i: number, n: number) {
+  const x0 = tileCenter(PAD_TILES[0].tx, PAD_TILES[0].ty).x - TILE / 2, x1 = tileCenter(PAD_TILES[PAD_TILES.length - 1].tx, 0).x + TILE / 2;
+  const y = tileCenter(PAD_TILES[0].tx, PAD_TILES[0].ty).y;
+  const perRow = Math.min(n, 4), row = Math.floor(i / perRow), k = i % perRow, cols = Math.min(perRow, n - row * perRow);
+  return { x: x0 + ((k + 0.5) * (x1 - x0)) / cols, y: y - row * TILE * 0.8 };
+}
+
+export function newBox(s: GameState, item: Box["item"], from: Box["from"], part: PartId | null = null, price = 0): Box {
+  return { id: s.nextId++, item, part, price, state: from === "kit" || from === "moved" ? "owned" : "offered", from, x: 0, y: 0, carriedBy: null, thing: null, buy: 0, trader: -1 };
+}
+
+/** Lay boxes out on the delivery pad. */
+export function putOnPad(boxes: Box[]) {
+  boxes.forEach((b, i) => { const p = padSpot(i, boxes.length); b.x = p.x; b.y = p.y; });
+}
+
+/** Draw parts for an offer (no legendaries unless allowed), avoiding repeats. */
+function drawPart(s: GameState, avoid: PartId[]): PartId {
+  const pool = PART_IDS.filter((p) => (s.opts.legendaries || PARTS[p].rarity !== "legendary") && !avoid.includes(p));
+  const p = pickWeighted(s, pool, (x) => RARITY_WEIGHT[PARTS[x].rarity] / 10);
+  s.log.offered.push(p);
+  return p;
+}
+
+/** What the starter kit holds, by crew size: enough stations for every pair of hands. */
+export function starterKit(crew: number): ThingKind[] {
+  const kit: ThingKind[] = ["gun", "hatch", "crank", "ammo"];
+  if (crew >= 3) kit.push("snacks");
+  if (crew >= 5) kit.push("hatch");
+  if (crew >= 7) kit.push("gun");
+  return kit;
+}
+
+/** Offer weights: more of what you lack, less of what you have plenty of. */
+function offerWeight(s: GameState, k: ThingKind | "part"): number {
+  const n = (kind: ThingKind) => s.things.filter((t) => t.kind === kind).length + s.boxes.filter((b) => b.state === "owned" && b.item === kind).length;
+  const crew = s.crew.length;
+  switch (k) {
+    case "part": return s.parts.includes(null) ? 4 : 1.5;
+    case "gun": return n("gun") < (crew >= 5 ? 2 : 1) ? 1.5 : n("gun") < 3 ? 0.4 : 0;
+    case "hatch": return n("hatch") < (crew >= 4 ? 2 : 1) ? 1.5 : n("hatch") < 3 ? 0.4 : 0;
+    case "crank": return n("crank") ? 0.15 : 1.5;
+    case "ammo": return n("ammo") < n("gun") ? 1.4 : 0.3;
+    case "snacks": return n("snacks") ? 0.2 : 1.6;
+    case "patches": return n("patches") ? 0.15 : 1.2;
+    case "socket": return n("socket") < 3 ? 1.5 : 0.3;
+    case "lamp": return n("lamp") ? 0.4 : 1.2;
+    case "bunk": return n("bunk") < 2 ? 1 : 0.2;
+    default: return 0;
+  }
+}
+
+/** Make n offers: at least one part, the rest drawn by weight, no two of the same thing kind. */
+export function makeOffers(s: GameState, n: number, from: "offer" | "trader"): Box[] {
+  const out: Box[] = [];
+  const parts: PartId[] = [];
+  const kinds: (ThingKind | "part")[] = ["part", "gun", "hatch", "crank", "ammo", "snacks", "patches", "socket", "lamp", "bunk"];
+  const addPart = () => { const p = drawPart(s, parts); parts.push(p); out.push(newBox(s, "part", from, p, PARTS[p].price)); };
+  addPart();
+  while (out.length < n) {
+    const k = pickWeighted(s, kinds, (x) => (x !== "part" && out.some((b) => b.item === x) ? 0 : offerWeight(s, x)));
+    if (k === "part") addPart();
+    else out.push(newBox(s, k, from, null, T.price[k]));
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------ the build break
+
+export function startBuild(s: GameState, kind: "kit" | "break" | "port") {
+  // Anything in hand is put down; boxes carried stay owned.
+  for (const c of s.crew) {
+    c.station = null; c.stationThing = null; c.job = null; c.carrying = null;
+    if (c.carryBox !== null) dropBox(s, c);
+  }
+  s.items = [];
+  s.boxes = s.boxes.filter((b) => b.state === "owned");
+  const fresh: Box[] = [];
+  let free = 0;
+  if (kind === "kit") for (const k of starterKit(s.crew.length)) fresh.push(newBox(s, k, "kit"));
+  else {
+    fresh.push(...makeOffers(s, kind === "port" ? T.portOffers : T.offers(s.crew.length), "offer"));
+    free = T.freePicks(s.crew.length) + (kind === "port" ? 1 : 0);
+    if (kind === "port") fresh.push(newBox(s, "repair", "offer", null, 3));
+  }
+  putOnPad(fresh);
+  s.boxes.push(...fresh);
+  s.build = { kind, freeLeft: free, ready: s.crew.map(() => false), t: 0 };
+}
+
+/** One tick of a build break's bookkeeping (crew walk, carry and place in crew.ts). Returns true when it's over. */
+export function updateBuild(s: GameState, inputs: readonly Input[], dt: number): boolean {
+  const b = s.build!;
+  b.t += dt;
+  s.log.buildTime += dt;
+  while (b.ready.length < s.crew.length) b.ready.push(false);
+  for (const c of s.crew) {
+    if (inputs[c.id]?.ready) {
+      b.ready[c.id] = !b.ready[c.id];
+      if (b.ready[c.id]) s.events.push({ type: "ready", crew: c.id });
+    }
+  }
+  const people = s.crew.filter((c) => c.control === "human");
+  if (people.length) return b.t > 0.5 && people.every((c) => b.ready[c.id]);
+  // Bots only: once they're all ready, or after a while.
+  return (b.t > 0.5 && s.crew.every((c) => b.ready[c.id])) || b.t >= T.buildBotMax;
+}
+
+/** The break is over: owned boxes nobody placed go on sensible tiles; offers not taken go away. */
+export function finishBuild(s: GameState) {
+  for (const c of s.crew) if (c.carryBox !== null) dropBox(s, c);
+  for (const box of s.boxes.filter((x) => x.state === "owned" && x.item !== "repair")) {
+    const kind = box.item as ThingKind;
+    const tile = suggestTile(s, kind);
+    if (!tile) continue;
+    placeBoxAt(s, box, tile.tx, tile.ty, -1);
+  }
+  s.boxes = s.boxes.filter((x) => x.state === "owned");
+  s.build = null;
+  s.events.push({ type: "buildDone" });
+}
+
+/** Take a box into your hands (it's yours: a kit box, a free pick, or bought). */
+export function takeBox(s: GameState, c: Crew, box: Box, how: "free" | "bought" | "owned") {
+  if (how !== "owned") {
+    box.state = "owned";
+    if (how === "free" && s.build) s.build.freeLeft = Math.max(0, s.build.freeLeft - 1);
+    if (how === "bought") { s.ship.scrap -= box.price; s.log.boxesBought++; if (box.part) s.log.bought.push(box.part); }
+    s.events.push({ type: "boxTaken", crew: c.id, box: box.id, item: box.item, price: how === "bought" ? box.price : 0, free: how === "free" });
+    if (box.from === "trader") {
+      // A trader sells one thing: the other wares go back.
+      s.boxes = s.boxes.filter((x) => x === box || x.trader !== box.trader || x.state === "owned");
+      const p = s.system?.places.find((x) => x.id === box.trader);
+      if (p && p.state !== "done") finishTrader(s, p.id);
+    }
+    if (box.item === "repair") {
+      const amount = s.build?.kind === "port" ? T.portRepair : T.traderRepair;
+      s.ship.hull = Math.min(s.ship.maxHull, s.ship.hull + amount);
+      s.boxes = s.boxes.filter((x) => x !== box);
+      s.events.push({ type: "repairBought", amount });
+      return;
+    }
+  }
+  box.carriedBy = c.id;
+  c.carryBox = box.id;
+}
+
+/** Set by places.ts: a trader is done once you've bought from it. */
+let finishTrader: (s: GameState, place: number) => void = () => undefined;
+export function onTraderSale(fn: (s: GameState, place: number) => void) { finishTrader = fn; }
+
+export function dropBox(s: GameState, c: Crew) {
+  const box = s.boxes.find((b) => b.id === c.carryBox);
+  c.carryBox = null;
+  c.placeTile = null;
+  if (!box) return;
+  box.carriedBy = null;
+  const p = nearestWalkable(s, c.x, c.y);
+  box.x = p.x; box.y = p.y;
+}
+
+/** Open a box onto a tile: it becomes a thing. */
+export function placeBoxAt(s: GameState, box: Box, tx: number, ty: number, by: number): Thing | null {
+  if (box.item === "repair") return null;
+  const kind = box.item;
+  if (!canPlace(s, kind, tx, ty)) return null;
+  const t = makeThing(s, kind, tx, ty, box.part, box.thing ?? undefined);
+  s.things.push(t);
+  s.boxes = s.boxes.filter((b) => b !== box);
+  const c = s.crew[by];
+  if (c) { c.carryBox = null; c.placeTile = null; c.stats.placed++; }
+  s.log.placed++;
+  refreshLayout(s);
+  // Anyone standing half on that tile steps off it; anything small lying there is nudged off.
+  for (const m of s.crew) if (!m.station && !walkableAt(s, m.x, m.y)) { const p = nearestWalkable(s, m.x, m.y); m.x = p.x; m.y = p.y; }
+  for (const it of s.items) if (tileAt(it.x, it.y).tx === tx && tileAt(it.x, it.y).ty === ty) { const p = nearestWalkable(s, it.x, it.y); it.x = p.x; it.y = p.y; }
+  for (const b of s.boxes) if (b.carriedBy === null && tileAt(b.x, b.y).tx === tx && tileAt(b.x, b.y).ty === ty) { const p = nearestWalkable(s, b.x, b.y); b.x = p.x; b.y = p.y; }
+  s.events.push({ type: "placed", crew: by, thing: t.id, kind, tx, ty });
+  return t;
+}
+
+/** Pick a placed thing up to move it (build breaks only): it becomes a box in your hands. */
+export function pickUpThing(s: GameState, c: Crew, t: Thing) {
+  if (t.fixed) return;
+  s.things = s.things.filter((x) => x !== t);
+  const box = newBox(s, t.kind, "moved", t.part);
+  box.thing = t.id;
+  box.carriedBy = c.id;
+  box.x = c.x; box.y = c.y;
+  s.boxes.push(box);
+  c.carryBox = box.id;
+  refreshLayout(s);
+  s.events.push({ type: "pickedUp", crew: c.id, thing: t.id, kind: t.kind });
+}
+
+/** The bare ship: walls, floor, the helm, the Core and its lever. */
+export function bareShip(s: GameState) {
+  s.things = FIXED.map((f) => makeThing(s, f.kind, f.tx, f.ty));
+  refreshLayout(s);
+}
+
+/** Use reach for a thing: standing on a tile around it (wall things: around their inside tile). */
+export function nearThing(c: { x: number; y: number }, t: Thing) {
+  if (isWallKind(t.kind) || t.kind === "helm") return Math.hypot(c.x - t.ax, c.y - t.ay) <= T.useReach - 4;
+  return distToTile(c.x, c.y, t.tx, t.ty) <= T.useReach;
+}

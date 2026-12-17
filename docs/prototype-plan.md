@@ -122,3 +122,13 @@ Each helper adds a dated line here when it finishes a chunk.
   pad.html no longer selects, highlights, zooms or shows callouts on iOS. Checked with a Node
   pretend phone and with the app's web build driving the TV; a real iPhone still has to confirm
   touch feel and haptics.
+- 17 Dec 2026: Rules v2 engine (the post-playtest redesign) in `mockups/src/game/sim/`, with new
+  bots and runner. A free-flying ship in seeded star systems with places (scrap cloud, ore rock,
+  distress pod, trader, comet, space whale, pirates, nebula, planets), the Devourer as a front
+  sweeping across (it bites a little and jumps you), a bare ship on a floor grid built up in
+  untimed build breaks (boxes on the pad, carry and place, pick up and move, a starter kit),
+  idle-hands chores, per-crew helper and `needsYou` pulses, and excitement events. Sector 1 =
+  calm system, a choice of system, the port, then the Moth's system. `npm run sim`: 2 Normal win
+  47%, 2 Easy 24%, busy 83%, systems about 2.5 min. The state for the new TV renderer is
+  documented at the top of `sim/types.ts`; `skipTo()` in `bots.ts` jumps straight to a phase. The
+  old view still compiles against kept, deprecated fields.

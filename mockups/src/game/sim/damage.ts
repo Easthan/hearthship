@@ -1,46 +1,25 @@
-// Hull damage and the three kinds of trouble inside (design §3.5): fires (spread every 8 s; hold
-// and sweep the stick), breaches (leak hull; carry a patch plate, then hold to weld) and shorts
-// (knock a station out; hold to fix). Every repair makes Repair power.
+// Hull damage and the small problems inside (redesign §3: gentle and clear). A hull hit makes at
+// most one small thing to fix, and never more problems than there are players:
+// - fire: hold the button and sweep the stick (one person). Spreads only rarely.
+// - breach: hold to weld (a patch plate in hand makes it 3x faster and worth double).
+// - short: knocks a station out until someone holds the button on it.
+// Every repair makes Repair power. Positions are SHIP FRAME.
 
-import { DAMAGE_SPOTS, USE, roomAt } from "./layout.ts";
-import { addBead, clutch } from "./power.ts";
-import { chance, int, pick, range } from "./rng.ts";
+import { CORE_TILE, GRID_H, GRID_W, NEIGHBORS4, TILE, tileAt, tileCenter, tileOpen } from "./grid.ts";
+import { refreshPowered } from "./build.ts";
+import { addBead } from "./power.ts";
+import { chance, pick, range } from "./rng.ts";
 import { T } from "./tuning.ts";
-import type { Damage, DamageKind, GameEvent, GameState, StationId } from "./types.ts";
+import type { Damage, DamageKind, DamageSource, GameState, StationId, Thing, ThingKind } from "./types.ts";
 
-type HitSource = Extract<GameEvent, { type: "hit" }>["source"];
-
-/** Is a socket's cell there and lit? */
-export const powered = (s: GameState, socket: "guns" | "shields" | "engines" | "lamps") => {
-  const id = s.sockets[socket].cell;
-  return id !== null && !s.cells[id].dark;
-};
-
-/**
- * Something hits the hull at (x, y). Shields may block it. Returns true if it got through.
- * `fx` gives the chances of what it starts inside.
- */
-export function hullHit(s: GameState, x: number, y: number, dmg: number, source: HitSource,
-  fx: { fire?: number; breach?: number; short?: number } = {}): boolean {
-  if (powered(s, "shields") && s.ship.shield >= 1 && source !== "breach" && source !== "fire") {
-    s.ship.shield = 0;
-    s.events.push({ type: "shieldBlock", x, y });
-    return false;
-  }
-  hurt(s, dmg * T.threatDamage(s.crew.length), x, y, source);
-  const drill = s.parts.includes("fireDrill") ? 1.5 : 1;
-  if (fx.breach && chance(s, fx.breach)) spawnDamage(s, "breach", x, y);
-  else if (fx.fire && chance(s, Math.min(1, fx.fire * drill))) spawnDamage(s, "fire", x, y);
-  else if (fx.short && chance(s, fx.short)) spawnDamage(s, "short", x, y);
-  return true;
-}
-
-/** Plain hull loss (no shields): leaks, burns, gnaws. Steady losses are `silent` (no hit event). */
-export function hurt(s: GameState, dmg: number, x: number, y: number, source: HitSource,
+/** Plain hull loss. Steady losses (fires, breaches) are `silent` (no hit event). */
+export function hurt(s: GameState, dmg: number, x: number, y: number, source: DamageSource,
   silent = source === "breach" || source === "fire") {
   s.ship.hull = Math.max(0, s.ship.hull - dmg);
   s.log.damageTaken += dmg;
   s.log.damageBy[source] += dmg;
+  const sl = s.phase === "system" ? s.log.systems[s.log.systems.length - 1] : undefined;
+  if (sl) sl.hullLost += dmg;
   if (!silent) {
     s.ship.streak = 0;
     s.log.hitsTaken++;
@@ -48,36 +27,80 @@ export function hurt(s: GameState, dmg: number, x: number, y: number, source: Hi
   }
 }
 
-const SHORTABLE: StationId[] = ["helm", "gun", "crank", "core", "hatch"];
+/**
+ * Something hits the hull at ship-frame (x, y): lose `dmg` hull, and maybe one small problem
+ * nearby (`fx` weights which kind). Returns true.
+ */
+export function hullHit(s: GameState, x: number, y: number, dmg: number, source: DamageSource,
+  fx: { fire?: number; breach?: number; short?: number } = { fire: 1, short: 1, breach: 0.5 }): boolean {
+  hurt(s, dmg, x, y, source);
+  if (!chance(s, T.hitProblem)) return true;
+  const w = { fire: fx.fire ?? 0, breach: fx.breach ?? 0, short: fx.short ?? 0 };
+  const tot = w.fire + w.breach + w.short;
+  if (tot <= 0) return true;
+  let r = range(s, 0, tot);
+  const kind: DamageKind = (r -= w.fire) < 0 ? "fire" : (r -= w.breach) < 0 ? "breach" : "short";
+  spawnDamage(s, kind, x, y);
+  return true;
+}
 
-/** Start a fire, breach or short near (x, y). Returns the new damage or null if there's no room. */
-export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number, spareUsed = false): Damage | null {
-  if (kind === "fire" && s.damage.filter((d) => d.kind === "fire").length >= T.maxFires) return null;
-  let px: number, py: number, station: StationId | null = null;
-  if (kind === "short") {
-    // The nearest working station to the hit shorts out.
-    // (The director's own shorts, `spareUsed`, leave stations someone is using alone: a job for
-    // spare hands, not a way to knock the pilot off the helm.)
-    const free = SHORTABLE.filter((id) => !s.stations[id].shorted && !(spareUsed && s.stations[id].user !== null));
-    if (!free.length) return spareUsed ? null : spawnDamage(s, "fire", x, y);
-    free.sort((a, b) => Math.hypot(s.stations[a].x - x, s.stations[a].y - y) - Math.hypot(s.stations[b].x - x, s.stations[b].y - y));
-    station = chance(s, 0.6) ? free[0] : pick(s, free);
-    const spot = USE[station as keyof typeof USE].spot;
-    px = spot.x + range(s, -6, 6); py = spot.y + range(s, -6, 6);
-    s.stations[station].shorted = true;
-  } else {
-    // A free floor spot near the hit (one of the three nearest).
-    const free = DAMAGE_SPOTS.filter((p) => !s.damage.some((d) => Math.hypot(d.x - p.x, d.y - p.y) < 30));
-    if (!free.length) return null;
-    free.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
-    const p = free[int(s, 0, Math.min(2, free.length - 1))];
-    px = p.x; py = p.y;
+/** Room for another problem? (About one per player, never a pile-up.) */
+export const roomForProblem = (s: GameState) => s.damage.length < T.maxProblems(s.crew.length);
+
+const SHORTABLE: ThingKind[] = ["helm", "gun", "crank", "core", "hatch", "ammo", "snacks", "socket", "lamp"];
+/** v1 station ids for shorts (for the old view). */
+const STATION_OF: Partial<Record<ThingKind, StationId>> = { helm: "helm", gun: "gun", crank: "crank", core: "core", hatch: "hatch" };
+
+/** Open floor spots (tile centers, slightly jittered) where a fire or breach can be. */
+function floorSpots(s: GameState): { x: number; y: number }[] {
+  const out: { x: number; y: number }[] = [];
+  for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) {
+    if (!tileOpen(s, tx, ty)) continue;
+    const c = tileCenter(tx, ty);
+    if (s.damage.some((d) => Math.hypot(d.x - c.x, d.y - c.y) < TILE * 0.8)) continue;
+    out.push(c);
   }
-  // Bigger crews get big breaches: two welders at once (a two-person job, §3.7).
-  const hands = kind === "breach" && chance(s, T.bigBreach(s.crew.length)) ? 2 : 1;
+  return out;
+}
+
+/**
+ * Start a fire, breach or short near ship-frame (x, y). `spare`: a chore for idle hands (only at
+ * a station nobody is using). Returns the new damage, or null if there's no room for one.
+ */
+export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number, spare = false): Damage | null {
+  if (!roomForProblem(s)) return null;
+  let px: number, py: number, thing: Thing | null = null;
+  if (kind === "short") {
+    const free = s.things.filter((t) => SHORTABLE.includes(t.kind) && !t.shorted && !(spare && t.user !== null)
+      && !s.crew.some((c) => c.stationThing === t.id && spare));
+    if (!free.length) return spawnDamage(s, "fire", x, y);
+    free.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+    thing = chance(s, 0.7) ? free[0] : pick(s, free);
+    px = thing.ax + range(s, -6, 6); py = thing.ay + range(s, -6, 6);
+    // Wall things are worked on from inside; others from beside them (their tile is blocked).
+    if (thing.kind !== "gun" && thing.kind !== "hatch" && thing.kind !== "helm") {
+      // On the edge of its tile, facing the open tile it's used from.
+      let bx = thing.x, by = thing.y, bd = Infinity;
+      for (const [dx, dy] of NEIGHBORS4) {
+        if (!tileOpen(s, thing.tx + dx, thing.ty + dy)) continue;
+        const c = tileCenter(thing.tx + dx, thing.ty + dy), d = Math.hypot(c.x - x, c.y - y);
+        if (d < bd) { bd = d; bx = (thing.x + c.x) / 2; by = (thing.y + c.y) / 2; }
+      }
+      px = bx; py = by;
+    }
+    thing.shorted = true;
+    if (thing.kind === "socket") refreshPowered(s);
+  } else {
+    const spots = floorSpots(s);
+    if (!spots.length) return null;
+    spots.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
+    const p = spots[Math.min(spots.length - 1, Math.floor(range(s, 0, Math.min(3, spots.length))))];
+    px = p.x + range(s, -8, 8); py = p.y + range(s, -8, 8);
+  }
   const d: Damage = {
-    id: s.nextId++, kind, x: px, y: py, room: roomAt(px, py), progress: 0, plated: false, station,
-    spreadIn: T.fireSpread, age: 0, hands, holders: 0,
+    id: s.nextId++, kind, x: px, y: py, room: py < tileCenter(0, 6).y ? "cockpit" : "hold", progress: 0, plated: false,
+    thing: thing?.id ?? -1, station: thing ? STATION_OF[thing.kind] ?? null : null,
+    spreadIn: T.fireSpread, age: 0, hands: 1, holders: 0, needsYou: true, chore: spare,
   };
   s.damage.push(d);
   const type = kind === "fire" ? "fireStarted" : kind === "breach" ? "breachOpened" : "shortStarted";
@@ -85,9 +108,8 @@ export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number
   return d;
 }
 
-/** Leaks, burning, spreading, and the Patch Drone. */
+/** Leaks, burning, and the rare spread. */
 export function updateDamage(s: GameState, dt: number) {
-  const fires = s.damage.filter((d) => d.kind === "fire").length;
   for (const d of [...s.damage]) {
     d.age += dt;
     if (d.kind === "breach") hurt(s, T.breachLeak * dt, d.x, d.y, "breach");
@@ -96,41 +118,53 @@ export function updateDamage(s: GameState, dt: number) {
       d.spreadIn -= dt;
       if (d.spreadIn <= 0) {
         d.spreadIn = T.fireSpread;
-        if (fires < T.maxFires && chance(s, T.fireSpreadChance)) {
+        const drill = s.parts.includes("fireDrill") ? 1.5 : 1;
+        if (roomForProblem(s) && chance(s, T.fireSpreadChance * drill)) {
           const n = spawnDamage(s, "fire", d.x + range(s, -60, 60), d.y + range(s, -60, 60));
           if (n) s.events.push({ type: "fireSpread", id: n.id, x: n.x, y: n.y });
         }
       }
     }
   }
-  // Patch Drone: works the oldest damage nobody is working, at half speed, for half power
-  // (it can't do a big breach's second pair of hands, nor plate one).
+  // Patch Drone: works the oldest problem nobody is working, at half speed, for half power.
   if (s.parts.includes("patchDrone")) {
     const worked = new Set(s.crew.filter((c) => c.job && c.working).map((c) => c.job!.id));
-    const d = s.damage.filter((x) => !worked.has(x.id) && x.hands === 1 && (x.kind !== "breach" || x.plated)).sort((a, b) => b.age - a.age)[0];
+    const d = s.damage.filter((x) => !worked.has(x.id)).sort((a, b) => b.age - a.age)[0];
     if (d) {
       d.progress += dt / (2 * holdFor(d.kind));
       if (d.progress >= 1) finishRepair(s, d, -1);
     }
   }
+  for (const d of s.damage) d.needsYou = d.holders === 0;
 }
 
 export const holdFor = (k: DamageKind) => (k === "fire" ? T.fireHold : k === "breach" ? T.weldHold : T.shortHold);
 
-/** A repair is done: remove it, make Repair power, free the station. A big breach welded by two
- *  (`partner`) gives both a Clutch heart as well. */
-export function finishRepair(s: GameState, d: Damage, by: number, partner = -1) {
+/** A repair is done: remove it, make Repair power (double with a patch plate), free the station. */
+export function finishRepair(s: GameState, d: Damage, by: number, plated = false) {
   s.damage = s.damage.filter((x) => x !== d);
-  if (d.station) s.stations[d.station].shorted = s.damage.some((x) => x.station === d.station);
-  addBead(s, "repair", by, d.x, d.y, by < 0 ? T.value.repair / 2 : T.value.repair);
-  if (partner >= 0) {
-    addBead(s, "repair", partner, d.x, d.y);
-    clutch(s, "breach", [by, partner], d.x, d.y);
+  if (d.thing >= 0) {
+    const t = s.things.find((x) => x.id === d.thing);
+    if (t) { t.shorted = s.damage.some((x) => x.thing === d.thing); if (t.kind === "socket") refreshPowered(s); }
   }
+  const v = (d.chore ? T.choreRepair : by < 0 ? T.value.repair / 2 : T.value.repair) * (plated ? 2 : 1);
+  addBead(s, "repair", by, d.x, d.y, v);
   if (d.kind === "fire") s.log.firesOut++;
   else if (d.kind === "breach") s.log.breachesWelded++;
   else s.log.shortsFixed++;
   const c = s.crew[by];
   if (c) c.stats.repairs++;
   s.events.push({ type: "repaired", kind: d.kind, id: d.id, by });
+  if (plated) s.events.push({ type: "plated", id: d.id, by });
+}
+
+/** Where on the hull a hit from world direction `angle` (pointing from the ship out) lands, ship frame. */
+export function hitPoint(angle: number) {
+  const c = tileCenter(CORE_TILE.tx, CORE_TILE.ty - 2);
+  for (let r = 0; r < 600; r += 8) {
+    const x = c.x + Math.cos(angle) * r, y = c.y + Math.sin(angle) * r;
+    const t = tileAt(x, y);
+    if (t.tx < 0 || t.ty < 0 || t.tx >= GRID_W || t.ty >= GRID_H) return { x, y };
+  }
+  return c;
 }

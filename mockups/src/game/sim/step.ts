@@ -3,14 +3,17 @@
 // (check with hash()).
 
 import { updateBoss } from "./boss.ts";
+import { updateBuild } from "./build.ts";
+import { syncCompat } from "./compat.ts";
 import { updateCrew } from "./crew.ts";
 import { updateDamage } from "./damage.ts";
-import { updateDirector, updateHeat } from "./director.ts";
-import { updateFerry } from "./ferry.ts";
-import { enterNode, leavePort, toFork, updateFork, updateJump, updateLobby, updateStop } from "./flow.ts";
+import { updateDirector, updateHeat, updateHelpers } from "./director.ts";
+import { updateFlotsam, updatePassengers } from "./ferry.ts";
+import { updateFlight, updateFront } from "./flight.ts";
+import { endBuild, updateFork, updateJump, updateLaunch, updateLobby, updateSystem } from "./flow.ts";
+import { updatePlaces } from "./places.ts";
 import { updatePower } from "./power.ts";
-import { updateShop } from "./shop.ts";
-import { updateEnemies, updateGun, updateHelm, updateRocks, updateShots, updateSystems } from "./threats.ts";
+import { updateEnemies, updateGuns, updateShots } from "./threats.ts";
 import { T } from "./tuning.ts";
 import type { GameState, Input } from "./types.ts";
 
@@ -29,43 +32,46 @@ export function step(s: GameState, inputs: readonly Input[], dt: number = T.dt) 
     case "lobby":
       updateCrew(s, inputs, dt);
       updateLobby(s, inputs, dt);
-      return;
+      break;
     case "launch":
       updateCrew(s, inputs, dt);
-      if (s.phaseTime >= T.launchTime) enterNode(s, s.map.nodes[0].id);
-      return;
-    case "stop":
+      updateLaunch(s);
+      break;
+    case "build":
       updateCrew(s, inputs, dt);
-      updateHelm(s, dt);
-      updateGun(s, dt);
+      if (s.tick % 15 === 0) updateHelpers(s);
+      if (updateBuild(s, inputs, dt)) endBuild(s);
+      break;
+    case "system":
+      updateCrew(s, inputs, dt);
+      updateFlight(s, dt);
+      updateFront(s, dt);
+      updatePlaces(s, dt);
+      updateGuns(s, dt);
       updateShots(s, dt);
       updateEnemies(s, dt);
-      updateRocks(s, dt);
-      updateFerry(s, dt);
+      updateFlotsam(s, dt);
+      updatePassengers(s, dt);
       updateBoss(s, dt);
       updateDamage(s, dt);
-      updateSystems(s, dt);
       updatePower(s, dt);
       updateHeat(s);
       updateDirector(s, dt);
-      updateStop(s, dt);
-      return;
+      if (s.tick % 15 === 0) updateHelpers(s);
+      updateSystem(s, dt);
+      break;
     case "jump":
       updateCrew(s, inputs, dt);
       updateJump(s);
-      return;
-    case "shop":
-      if (updateShop(s, inputs, dt)) toFork(s);
-      return;
-    case "port":
-      if (updateShop(s, inputs, dt)) leavePort(s);
-      return;
+      break;
     case "fork":
       updateFork(s, inputs, dt);
-      return;
+      break;
+    case "stop": case "shop": case "port": // v1 phases: never entered in rules v2
     case "won": case "lost":
-      return;
+      break;
   }
+  syncCompat(s);
 }
 
 /** A 32-bit FNV-1a hash of the whole state, as hex. Equal hashes = equal states. */

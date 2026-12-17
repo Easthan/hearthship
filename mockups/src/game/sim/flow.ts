@@ -1,17 +1,23 @@
-// The run's flow (design §7): lobby -> launch -> stop -> jump -> shop shelf -> fork -> stop ...
-// port ... boss -> won / lost. Also the reactor needle, jump scrap and bites.
+// The run's flow (redesign §1–2):
+//   lobby -> launch -> build (the starter kit) -> system 1 -> jump -> build break -> fork ->
+//   system 2 -> jump -> port (a build break with more on offer) -> system 3 (the Moth) -> won/lost.
+// In a system: fill the jump gauge and pull the lever to jump (scrap for a full gauge, more the
+// further the Devourer is); if the Devourer's front reaches the ship it takes a small bite and
+// you jump anyway. In the last system she arrives; beat her before the front reaches you.
 
-import { startBoss } from "./boss.ts";
+import { mothArrives, startBoss } from "./boss.ts";
+import { finishBuild, startBuild } from "./build.ts";
 import { releaseAll } from "./crew.ts";
 import { hurt } from "./damage.ts";
 import { startDirector } from "./director.ts";
 import { clearFerry } from "./ferry.ts";
+import { SHIP_CENTER } from "./grid.ts";
 import { stopIndexOf } from "./map.ts";
+import { makeSystem } from "./places.ts";
 import { resetPower } from "./power.ts";
-import { makeShop } from "./shop.ts";
 import { clearOutside } from "./threats.ts";
-import { T, crewFactor } from "./tuning.ts";
-import type { GameState, Input, Phase } from "./types.ts";
+import { STOP_OF_SYSTEM, T, crewFactor } from "./tuning.ts";
+import type { GameState, Input, Phase, PlaceKind, SystemLog } from "./types.ts";
 
 export function setPhase(s: GameState, p: Phase) {
   s.phase = p;
@@ -29,41 +35,61 @@ export function updateLobby(s: GameState, inputs: readonly Input[], dt: number) 
 export function startRun(s: GameState) {
   if (s.phase !== "lobby") return;
   setPhase(s, "launch");
-  s.ship.cruise = 60;
 }
 
-/** The crew factor for jump targets: people count more than filler bots (§6.5). */
+/** After the launch: the starter kit arrives on the pad. */
+export function updateLaunch(s: GameState) {
+  if (s.phaseTime < T.launchTime) return;
+  startBuild(s, "kit");
+  setPhase(s, "build");
+}
+
+/** The crew factor for jump targets: people count more than filler bots. */
 export function targetFactor(s: GameState) {
   const humans = s.crew.filter((c) => c.control === "human").length;
   return crewFactor(humans, s.crew.length - humans);
 }
 
-/** Fly into a map node. The first stop is free; every later jump burns 1 fuel (fumes if none). */
+/** A build break is over: on to the next system (straight in after the kit; else via the fork). */
+export function endBuild(s: GameState) {
+  const kind = s.build?.kind;
+  finishBuild(s);
+  if (kind === "kit") enterNode(s, s.map.nodes[0].id);
+  else toFork(s);
+}
+
+/** Fly into a map node: a star system, or the port (a build break). */
 export function enterNode(s: GameState, node: number) {
   const n = s.map.nodes[node];
-  const first = s.map.current < 0;
   s.map.current = node;
   s.map.visited.push(node);
-  let fumes = false;
-  if (!first) { if (s.ship.fuel > 0) s.ship.fuel--; else fumes = true; }
   releaseAll(s);
   s.damage = [];
-  for (const st of Object.values(s.stations)) { st.shorted = false; st.progress = 0; }
-  s.ship.vx = 0;
-  s.events.push({ type: "arrive", kind: n.kind });
-  if (n.kind === "port") {
+  for (const t of s.things) { t.shorted = false; t.progress = 0; }
+  s.events.push({ type: "arrive", kind: n.kind, system: n.system });
+  if (n.system === "port") {
     s.stop = null;
-    s.shop = makeShop(s, "port");
-    setPhase(s, "port");
+    s.system = null;
+    startBuild(s, "port");
+    setPhase(s, "build");
     return;
   }
-  const factor = targetFactor(s);
   const index = stopIndexOf(s.map, node);
-  s.stop = { node, kind: n.kind, index, t: 0, fumes };
-  const time = n.time * (fumes ? 0.5 : 1) * (s.opts.cozy ? 1.4 : 1);
-  s.devourer = { timeLeft: time, total: time };
-  s.ship.cruise = 120;
-  if (n.kind === "boss") {
+  const sys = makeSystem(s, n, index);
+  s.system = sys;
+  s.stop = { node, kind: n.kind, system: n.system, index, t: 0, fumes: false };
+  s.ship.pos = { ...sys.start };
+  s.ship.vel = { x: 60, y: 0 };
+  s.ship.needle = Math.min(s.ship.needle, 0.2);
+  s.ship.needleHot = 0;
+  const boss = n.system === "boss";
+  const proj = sys.start.x * sys.front.nx + sys.start.y * sys.front.ny;
+  sys.front.speed = boss ? T.bossFrontSpeed : T.frontSpeed[index];
+  const lead = (boss ? T.bossFrontLead : T.frontLead[index]) * (s.opts.cozy ? 1.4 : 1);
+  sys.front.edge = proj - lead * sys.front.speed;
+  s.devourer = { dist: lead * sys.front.speed, timeLeft: lead, total: lead };
+  const factor = targetFactor(s);
+  if (boss) {
     const hp = Math.round(n.target * factor * T.bossCrewTrim(s.crew.length));
     resetPower(s, hp);
     startBoss(s, hp);
@@ -72,103 +98,112 @@ export function enterNode(s: GameState, node: number) {
     s.moth = null;
   }
   startDirector(s);
-  setPhase(s, "stop");
+  s.log.systems.push({
+    node, system: n.system, index, seconds: 0, flying: 0, exploring: 0, still: 0, done: {},
+    places: sys.places.filter((p) => p.kind !== "planet").length, bitten: false, gaugeFull: false, fullAt: -1, hullLost: 0, scrap: 0,
+  });
+  setPhase(s, "system");
 }
 
-/** Each tick of a stop: the clock, the needle, and how it ends. */
-export function updateStop(s: GameState, dt: number) {
+const sysLog = (s: GameState): SystemLog | undefined => s.log.systems[s.log.systems.length - 1];
+
+/** Each tick in a system: the clock, the log, the Moth's arrival, and how it ends. */
+export function updateSystem(s: GameState, dt: number) {
   const stop = s.stop!;
   stop.t += dt;
   s.log.actionTime += dt;
-  if (stop.t >= T.arrival) s.devourer.timeLeft = Math.max(0, s.devourer.timeLeft - dt);
-  updateReactor(s, dt);
   if (Math.floor(s.log.actionTime) !== Math.floor(s.log.actionTime - dt)) s.log.hotSamples.push(s.director.hotNow);
+  const sl = sysLog(s);
+  if (sl) {
+    sl.seconds += dt;
+    const sys = s.system!;
+    const speed = Math.hypot(s.ship.vel.x, s.ship.vel.y);
+    const at = sys.places.some((p) => p.kind !== "planet" && p.state !== "eaten"
+      && Math.hypot(p.x - s.ship.pos.x, p.y - s.ship.pos.y) < p.r + (p.kind === "nebula" ? 0 : p.kind === "whale" ? 700 : 450));
+    if (at) sl.exploring += dt; else if (speed > 40) sl.flying += dt; else sl.still += dt;
+    if (s.jump.full && !sl.gaugeFull) { sl.gaugeFull = true; sl.fullAt = stop.t; }
+  }
 
   if (s.ship.hull <= 0) return end(s, "lost", "hull");
-  if (stop.kind === "boss") {
-    if (s.moth && s.moth.hp <= 0) {
+  if (stop.system === "boss") {
+    if (s.moth && !s.moth.here && stop.t >= T.bossArrive) mothArrives(s);
+    if (s.moth?.here && s.moth.hp <= 0) {
       s.ship.scrap += T.bossScrap; s.log.scrapEarned += T.bossScrap;
       return end(s, "won", "boss beaten");
     }
-    if (s.devourer.timeLeft <= 0) return end(s, "lost", "devourer");
+    if (s.devourer.dist <= 0) { s.log.bites++; if (sl) sl.bitten = true; return end(s, "lost", "devourer"); }
     return;
   }
-  if (s.stations.lever.progress >= 1) return jump(s);
-  if (s.devourer.timeLeft <= 0) return jump(s);
+  const lever = s.things.find((t) => t.kind === "lever");
+  if (lever && lever.progress >= 1) return jump(s, false);
+  if (s.devourer.dist <= 0) return jump(s, true);
 }
 
-/** The reactor needle drifts out of the green; 40 s out of it and a power cell goes dark. */
-function updateReactor(s: GameState, dt: number) {
-  const ship = s.ship;
-  if (s.stop!.t < T.arrival) return;
-  ship.needle = Math.min(1, ship.needle + T.needleDrift * dt);
-  if (ship.needle >= T.needleGreen) {
-    ship.needleHot += dt;
-    if (ship.needleHot >= T.needleDarkAfter) {
-      ship.needleHot = 0;
-      const cell = s.cells.find((c) => c.socket !== null && !c.dark);
-      if (cell) { cell.dark = true; s.events.push({ type: "cellDark", cell: cell.id }); }
-    }
-  } else {
-    ship.needleHot = 0;
-    for (const c of s.cells) c.dark = false;
-  }
-}
-
-/** Jump away from a normal stop: scrap if the gauge was full, a bite if not. */
-export function jump(s: GameState) {
+/** Jump away: scrap for a full gauge (more the further ahead of the Devourer), a bite if it caught you. */
+export function jump(s: GameState, caught: boolean) {
   const j = s.jump, stop = s.stop!;
   const full = j.gauge >= j.target;
+  const sl = sysLog(s);
   let scrap = 0;
   const over = j.gauge / j.target - 1;
   if (full) {
     s.log.overcharges.push(over);
     scrap += T.clearScrap[stop.index] ?? 3;
-    scrap += Math.floor(s.devourer.timeLeft / 10);
+    scrap += Math.floor(s.devourer.timeLeft / T.timeScrapEvery);
     scrap += Math.min(4, Math.floor(over / 0.25));
     if (s.parts.includes("furnace")) s.ship.furnace = Math.round((j.gauge - j.target) * 0.25);
-  } else {
-    const dmg = Math.ceil(T.biteMax * (1 - j.gauge / j.target));
-    hurt(s, dmg, 880, 860, "bite", true);
+  }
+  if (caught) {
+    const short = Math.max(0, 1 - j.gauge / j.target);
+    const dmg = Math.ceil(T.biteBase + T.biteShort * short);
+    hurt(s, dmg, SHIP_CENTER.x, SHIP_CENTER.y + 300, "bite", true);
     s.log.bites++;
     s.log.biteDamage += dmg;
+    if (sl) sl.bitten = true;
     s.events.push({ type: "bite", damage: dmg });
   }
   scrap += Math.min(3, Math.floor(s.ship.scrap / 5)); // interest
   s.ship.scrap += scrap;
   s.log.scrapEarned += scrap;
   s.log.stopsCleared++;
+  if (sl) sl.scrap += scrap;
   s.events.push({ type: "jump", overcharge: full ? over : -1, scrap });
-  leaveStop(s);
+  leaveSystem(s);
   if (s.ship.hull <= 0) return end(s, "lost", "bite");
   setPhase(s, "jump");
 }
 
-function leaveStop(s: GameState) {
+function leaveSystem(s: GameState) {
   releaseAll(s);
   clearOutside(s);
   clearFerry(s);
   s.damage = [];
   s.items = [];
-  s.ship.vx = 0;
+  s.ship.vel = { x: 0, y: 0 };
+  s.ship.stick = { x: 0, y: 0 };
+  s.ship.burning = false;
+  s.ship.thrust = 0;
+  s.ship.inNebula = false;
   s.ship.needle = Math.min(s.ship.needle, 0.2);
-  for (const st of Object.values(s.stations)) { st.shorted = false; st.progress = 0; }
+  // Unbought trader wares go; boxes you own stay for the build break.
+  s.boxes = s.boxes.filter((b) => b.state === "owned");
+  for (const t of s.things) { t.shorted = false; t.progress = 0; t.user = null; if (t.kind === "socket") t.dark = false; }
 }
 
-/** After the jump flash: the shelf (unless a port is next), then the fork. */
+/** After the jump flash: a build break (or the port, if it's next). */
 export function updateJump(s: GameState) {
   if (s.phaseTime < T.jumpTime) return;
   const here = s.map.nodes[s.map.current];
   const next = here.next.map((id) => s.map.nodes[id]);
-  if (here.kind !== "port" && !next.every((n) => n.kind === "port")) {
-    s.shop = makeShop(s, "shelf");
-    setPhase(s, "shop");
-  } else toFork(s);
+  if (next.length === 1 && next[0].system === "port") { enterNode(s, next[0].id); return; }
+  s.system = null;
+  s.stop = null;
+  startBuild(s, "break");
+  setPhase(s, "build");
 }
 
 /** The route fork: a 10 s tug-of-war, or straight on if there's only one lane. */
 export function toFork(s: GameState) {
-  s.shop = null;
   const next = s.map.nodes[s.map.current].next;
   if (next.length <= 1) { enterNode(s, next[0]); return; }
   const spread = 0.5;
@@ -184,14 +219,13 @@ export function toFork(s: GameState) {
 export function updateFork(s: GameState, inputs: readonly Input[], dt: number) {
   const f = s.fork!;
   let pull = 0;
+  const people = s.crew.some((c) => c.control === "human");
   for (const c of s.crew) {
     const inp = inputs[c.id];
-    if (!inp || c.control !== "human") continue;
+    if (!inp || (people && c.control !== "human")) continue;
     c.pointer = { x: inp.sx, y: inp.sy };
     pull += inp.sx;
   }
-  // A spring back to straight ahead: pulls that cancel out leave the nose at 0 (the middle lane),
-  // and one stick held hard settles it at 0.8 (past the side lanes at ±0.5).
   f.noseVel += (pull * T.forkPull - f.nose * T.forkSpring - f.noseVel * T.forkDamp) * dt;
   f.nose = Math.max(-0.9, Math.min(0.9, f.nose + f.noseVel * dt));
   f.timeLeft -= dt;
@@ -203,18 +237,16 @@ export function updateFork(s: GameState, inputs: readonly Input[], dt: number) {
   enterNode(s, best.node);
 }
 
-/** The port is done (everyone ready): jump out to the fork. */
-export function leavePort(s: GameState) {
-  s.log.stopsCleared++;
-  s.shop = null;
-  s.events.push({ type: "jump", overcharge: -1, scrap: 0 });
-  setPhase(s, "jump");
-}
-
 export function end(s: GameState, how: "won" | "lost", reason: string) {
-  s.log.endedAt = s.stop?.kind ?? s.map.nodes[s.map.current]?.kind ?? null;
+  const sys = s.stop?.system ?? s.map.nodes[s.map.current]?.system;
+  s.log.endedAt = sys ? STOP_OF_SYSTEM[sys] : null;
   s.log.endReason = reason;
   releaseAll(s);
   setPhase(s, how);
   s.events.push({ type: how, reason });
+}
+
+/** Places done in the current system, by kind (for the TV's summary). */
+export function doneHere(s: GameState): Partial<Record<PlaceKind, number>> {
+  return sysLog(s)?.done ?? {};
 }

@@ -1,69 +1,70 @@
-// Bots: crew robots that play through exactly the input a phone sends ({ sx, sy, btn, shout }).
-// They read the game state the way a player reads the TV, pick a job with a small utility score
-// (what's hot, how far, who's already on it), walk there and hold the button. Skill changes how
-// often they think again (reaction), how well they aim and dodge, and how well they choose.
+// Bots: crew robots that play through exactly the input a phone sends ({ sx, sy, btn, shout,
+// ready }). They read the game state the way a player reads the TV, pick a job with a small
+// utility score (what's hot, how far, who's already on it), walk there and use it. Skill changes
+// how often they think again (reaction), how well they aim, fly and choose.
 //
 //   const team = makeTeam(state, seed);        // one brain per crew member it should drive
 //   const inputs = teamInputs(state, team);     // each tick, before step()
 //
-// Bots coordinate through `team.claims`, standing in for players calling out "I've got the fire".
+// Bots coordinate through `team.claims` (standing in for players calling out "I've got the
+// fire") and `team.plan` (the pilot's goal, standing in for "pull up to the pod, get the hatch!").
+// skipTo() fast-forwards a game with bots to a phase, for reviewing the TV.
 
 import { PARTS } from "./sim/parts.ts";
 import type { PartId } from "./sim/parts.ts";
-import { USE, SOCKETS, SHIP_CENTER, GUN, HATCH, nearArea, distToRect, hullDistance, nearestWalkable, walkable } from "./sim/layout.ts";
-import type { UseId } from "./sim/layout.ts";
+import { canPlace, isWallKind, nearThing, suggestTile } from "./sim/build.ts";
+import { contextOf } from "./sim/crew.ts";
+import type { Act } from "./sim/crew.ts";
+import { gunWork } from "./sim/director.ts";
+import { hatchPoint, hatchReach, hatchWork } from "./sim/ferry.ts";
+import { NEIGHBORS4, tileAt, tileCenter, tileOpen, wallSpot } from "./sim/grid.ts";
 import { navStep, pathLength } from "./sim/nav.ts";
 import { gauss, rand, seedRng } from "./sim/rng.ts";
-import { canBuy } from "./sim/shop.ts";
-import { contextOf } from "./sim/crew.ts";
+import { step } from "./sim/step.ts";
+import { gunCanAim, gunMuzzle, gunTargets, leadAngle } from "./sim/threats.ts";
 import { T } from "./sim/tuning.ts";
-import { gunCanAim, gunTargets, leadAngle } from "./sim/threats.ts";
-import { WAIT_SPOTS, hatchHasWork } from "./sim/ferry.ts";
-import { SOCKET_IDS } from "./sim/types.ts";
-import type { BotLevel, Crew, GameState, Input, SocketId, ShopItem } from "./sim/types.ts";
+import type { BotLevel, Box, Crew, GameState, Input, Phase, Place, Thing, ThingKind, Vec } from "./sim/types.ts";
 
 // ------------------------------------------------------------------ skill profiles
 
 export interface BotProfile {
-  /** Seconds between fresh looks at the situation (design §16: 1.5 / 0.8 / 0.45 / 0.3). */
+  /** Seconds between fresh looks at the situation. */
   reaction: number;
   /** Aim error, radians (standard deviation). */
   aimErr: number;
-  /** Chance a helm decision picks the right way to dodge. */
+  /** Chance a helm decision against the Moth is right. */
   dodge: number;
   /** Noise added to task scores (bigger = worse choices). */
   noise: number;
   /** Chance of ignoring scores and picking any job (Toddler). */
   random: number;
-  /** Times surges into the boss's eye windows and to top off the gauge. */
+  /** Times surges into the boss's eye windows. */
   timesSurges: number;
-  /** Moves power cells to suit the stop. */
-  movesCells: boolean;
-  /** Shopping: "random" buys anything affordable; "value" uses a value table; "synergy" also reads the build. */
-  shop: "random" | "value" | "synergy";
+  /** Piloting: how tidily it lines things up (0..1), and how many seconds ahead of the Devourer it starts to run. */
+  pilot: number;
+  flee: number;
+  /** Buying: "random" buys anything affordable; "value" uses a value table. */
+  shop: "random" | "value";
 }
 
 export const PROFILES: Record<BotLevel, BotProfile> = {
-  toddler: { reaction: 1.5, aimErr: 0.4, dodge: 0.3, noise: 30, random: 0.5, timesSurges: 0, movesCells: false, shop: "random" },
-  easy: { reaction: 0.8, aimErr: 0.2, dodge: 0.55, noise: 14, random: 0.05, timesSurges: 0.2, movesCells: false, shop: "random" },
-  normal: { reaction: 0.45, aimErr: 0.1, dodge: 0.78, noise: 6, random: 0, timesSurges: 0.6, movesCells: true, shop: "value" },
-  // (Hard keeps some noise in its choices: with almost none, two Hard bots make the same call
-  // every time and starve the same jobs, and lost more boss fights than Normal.)
-  hard: { reaction: 0.3, aimErr: 0.05, dodge: 0.93, noise: 8, random: 0, timesSurges: 0.95, movesCells: true, shop: "synergy" },
+  toddler: { reaction: 1.5, aimErr: 0.4, dodge: 0.3, noise: 30, random: 0.5, timesSurges: 0, pilot: 0.2, flee: 6, shop: "random" },
+  easy: { reaction: 1.0, aimErr: 0.25, dodge: 0.55, noise: 14, random: 0.05, timesSurges: 0.2, pilot: 0.55, flee: 12, shop: "random" },
+  normal: { reaction: 0.45, aimErr: 0.1, dodge: 0.78, noise: 6, random: 0, timesSurges: 0.6, pilot: 0.85, flee: 18, shop: "value" },
+  hard: { reaction: 0.3, aimErr: 0.05, dodge: 0.93, noise: 5, random: 0, timesSurges: 0.95, pilot: 1, flee: 22, shop: "value" },
 };
 
 // ------------------------------------------------------------------ brains
 
 type Task =
-  | { k: "helm" } | { k: "gun" } | { k: "crank" } | { k: "core" } | { k: "lever" } | { k: "hatch" } | { k: "cutter"; slot: number }
-  | { k: "crack" } | { k: "reload" } | { k: "idle" } | { k: "catch" }
-  /** Two-person jobs: one task per pair of hands (slot 0 and 1), so two bots claim one each. */
-  | { k: "heavy"; slot: number }
-  | { k: "repair"; id: number; slot?: number } | { k: "patch"; id: number } | { k: "snack"; id: number } | { k: "prise"; id: number }
-  | { k: "cell"; cell: number; to: SocketId };
+  | { k: "helm" } | { k: "gun"; id: number } | { k: "hatch"; id: number } | { k: "crank" } | { k: "core" } | { k: "lever" }
+  | { k: "ammo"; id: number } | { k: "snack"; id: number } | { k: "patch"; id: number } | { k: "repair"; id: number }
+  | { k: "prise"; id: number } | { k: "buy"; id: number } | { k: "place" } | { k: "idle" };
 
-const keyOf = (t: Task) => ("id" in t ? `${t.k}:${t.id}${"slot" in t && t.slot ? `:${t.slot}` : ""}`
-  : t.k === "heavy" || t.k === "cutter" ? `${t.k}:${t.slot}` : t.k === "cell" ? "cell" : t.k);
+const keyOf = (t: Task) => ("id" in t ? `${t.k}:${t.id}` : t.k);
+
+/** The pilot's current goal, shared with the team. */
+export interface Plan { kind: Place["kind"] | "dropoff" | "flee" | "none"; place: number; hatch: number; near: boolean }
 
 export interface Brain {
   crew: number;
@@ -73,37 +74,40 @@ export interface Brain {
   rng: number;
   task: Task;
   think: number;
-  /** Button bookkeeping: hold the trigger at least this much longer; a tap in progress. */
   holdFor: number;
   tap: number;
-  /** Slowly wandering aim error and the current gun target. */
   aimNoise: number;
-  /** Helm: this attack's read (0 none yet, 1 right, 2 fumbled), the chosen stick and when to re-decide. */
+  /** Helm: the Moth attack read (0 none, 1 right, 2 fumbled); the goal place and when to re-pick. */
   helmPlan: number;
-  helmStick: number;
-  helmT: number;
-  /** Unsticking: where we were a moment ago. */
+  goal: number;
+  goalT: number;
+  /** Unsticking. */
   lastX: number; lastY: number; stuckT: number; jiggle: number; jx: number; jy: number;
-  /** Shopping: chosen item and how long since the shop opened. */
-  shopGoal: number;
-  /** Preferred fork lane. */
+  /** Build: the box it's after, the tile it'll place on, and whether it's said Ready. */
+  boxGoal: number;
+  placeAt: { tx: number; ty: number } | null;
+  readySent: boolean;
   lane: number;
   t: number;
 }
 
-export interface Team { brains: Brain[]; claims: Map<string, number> }
+export interface Team { brains: Brain[]; claims: Map<string, number>; plan: Plan }
 
-/** Make brains for the given crew (default: every crew member with control "bot", plus any listed). */
+/** Make brains for the given crew (default: every crew member with control "bot"). */
 export function makeTeam(s: GameState, seed: number, crewIds?: number[], level?: BotLevel): Team {
   const ids = crewIds ?? s.crew.filter((c) => c.control === "bot").map((c) => c.id);
-  return { brains: ids.map((id) => makeBrain(s.crew[id], seed, level ?? s.crew[id].botLevel ?? "normal")), claims: new Map() };
+  return {
+    brains: ids.map((id) => makeBrain(s.crew[id], seed, level ?? s.crew[id].botLevel ?? "normal")),
+    claims: new Map(), plan: { kind: "none", place: -1, hatch: -1, near: false },
+  };
 }
 
 export function makeBrain(c: Crew, seed: number, level: BotLevel): Brain {
   const rng = seedRng(seed * 977 + c.id * 131 + 7);
   const b: Brain = {
     crew: c.id, level, p: PROFILES[level], rng, task: { k: "idle" }, think: 0, holdFor: 0, tap: 0, aimNoise: 0,
-    helmPlan: 0, helmStick: 0, helmT: 0, lastX: c.x, lastY: c.y, stuckT: 0, jiggle: 0, jx: 0, jy: 0, shopGoal: -1, lane: -1, t: 0,
+    helmPlan: 0, goal: -1, goalT: 0, lastX: c.x, lastY: c.y, stuckT: 0, jiggle: 0, jx: 0, jy: 0,
+    boxGoal: -1, placeAt: null, readySent: false, lane: -1, t: 0,
   };
   b.think = rand(b) * b.p.reaction;
   return b;
@@ -121,14 +125,16 @@ export function teamInputs(s: GameState, team: Team, dt = T.dt): Input[] {
 // ------------------------------------------------------------------ one bot, one tick
 
 const IDLE: Input = { sx: 0, sy: 0, btn: false, shout: false };
+const press: Input = { sx: 0, sy: 0, btn: true, shout: false };
 
 export function botInput(s: GameState, b: Brain, team: Team, dt: number): Input {
   const c = s.crew[b.crew];
   if (!c) return IDLE;
   b.t += dt;
+  if (s.phase !== "build") { b.readySent = false; b.boxGoal = -1; }
   switch (s.phase) {
-    case "stop": return shipInput(s, b, team, c, dt);
-    case "shop": case "port": return shopInput(s, b, c);
+    case "system": return shipInput(s, b, team, c, dt);
+    case "build": return buildInput(s, b, team, c, dt);
     case "fork": return forkInput(s, b);
     case "jump": case "launch": b.task = { k: "idle" }; return c.station ? tapOut(b) : IDLE;
     default: return IDLE;
@@ -136,8 +142,7 @@ export function botInput(s: GameState, b: Brain, team: Team, dt: number): Input 
 }
 
 function tapOut(b: Brain): Input {
-  // A one-tick press lets go of a stick station.
-  if (b.tap === 0) { b.tap = 2; return { ...IDLE, btn: true }; }
+  if (b.tap === 0) { b.tap = 2; return press; }
   b.tap = Math.max(0, b.tap - 1);
   return IDLE;
 }
@@ -152,12 +157,11 @@ function shipInput(s: GameState, b: Brain, team: Team, c: Crew, dt: number): Inp
     b.task = next;
     b.aimNoise = gauss(b) * b.p.aimErr;
   }
-  // Wrong stick station for the job: let go first.
-  const wantStation = b.task.k === "helm" || b.task.k === "gun" ? b.task.k : null;
-  if (c.station && c.station !== wantStation) return tapOut(b);
+  const want = b.task.k === "helm" ? "helm" : b.task.k === "gun" ? "gun" : null;
+  const wantThing = b.task.k === "gun" ? b.task.id : null;
+  if (c.station && (c.station !== want || (wantThing !== null && c.stationThing !== wantThing))) return tapOut(b);
   b.tap = 0;
-  const inp = act(s, b, c, dt);
-  // On a stick station a quick tap lets go, so once the button goes down keep it down a while.
+  const inp = act(s, b, team, c, dt);
   if (c.station) {
     b.holdFor = Math.max(0, b.holdFor - dt);
     if (inp.btn && !c.btnPrev) b.holdFor = 0.35;
@@ -168,591 +172,682 @@ function shipInput(s: GameState, b: Brain, team: Team, c: Crew, dt: number): Inp
 
 // ------------------------------------------------------------------ choosing a job
 
+const thing = (s: GameState, id: number) => s.things.find((t) => t.id === id) ?? null;
+
 function valid(s: GameState, t: Task, c: Crew): boolean {
   switch (t.k) {
-    case "repair": case "patch": return s.damage.some((d) => d.id === t.id);
+    case "repair": return s.damage.some((d) => d.id === t.id);
+    case "patch": return s.damage.some((d) => d.id === t.id) && (c.carrying === "patch" || s.things.some((x) => x.kind === "patches"));
     case "snack": return s.passengers.some((p) => p.id === t.id && p.want === "snack");
     case "prise": return s.enemies.some((e) => e.id === t.id && e.mode === "latched" && e.hp > 0);
-    case "lever": return s.jump.full;
-    case "hatch": return s.dock !== null || s.passengers.some((p) => p.mode === "leaving");
-    case "cutter": return !!s.moth?.grab;
-    case "reload": return s.ship.gun.ammo < s.ship.gun.maxAmmo;
-    case "crank": return s.ship.needle > 0.03 && !s.stations.crank.shorted;
-    case "crack": return s.ship.crates > 0;
-    case "heavy": return s.ship.heavyCrates > 0;
-    case "catch": return catchable(s) !== null;
-    case "cell": return s.cells[t.cell] !== undefined && s.cells[t.cell].socket !== t.to; // done once it's in
-    // A shorted station does nothing: fix it first.
-    case "helm": return !s.stations.helm.shorted && (s.stations.helm.user === null || s.stations.helm.user === c.id);
-    case "gun": return !s.stations.gun.shorted && (s.stations.gun.user === null || s.stations.gun.user === c.id);
+    case "lever": return s.jump.full && s.stop?.system !== "boss";
+    case "crank": return s.ship.needle > 0.03 && !!s.things.find((x) => x.kind === "crank" && !x.shorted);
+    case "ammo": { const g = thing(s, t.id); return !!g?.gun && g.gun.ammo < g.gun.maxAmmo; }
+    case "buy": return s.boxes.some((x) => x.id === t.id && x.state === "offered" && s.ship.scrap >= x.price);
+    case "place": return c.carryBox !== null;
+    case "helm": { const h = s.things.find((x) => x.kind === "helm"); return !!h && !h.shorted && (h.user === null || h.user === c.id); }
+    case "gun": { const g = thing(s, t.id); return !!g && !g.shorted && (g.user === null || g.user === c.id); }
+    case "hatch": { const h = thing(s, t.id); return !!h && !h.shorted; }
     default: return true;
   }
 }
 
 /** Every job worth doing now, with a base score (before distance and noise). */
-function candidates(s: GameState, c: Crew, b: Brain): [Task, number][] {
+function candidates(s: GameState, c: Crew, b: Brain, team: Team): [Task, number][] {
   const out: [Task, number][] = [];
-  const m = s.moth, ship = s.ship, stop = s.stop!;
-  const enemies = s.enemies.filter((e) => e.seen);
-  const rocks = s.rocks.filter((r) => r.seen);
-  const incoming = s.shots.some((x) => x.from === "enemy") || rocks.length > 0;
+  const m = s.moth, ship = s.ship;
+  if (c.carryBox !== null) return [[{ k: "place" }, 100]];
 
-  // Leaving: the lever.
-  if (s.jump.full && stop.kind !== "boss" && wantsToLeave(s, b)) out.push([{ k: "lever" }, 100]);
+  if (s.jump.full && s.stop?.system !== "boss" && wantsToLeave(s, team)) out.push([{ k: "lever" }, 95]);
+  const helm = s.things.find((t) => t.kind === "helm");
+  if (helm && !helm.shorted) out.push([{ k: "helm" }, 80]);
 
-  // The helm.
-  let helm = 0;
-  if (stop.kind === "hazard") helm = 72;
-  else if (stop.kind === "boss") helm = m && (m.attack || m.grab) ? 85 : 45;
-  else if (incoming) helm = 38;
-  if (helm) out.push([{ k: "helm" }, helm]);
-  if (m?.grab) for (let slot = 0; slot < T.grabCutters(s.crew.length); slot++) out.push([{ k: "cutter", slot }, 92]);
-
-  // The gun (only for what's in its forward arc).
-  const shootable = enemies.filter((e) => gunCanAim(leadAngle(e.x, e.y, e.vx, e.vy)));
-  const latched = shootable.filter((e) => e.mode === "latched").length;
-  let gun = shootable.length ? 62 + 4 * shootable.length + 6 * latched : 0;
-  if (stop.kind === "boss") gun = Math.max(gun, m && m.eyesOpen > 0 ? 60 : 40);
-  if (!gun && rocks.length) gun = 25;
-  if (gun && ship.gun.ammo > 0) out.push([{ k: "gun" }, gun]);
-  // Ammo.
-  const shellsCarried = s.crew.some((x) => x.carrying === "shells" && x.id !== c.id);
-  if (!shellsCarried && ship.gun.ammo < ship.gun.maxAmmo * 0.35) {
-    out.push([{ k: "reload" }, ship.gun.ammo === 0 ? (gun ? 74 : 30) : gun ? 58 : 20]);
+  const guns = gunWork(s) || !!(m?.here);
+  for (const g of s.things.filter((t) => t.kind === "gun" && !t.shorted)) {
+    let v = 0;
+    if (guns && gunHasTarget(s, g)) v = 62;
+    else if (team.plan.near && (team.plan.kind === "rock" || team.plan.kind === "pirates")) v = 50;
+    else if (s.enemies.some((e) => e.kind === "raider" && e.mode === "chase")) v = 45;
+    if (v) out.push([{ k: "gun", id: g.id }, v]);
+    if (g.gun && g.gun.ammo < g.gun.maxAmmo * 0.4 && s.things.some((t) => t.kind === "ammo")) out.push([{ k: "ammo", id: g.id }, g.gun.ammo === 0 ? 58 : 40]);
   }
-
-  // Leeches and larvae gnawing where the gun can't reach: prise them off from inside.
-  for (const e of s.enemies) {
-    if (e.mode !== "latched" || e.hp <= 0) continue;
-    if (gun && gunCanAim(leadAngle(e.x, e.y, 0, 0))) continue;
-    out.push([{ k: "prise", id: e.id }, 64]);
+  for (const h of s.things.filter((t) => t.kind === "hatch" && !t.shorted)) {
+    const w = hatchWork(s, h);
+    let v = 0;
+    if (w) v = w.kind === "cut" ? 85 : 66;
+    else if (team.plan.near && team.plan.hatch === h.id && HATCH_PLANS.includes(team.plan.kind)) v = 52;
+    else if (s.flotsam.some((f) => Math.hypot(f.x - hatchPoint(s, h).x, f.y - hatchPoint(s, h).y) < hatchReach(h) * 2.5)) v = 42;
+    if (v) out.push([{ k: "hatch", id: h.id }, v]);
   }
-
-  // Damage.
+  if (s.things.some((t) => t.kind === "crank" && !t.shorted) && ship.needle > 0.3) out.push([{ k: "crank" }, 18 + ship.needle * 55]);
+  if (m?.here && m.eyesOpen > 0 && s.core.bank.length && rand(b) < b.p.timesSurges) out.push([{ k: "core" }, 55]);
+  for (const p of s.passengers) if (p.want === "snack" && p.mode === "seated" && s.things.some((t) => t.kind === "snacks")) out.push([{ k: "snack", id: p.id }, 44]);
   for (const d of s.damage) {
-    if (d.kind === "breach" && !d.plated) out.push([{ k: "patch", id: d.id }, 60 + Math.min(15, d.age * 1.5)]);
-    else {
-      let v = d.kind === "breach" ? 62 : d.kind === "fire" ? 52 + 3 * s.damage.length : 50;
-      if (d.station === "helm" || d.station === "gun") v += 12;
-      if (d.station === "crank" && ship.needle > T.needleGreen) v += 8;
-      v += Math.min(15, d.age * 1.5); // the longer it's left, the worse it gets (fires spread, breaches leak)
-      if (d.hands === 2) for (const slot of [0, 1]) out.push([{ k: "repair", id: d.id, slot }, v + 4]);
-      else out.push([{ k: "repair", id: d.id }, v]);
-    }
+    const t = d.thing >= 0 ? thing(s, d.thing) : null;
+    const v = d.kind === "fire" ? 72 : d.kind === "breach" ? 62 : t?.kind === "helm" ? 88 : t?.kind === "gun" && guns ? 70 : 54;
+    if (d.kind === "breach" && s.things.some((x) => x.kind === "patches") && !s.crew.some((x) => x.carrying === "patch" && x.id !== c.id)) out.push([{ k: "patch", id: d.id }, v + 2]);
+    out.push([{ k: "repair", id: d.id }, v]);
   }
-
-  // Passengers and the hatch.
-  for (const p of s.passengers) if (p.want === "snack" && p.mode === "seated") out.push([{ k: "snack", id: p.id }, 48 + (1 - p.patience) * 20]);
-  const waiting = s.passengers.some((p) => p.mode === "leaving" && Math.hypot(p.x - WAIT_SPOTS[p.seat].x, p.y - WAIT_SPOTS[p.seat].y) < 30);
-  if ((s.dock && s.dock.arrive > 0.8) || waiting) out.push([{ k: "hatch" }, s.dock?.kind === "shuttle" || waiting ? 58 : 42]);
-
-  // Floating scrap coming past the hatch: worth catching if we can get there in time.
-  const fl = catchable(s);
-  if (fl) {
-    // Go when it'll be there about when we are (standing at the hatch for ages isn't a job).
-    const walk = pathLength(c.x, c.y, USE.hatch.spot.x, USE.hatch.spot.y) / T.walkSpeed;
-    if (walk < fl.leaveIn && fl.arriveIn < walk + 1.5) out.push([{ k: "catch" }, fl.kind === "salvage" ? 46 : 40]);
-  }
-
-  // Heavy crates: two hands at once, once the ordinary ones are cracked.
-  if (ship.heavyCrates > 0 && ship.crates === 0) for (const slot of [0, 1]) out.push([{ k: "heavy", slot }, 44]);
-
-  // The reactor.
-  if (ship.needle >= T.needleGreen) out.push([{ k: "crank" }, 42 + ship.needle * 30]);
-  else if (ship.needle > 0.15) out.push([{ k: "crank" }, 18]);
-
-  // The Core: top off the gauge, or hit her open eyes.
-  if (s.core.bank.length && !s.surge && rand(b) < b.p.timesSurges + 0.05) {
-    if (m) {
-      if (m.eyesOpen > 1.2) out.push([{ k: "core" }, 80]);
-    } else {
-      const est = bankEstimate(s);
-      if (!s.jump.full && s.jump.gauge + est >= s.jump.target) out.push([{ k: "core" }, 70]);
-      else if (s.jump.full && b.level === "hard" && !wantsToLeave(s, b)) out.push([{ k: "core" }, 72]); // the next overcharge step is in the bank
-      else if (s.devourer.timeLeft < 5) out.push([{ k: "core" }, 75]);
-    }
-  }
-
-  // Cells.
-  if (b.p.movesCells) {
-    // Carrying a cell to its socket: keep at it. (cellPlan only sees cells lying about, so without
-    // this the bot forgot the cell in its hands, plugged it back where it came from, and picked it
-    // up again: hundreds of moves a run.)
-    const t = b.task;
-    if (t.k === "cell" && c.carrying === "cell" && c.carryCell === t.cell && s.sockets[t.to].cell === null) out.push([t, 60]);
-    else { const plan = cellPlan(s); if (plan) out.push([plan, 34]); }
-  }
-
-  // Filler.
-  if (s.ship.crates > 0) out.push([{ k: "crack" }, 16]);
+  for (const e of s.enemies) if (e.mode === "latched" && e.hp > 0) out.push([{ k: "prise", id: e.id }, 56]);
+  // A trader's wares on the pad: one bot buys the best.
+  const ware = bestWare(s, b);
+  if (ware) out.push([{ k: "buy", id: ware.id }, 34]);
   out.push([{ k: "idle" }, 0]);
   return out;
 }
 
 function choose(s: GameState, b: Brain, team: Team, c: Crew): Task {
-  const cands = candidates(s, c, b).filter(([t]) => valid(s, t, c));
-  // Taken by someone else (a bot's claim, or a person already at it)?
-  const taken = (t: Task) => {
-    const who = team.claims.get(keyOf(t));
-    if (who !== undefined && who !== b.crew && t.k !== "idle" && t.k !== "crack") return true;
-    if (t.k === "helm" && s.stations.helm.user !== null && s.stations.helm.user !== c.id) return true;
-    if (t.k === "gun" && s.stations.gun.user !== null && s.stations.gun.user !== c.id) return true;
-    // A person (not one of this team's bots) already working that damage / job: a two-hand job
-    // still wants a second pair.
-    if ("id" in t) {
-      const people = s.crew.filter((o) => o.id !== c.id && !team.brains.some((x) => x.crew === o.id) && o.job?.id === t.id && o.working).length;
-      return people >= ("slot" in t && t.slot !== undefined ? 2 : 1);
-    }
-    return false;
-  };
-  const free = cands.filter(([t]) => !taken(t));
-  if (rand(b) < b.p.random) return free[Math.floor(rand(b) * free.length)][0];
-  let best: Task = { k: "idle" }, bestV = -Infinity;
-  for (const [t, base] of free) {
+  const list = candidates(s, c, b, team);
+  if (b.p.random > 0 && rand(b) < b.p.random) return list[Math.floor(rand(b) * list.length)][0];
+  let best: Task = { k: "idle" }, bv = -Infinity;
+  for (const [t, v0] of list) {
+    const key = keyOf(t);
+    const holder = team.claims.get(key);
+    if (holder !== undefined && holder !== c.id) continue;
+    // Someone (a person) already at that station.
+    if (t.k === "helm" && s.things.some((x) => x.kind === "helm" && x.user !== null && x.user !== c.id)) continue;
+    if (t.k === "gun" && thing(s, t.id)?.user !== null && thing(s, t.id)?.user !== c.id) continue;
     const g = goalOf(s, t, c);
-    const dist = g ? pathLength(c.x, c.y, g.x, g.y) : 0;
-    let v = base - (Number.isFinite(dist) ? dist : 999) / T.walkSpeed * 6 + gauss(b) * b.p.noise;
-    if (keyOf(t) === keyOf(b.task)) v += 25; // finish what you started
-    if (v > bestV) { bestV = v; best = t; }
+    const dist = g ? pathLength(s, c.x, c.y, g.x, g.y) : 0;
+    if (!Number.isFinite(dist)) continue;
+    let v = v0 - dist / 40 + gauss(b) * b.p.noise;
+    if (key === keyOf(b.task)) v += 12; // carry on with what you're doing
+    if (c.station === "helm" && t.k !== "helm") v -= 8; // pilots don't hop off lightly
+    if (v > bv) { bv = v; best = t; }
   }
   return best;
 }
 
-/** When to pull the lever once the gauge is full. */
-function wantsToLeave(s: GameState, b: Brain) {
-  const over = s.jump.gauge / s.jump.target - 1, t = s.devourer.timeLeft;
-  const hurt = s.ship.hull < s.ship.maxHull * 0.4 || s.damage.length >= 3;
-  if (b.level === "toddler" || b.level === "easy") return true;
-  // Overcharge pays 1 scrap per 25% and waiting costs 1 per 10 s (and hull), so pull promptly;
-  // wait only on a healthy, quiet ship for power that's already coming and crosses the next
-  // 25% step: a surge on the line (Normal), or what's in the Core too (Hard, who surges it now).
-  const threats = s.enemies.some((e) => e.seen) || s.rocks.some((r) => r.seen && r.vy > 0) || s.shots.some((x) => x.from === "enemy");
-  if (hurt || threats || t < 20 || s.ship.hull < s.ship.maxHull * 0.7 || s.damage.length >= 1 || over >= 0.75) return true;
-  const coming = (s.surge ? s.surge.total : 0) + (b.level === "hard" && s.core.bank.length ? bankEstimate(s) : 0);
-  return Math.floor((s.jump.gauge + coming) / s.jump.target / 0.25) <= Math.floor(s.jump.gauge / s.jump.target / 0.25);
+/** Is it time to pull the lever? Gauge full, and nothing close is half done (or the Devourer is near). */
+function wantsToLeave(s: GameState, team: Team): boolean {
+  if (s.devourer.timeLeft < 35) return true;
+  const over = s.jump.gauge / Math.max(1, s.jump.target) - 1;
+  if (over >= 0.3) return true;
+  return !(team.plan.near && team.plan.kind !== "flee");
 }
 
-/** The next piece of floating scrap that can still be caught, and seconds until it's past. */
-function catchable(s: GameState): { kind: "scrap" | "salvage"; leaveIn: number; arriveIn: number } | null {
-  let best: { kind: "scrap" | "salvage"; leaveIn: number; arriveIn: number } | null = null;
-  for (const f of s.flotsam) {
-    if (!f.seen || Math.abs(f.x - HATCH.outside.x) > T.catchReach * 0.8) continue;
-    const vy = Math.max(1, f.vy);
-    const leaveIn = (HATCH.outside.y + T.catchReach * 0.7 - f.y) / vy;
-    if (leaveIn <= 0.3) continue;
-    const arriveIn = Math.max(0, (HATCH.outside.y - T.catchReach * 0.7 - f.y) / vy);
-    if (!best || leaveIn < best.leaveIn) best = { kind: f.kind, leaveIn, arriveIn };
-  }
-  return best;
+/** Plans the hatch is needed for. */
+const HATCH_PLANS: Plan["kind"][] = ["pod", "cloud", "comet", "dropoff", "trader"];
+
+function gunHasTarget(s: GameState, g: Thing) {
+  const from = gunMuzzle(s, g);
+  return gunTargets(s).some((t) => Math.hypot(t.x - from.x, t.y - from.y) < T.shotSpeed * T.shotLife * 0.95 && gunCanAim(g, leadAngle(s, from, t)));
 }
 
-/** Roughly what the Core's bank would add as a surge right now. */
-function bankEstimate(s: GameState) {
-  const kinds = new Set(s.core.bank.map((x) => x.kind)).size;
-  const power = s.core.bank.reduce((a, x) => a + x.value, 0) + s.beads.reduce((a, x) => a + x.value, 0);
-  return power * T.kindBoost[kinds] * (s.parts.some((p) => p) ? 1.3 : 1);
-}
+// ------------------------------------------------------------------ doing it
 
-/** Where each socket's cell should be for this stop; returns a move to make, or null. */
-function cellPlan(s: GameState): Task | null {
-  const stop = s.stop!, m = s.moth;
-  let want: SocketId[];
-  if (m) want = (m.dark.cockpit > 0 || m.dark.hold > 0) ? ["lamps", "guns"] : m.phase === 3 ? ["engines", "guns"] : ["guns", "shields"];
-  else if (stop.kind === "hazard") want = ["lamps", "engines"];
-  else if (stop.kind === "combat") want = ["guns", "shields"];
-  else want = ["guns", "lamps"];
-  const n = s.cells.length;
-  want = want.slice(0, n);
-  const free = s.cells.find((cl) => cl.carriedBy === null && cl.socket === null);
-  const misplaced = s.cells.find((cl) => cl.carriedBy === null && cl.socket !== null && !want.includes(cl.socket));
-  const empty = want.find((w) => s.sockets[w].cell === null);
-  const cell = free ?? misplaced;
-  if (!cell || !empty) return null;
-  return { k: "cell", cell: cell.id, to: empty };
-}
-
-// ------------------------------------------------------------------ doing the job
-
-/** Where to walk for a task. */
-function goalOf(s: GameState, t: Task, c: Crew): { x: number; y: number } | null {
+/** Where a task is done (SHIP FRAME). */
+function goalOf(s: GameState, t: Task, c: Crew): Vec | null {
+  const k = (kind: ThingKind) => s.things.find((x) => x.kind === kind && !x.shorted) ?? s.things.find((x) => x.kind === kind) ?? null;
+  const spot = (x: Thing | null) => (x ? useSpot(s, x, c) : null);
   switch (t.k) {
-    case "helm": case "gun": case "crank": case "core": case "lever": case "hatch":
-      return USE[t.k].spot;
-    case "crack": return USE.crates.spot;
-    case "heavy": return t.slot ? SECOND_SPOT.crates : USE.crates.spot;
-    case "catch": return USE.hatch.spot;
-    case "cutter": return t.slot ? SECOND_SPOT.hatch : USE.hatch.spot;
-    case "reload": return c.carrying === "shells" ? USE.gun.spot : USE.ammo.spot;
-    case "repair": { const d = s.damage.find((x) => x.id === t.id); return d ? besideDamage(d, c) : null; }
+    case "helm": return spot(k("helm"));
+    case "gun": case "hatch": return spot(thing(s, t.id));
+    case "crank": return spot(k("crank"));
+    case "core": return spot(k("core"));
+    case "lever": return spot(k("lever"));
+    case "ammo": return c.carrying === "shells" ? spot(thing(s, t.id)) : spot(k("ammo"));
+    case "snack": { if (c.carrying !== "snack") return spot(k("snacks")); const p = s.passengers.find((x) => x.id === t.id); return p ? { x: p.x, y: p.y } : null; }
+    case "patch": { if (c.carrying !== "patch") return spot(k("patches")); const d = s.damage.find((x) => x.id === t.id); return d ? { x: d.x, y: d.y } : null; }
+    case "repair": { const d = s.damage.find((x) => x.id === t.id); return d ? { x: d.x, y: d.y } : null; }
     case "prise": { const e = s.enemies.find((x) => x.id === t.id); return e ? { x: e.insideX, y: e.insideY } : null; }
-    case "patch": {
-      if (c.carrying !== "patch") return USE.patches.spot;
-      const d = s.damage.find((x) => x.id === t.id);
-      return d ? standNear(d.x, d.y, c) : null;
-    }
-    case "snack": {
-      if (c.carrying !== "snack") return USE.snacks.spot;
-      const p = s.passengers.find((x) => x.id === t.id);
-      return p ? standNear(p.x, p.y, c) : null;
-    }
-    case "cell": {
-      const cell = s.cells[t.cell];
-      if (c.carrying === "cell" && c.carryCell === t.cell) return SOCKETS[t.to].spot;
-      if (cell.socket) return SOCKETS[cell.socket].spot;
-      return { x: cell.x, y: cell.y };
-    }
-    case "idle": return null;
+    case "buy": { const x = s.boxes.find((y) => y.id === t.id); return x ? { x: x.x, y: x.y } : null; }
+    case "place": case "idle": return null;
   }
 }
 
-/** A walkable point near (x, y) on our side (damage sits on the floor; we stand beside it). */
-function standNear(x: number, y: number, c: Crew) {
-  const d = Math.hypot(c.x - x, c.y - y);
-  if (d < 30) return { x: c.x, y: c.y };
-  return { x, y };
+/** Where to stand to use a thing: its access point (wall things, helm), else the nearest open tile beside it. */
+function useSpot(s: GameState, t: Thing, c: Crew): Vec {
+  if (isWallKind(t.kind) || t.kind === "helm") return { x: t.ax, y: t.ay };
+  let best: Vec = { x: t.x, y: t.y }, bd = Infinity;
+  for (const [dx, dy] of NEIGHBORS4) {
+    if (!tileOpen(s, t.tx + dx, t.ty + dy)) continue;
+    const p = tileCenter(t.tx + dx, t.ty + dy);
+    const d = Math.hypot(p.x - c.x, p.y - c.y) + s.crew.filter((o) => o.id !== c.id && Math.hypot(o.x - p.x, o.y - p.y) < 20).length * 200;
+    if (d < bd) { bd = d; best = p; }
+  }
+  return best;
 }
 
-function walkTo(b: Brain, c: Crew, g: { x: number; y: number }, dt: number, slow = 1): Input {
-  // Unstick: if we haven't moved for a while, wiggle sideways briefly.
+function walkTo(s: GameState, b: Brain, c: Crew, g: Vec, dt: number, slow = 1): Input {
   const moved = Math.hypot(c.x - b.lastX, c.y - b.lastY);
   b.lastX = c.x; b.lastY = c.y;
   b.stuckT = moved < 0.5 ? b.stuckT + dt : 0;
   if (b.stuckT > 0.6 && b.jiggle <= 0) { b.jiggle = 0.4; const a = rand(b) * Math.PI * 2; b.jx = Math.cos(a); b.jy = Math.sin(a); b.stuckT = 0; }
   if (b.jiggle > 0) { b.jiggle -= dt; return { sx: b.jx, sy: b.jy, btn: false, shout: false }; }
-  const st = navStep(c.x, c.y, g.x, g.y);
+  const st = navStep(s, c.x, c.y, g.x, g.y);
   const k = Math.min(1, Math.max(0.35, st.dist / 24)) * slow;
   return { sx: st.dx * k, sy: st.dy * k, btn: false, shout: false };
 }
 
-/** Standing on a station's spot (or in reach of it and blocked from getting closer). */
-const at = (c: Crew, id: UseId, b?: Brain, spot = USE[id].spot) =>
-  nearArea(c.x, c.y, USE[id]) && (Math.hypot(c.x - spot.x, c.y - spot.y) < 8 || (b?.stuckT ?? 1) > 0.25);
+/** Near enough to a spot (or blocked from getting closer by someone standing there). */
+const arrived = (c: Crew, g: Vec, b: Brain, r = 8) => Math.hypot(c.x - g.x, c.y - g.y) < r || (Math.hypot(c.x - g.x, c.y - g.y) < 34 && b.stuckT > 0.25);
 
-/** Where the second pair of hands stands for a two-person job at a station (crew can't share a spot). */
-const SECOND_SPOT = { crates: { x: 956, y: 700 }, hatch: { x: 730, y: 704 } };
-
-/** Where to stand to work a damage: beside it on our side (a partner stands on the other side). */
-function besideDamage(d: { x: number; y: number }, c: Crew) {
-  const dx = c.x - d.x, dy = c.y - d.y, l = Math.hypot(dx, dy);
-  if (l < 1) return { x: d.x, y: d.y };
-  const k = Math.min(l, 20) / l, g = { x: d.x + dx * k, y: d.y + dy * k };
-  return walkable(g.x, g.y) ? g : { x: d.x, y: d.y };
-}
-/** Close enough to work a damage (the sim allows 50 px; others standing there can keep us a bit off). */
-const nearDamage = (d: { x: number; y: number }, c: Crew, b: Brain) => {
-  const l = Math.hypot(d.x - c.x, d.y - c.y);
-  return l <= 26 || (l <= 46 && b.stuckT > 0.2);
-};
-
-/** Out-of-the-way places to wait when there's nothing to do, one per crew member (so idle crew
- *  don't pile up in the aisles or round the Core), each near something that may need doing. */
-const WAIT_AT = [
-  { x: 768, y: 612 }, { x: 930, y: 452 }, { x: 760, y: 744 }, { x: 1020, y: 712 },
-  { x: 846, y: 300 }, { x: 880, y: 700 }, { x: 770, y: 540 }, { x: 960, y: 540 },
-].map((p) => nearestWalkable(p.x, p.y));
-const press: Input = { sx: 0, sy: 0, btn: true, shout: false };
+const sweep = (b: Brain): Input => ({ sx: Math.cos(b.t * 9) * 0.8, sy: Math.sin(b.t * 9) * 0.8, btn: true, shout: false });
 
 /**
- * A clean tap: press for a tick, then release. If the phone's button says something else is in
- * the way here (a fire on the spot, say), deal with that first: hold and sweep.
+ * A clean tap (press one tick, then release) when the button would do what we want here; if a
+ * fire or short is on the spot, deal with it first; otherwise edge toward `toward`.
  */
-function tapIn(b: Brain, c: Crew, s?: GameState): Input {
-  if (s) {
-    const ctx = contextOf(s, c).act;
-    if (ctx.k === "job" && (ctx.job.kind === "fire" || ctx.job.kind === "short" || ctx.job.kind === "breach")) return sweep(b);
-  }
+function tapIn(s: GameState, b: Brain, c: Crew, want: (a: Act) => boolean, toward: Vec, dt: number): Input {
+  const ctx = contextOf(s, c).act;
+  if (ctx.k === "job" && (ctx.job.kind === "fire" || ctx.job.kind === "short" || ctx.job.kind === "breach")) return sweep(b);
+  if (!want(ctx)) return walkTo(s, b, c, toward, dt, 0.35);
   if (c.btnPrev) return IDLE;
   return press;
 }
-/** Holding the button on a fire, breach or short. */
-const onDamage = (c: Crew) => c.job !== null && (c.job.kind === "fire" || c.job.kind === "breach" || c.job.kind === "short");
-/** Hold the button and sweep the stick in a circle (puts out fires; harmless for other holds). */
-const sweep = (b: Brain): Input => ({ sx: Math.cos(b.t * 9) * 0.8, sy: Math.sin(b.t * 9) * 0.8, btn: true, shout: false });
 
-function act(s: GameState, b: Brain, c: Crew, dt: number): Input {
+/** Hold the button on a job at a thing (re-pressing if the job was dropped). */
+function holdAt(s: GameState, b: Brain, c: Crew, t: Thing | null, dt: number, ok: boolean): Input {
+  if (!t) return IDLE;
+  const g = useSpot(s, t, c);
+  if (!(arrived(c, g, b) || (nearThing(c, t) && Math.hypot(c.x - g.x, c.y - g.y) < 30))) return walkTo(s, b, c, g, dt);
+  if (!ok) return IDLE;
+  if (c.job && c.job.id === t.id) return press;
+  const ctx = contextOf(s, c).act;
+  if (ctx.k === "job" && ctx.job.id === t.id) return c.btnPrev ? IDLE : press;
+  if (ctx.k === "job" && (ctx.job.kind === "fire" || ctx.job.kind === "short" || ctx.job.kind === "breach")) return sweep(b);
+  // Not quite in reach of the right thing: step closer.
+  return walkTo(s, b, c, { x: t.x, y: t.y }, dt, 0.4);
+}
+
+function act(s: GameState, b: Brain, team: Team, c: Crew, dt: number): Input {
   const t = b.task;
   switch (t.k) {
     case "idle": {
       if (c.carrying) return dropHere(s, b, c, dt);
-      // Wait somewhere out of the way (each crew member has their own place).
-      const home = WAIT_AT[c.id % WAIT_AT.length];
-      return Math.hypot(c.x - home.x, c.y - home.y) > 12 ? walkTo(b, c, home, dt, 0.6) : IDLE;
+      const home = waitSpot(s, c);
+      return Math.hypot(c.x - home.x, c.y - home.y) > 12 ? walkTo(s, b, c, home, dt, 0.6) : IDLE;
     }
     case "helm": {
-      if (c.station !== "helm") return at(c, "helm", b) ? tapIn(b, c, s) : walkTo(b, c, USE.helm.spot, dt);
-      return helmInput(s, b);
+      const h = s.things.find((x) => x.kind === "helm")!;
+      if (c.station === "helm") return helmInput(s, b, team);
+      if (c.carrying) return dropHere(s, b, c, dt);
+      if (!arrived(c, { x: h.ax, y: h.ay }, b, 20)) return walkTo(s, b, c, { x: h.ax, y: h.ay }, dt);
+      return tapIn(s, b, c, (a) => a.k === "take" && a.thing === h.id, { x: h.ax, y: h.ay }, dt);
     }
     case "gun": {
-      if (c.station !== "gun") return at(c, "gun", b) ? tapIn(b, c, s) : walkTo(b, c, USE.gun.spot, dt);
-      return gunInput(s, b, dt);
-    }
-    case "crank": case "core": case "lever": case "crack": case "heavy": case "hatch": case "cutter": case "catch": {
-      const id: UseId = t.k === "cutter" || t.k === "catch" ? "hatch" : t.k === "crack" || t.k === "heavy" ? "crates" : t.k;
-      if (c.carrying && t.k !== "cutter") return dropHere(s, b, c, dt);
-      const spot = (t.k === "heavy" || t.k === "cutter") && t.slot ? SECOND_SPOT[t.k === "heavy" ? "crates" : "hatch"] : USE[id].spot;
-      if (!at(c, id, b, spot)) return walkTo(b, c, spot, dt);
-      // The hatch only takes a press once there's something there: wait with the button up.
-      if (id === "hatch" && !hatchHasWork(s)) return IDLE;
-      // Still holding from something else (cranking when a short hit the crank, say): let go and press again.
-      const kind = id === "crates" ? "crack" : id;
-      if (c.btnPrev && c.job?.kind !== kind && !onDamage(c)) return IDLE;
-      return sweep(b); // a hold (the sweep also clears a fire that happens to be on the spot)
-    }
-    case "reload": {
-      if (c.carrying === "shells") return at(c, "gun", b) ? tapIn(b, c) : walkTo(b, c, USE.gun.spot, dt);
+      const g = thing(s, t.id);
+      if (!g) return IDLE;
+      if (c.station === "gun" && c.stationThing === g.id) return gunInput(s, b, g, dt);
+      if (c.carrying === "shells" && g.gun && g.gun.ammo < g.gun.maxAmmo && nearThing(c, g)) return tapIn(s, b, c, (a) => a.k === "load" && a.thing === g.id, { x: g.ax, y: g.ay }, dt);
       if (c.carrying) return dropHere(s, b, c, dt);
-      return at(c, "ammo", b) ? tapIn(b, c, s) : walkTo(b, c, USE.ammo.spot, dt);
+      if (!arrived(c, { x: g.ax, y: g.ay }, b, 20)) return walkTo(s, b, c, { x: g.ax, y: g.ay }, dt);
+      return tapIn(s, b, c, (a) => a.k === "take" && a.thing === g.id, { x: g.ax, y: g.ay }, dt);
     }
-    case "repair": {
-      const d = s.damage.find((x) => x.id === t.id);
-      if (!d) return IDLE;
+    case "hatch": {
+      const h = thing(s, t.id);
       if (c.carrying) return dropHere(s, b, c, dt);
-      if (!nearDamage(d, c, b)) return walkTo(b, c, besideDamage(d, c), dt);
-      // Still holding from another job (the crank, say, when the short landed on it): let go first.
-      if (c.btnPrev && !onDamage(c)) return IDLE;
-      // Fires need the stick swept while holding.
-      return sweep(b);
+      return holdAt(s, b, c, h, dt, !!h && hatchWork(s, h) !== null);
     }
-    case "prise": {
-      const e = s.enemies.find((x) => x.id === t.id);
-      if (!e) return IDLE;
-      if (c.carrying) return dropHere(s, b, c, dt);
-      const g = { x: e.insideX, y: e.insideY }, l = Math.hypot(g.x - c.x, g.y - c.y);
-      if (!(l <= 20 || (l <= T.priseReach - 4 && b.stuckT > 0.25))) return walkTo(b, c, g, dt);
-      if (c.btnPrev && !(c.job?.prise && c.job.id === e.id)) return IDLE; // let go of whatever else first
-      return sweep(b);
-    }
-    case "patch": {
-      const d = s.damage.find((x) => x.id === t.id);
-      if (!d) return IDLE;
-      if (c.carrying !== "patch") {
-        if (c.carrying) return dropHere(s, b, c, dt);
-        return at(c, "patches", b) ? tapIn(b, c) : walkTo(b, c, USE.patches.spot, dt);
+    case "crank": return c.carrying ? dropHere(s, b, c, dt) : holdAt(s, b, c, s.things.find((x) => x.kind === "crank" && !x.shorted) ?? null, dt, s.ship.needle > 0.02);
+    case "core": return c.carrying ? dropHere(s, b, c, dt) : holdAt(s, b, c, s.things.find((x) => x.kind === "core") ?? null, dt, s.core.bank.length > 0 && !s.surge);
+    case "lever": return c.carrying ? dropHere(s, b, c, dt) : holdAt(s, b, c, s.things.find((x) => x.kind === "lever") ?? null, dt, true);
+    case "ammo": {
+      const g = thing(s, t.id);
+      if (!g) return IDLE;
+      if (c.carrying === "shells") {
+        const spot = { x: g.ax, y: g.ay };
+        if (nearThing(c, g)) return tapIn(s, b, c, (a) => a.k === "load" && a.thing === g.id, spot, dt);
+        return walkTo(s, b, c, spot, dt);
       }
-      if (!nearDamage(d, c, b)) return walkTo(b, c, besideDamage(d, c), dt);
-      if (!d.plated) return tapIn(b, c);
-      return press;
+      if (c.carrying) return dropHere(s, b, c, dt);
+      return fetch(s, b, c, "ammo", dt);
     }
     case "snack": {
       const p = s.passengers.find((x) => x.id === t.id);
       if (!p) return IDLE;
-      if (c.carrying !== "snack") {
-        if (c.carrying) return dropHere(s, b, c, dt);
-        return at(c, "snacks", b) ? tapIn(b, c) : walkTo(b, c, USE.snacks.spot, dt);
-      }
-      return Math.hypot(p.x - c.x, p.y - c.y) > 52 ? walkTo(b, c, { x: p.x, y: p.y }, dt) : tapIn(b, c);
-    }
-    case "cell": {
-      const cell = s.cells[t.cell];
-      if (c.carrying === "cell" && c.carryCell === t.cell) {
-        // Tap only where the target is the nearest free socket: the button plugs the nearest one, and
-        // the guns and engines sockets (and shields and lamps) are close enough to be confused.
-        const d = distToRect(c.x, c.y, SOCKETS[t.to].rect);
-        const nearer = SOCKET_IDS.some((id) => id !== t.to && s.sockets[id].cell === null && distToRect(c.x, c.y, SOCKETS[id].rect) <= d);
-        return d <= 26 && !nearer ? tapIn(b, c) : walkTo(b, c, SOCKETS[t.to].spot, dt);
+      if (c.carrying === "snack") {
+        if (Math.hypot(p.x - c.x, p.y - c.y) < T.serveReach - 8) return tapIn(s, b, c, (a) => a.k === "serve" && a.id === p.id, { x: p.x, y: p.y }, dt);
+        return walkTo(s, b, c, { x: p.x, y: p.y }, dt);
       }
       if (c.carrying) return dropHere(s, b, c, dt);
-      if (cell.carriedBy !== null || cell.socket === t.to) return IDLE;
-      const g = cell.socket ? SOCKETS[cell.socket].spot : { x: cell.x, y: cell.y };
-      // (As when plugging in: tap only where this socket is the nearest one with a cell in it.)
-      const from = cell.socket;
-      const d = from ? distToRect(c.x, c.y, SOCKETS[from].rect) : 0;
-      const near = from
-        ? d <= 26 && !SOCKET_IDS.some((id) => id !== from && s.sockets[id].cell !== null && distToRect(c.x, c.y, SOCKETS[id].rect) <= d)
-        : Math.hypot(cell.x - c.x, cell.y - c.y) < 28;
-      return near ? tapIn(b, c) : walkTo(b, c, g, dt);
+      return fetch(s, b, c, "snacks", dt);
     }
+    case "patch": {
+      const d = s.damage.find((x) => x.id === t.id);
+      if (!d) return IDLE;
+      if (c.carrying !== "patch") { if (c.carrying) return dropHere(s, b, c, dt); return fetch(s, b, c, "patches", dt); }
+      return repairInput(s, b, c, d, dt);
+    }
+    case "repair": {
+      const d = s.damage.find((x) => x.id === t.id);
+      if (!d) return IDLE;
+      if (c.carrying && c.carrying !== "patch") return dropHere(s, b, c, dt);
+      return repairInput(s, b, c, d, dt);
+    }
+    case "prise": {
+      const e = s.enemies.find((x) => x.id === t.id);
+      if (!e) return IDLE;
+      if (Math.hypot(e.insideX - c.x, e.insideY - c.y) > T.priseReach - 10) return walkTo(s, b, c, { x: e.insideX, y: e.insideY }, dt);
+      if (c.job?.id === e.id) return press;
+      return c.btnPrev ? IDLE : press;
+    }
+    case "buy": {
+      const x = s.boxes.find((y) => y.id === t.id);
+      if (!x) return IDLE;
+      if (c.carrying) return dropHere(s, b, c, dt);
+      if (Math.hypot(x.x - c.x, x.y - c.y) > 30) return walkTo(s, b, c, { x: x.x, y: x.y }, dt);
+      if (c.buying === x.id) return press;
+      return c.btnPrev ? IDLE : press;
+    }
+    case "place": return placeInput(s, b, c, dt);
   }
 }
 
-/** Put a carried thing back where it came from (or drop it here if it's a long way). */
-function returnItem(s: GameState, b: Brain, c: Crew, dt: number): Input {
-  const src: Record<string, UseId> = { shells: "ammo", patch: "patches", snack: "snacks" };
-  const id = src[c.carrying!];
-  if (at(c, id, b)) return tapIn(b, c);
-  if (pathLength(c.x, c.y, USE[id].spot.x, USE[id].spot.y) > 160) return tapIn(b, c);
-  void s;
-  return walkTo(b, c, USE[id].spot, dt);
+function repairInput(s: GameState, b: Brain, c: Crew, d: GameState["damage"][number], dt: number): Input {
+  const l = Math.hypot(d.x - c.x, d.y - c.y);
+  if (l > 30 && !(l < T.repairReach - 4 && b.stuckT > 0.2)) return walkTo(s, b, c, { x: d.x, y: d.y }, dt);
+  if (c.job && c.job.id !== d.id) return IDLE; // let go of the other one first
+  return sweep(b);
 }
 
-/** Get rid of what we carry before another job: put it back, or plug a cell into a free socket. */
+/** Walk to a thing that hands something out and tap it. */
+function fetch(s: GameState, b: Brain, c: Crew, kind: ThingKind, dt: number): Input {
+  const t = s.things.find((x) => x.kind === kind);
+  if (!t) return IDLE;
+  const g = useSpot(s, t, c);
+  const item = kind === "ammo" ? "shells" : kind === "snacks" ? "snack" : "patch";
+  const want = (a: Act) => a.k === "grab" && a.item === item;
+  if (!nearThing(c, t) || !arrived(c, g, b, 16)) {
+    if (nearThing(c, t) && b.stuckT > 0.2) return tapIn(s, b, c, want, { x: t.x, y: t.y }, dt);
+    return walkTo(s, b, c, g, dt);
+  }
+  return tapIn(s, b, c, want, { x: t.x, y: t.y }, dt);
+}
+
 function dropHere(s: GameState, b: Brain, c: Crew, dt: number): Input {
-  if (c.carrying !== "cell") return returnItem(s, b, c, dt);
-  const free = SOCKET_IDS.filter((id) => s.sockets[id].cell === null);
-  if (!free.length) return tapIn(b, c);
-  free.sort((p, q) => distToRect(c.x, c.y, SOCKETS[p].rect) - distToRect(c.x, c.y, SOCKETS[q].rect));
-  const sock = free[0];
-  return distToRect(c.x, c.y, SOCKETS[sock].rect) <= 26 ? tapIn(b, c) : walkTo(b, c, SOCKETS[sock].spot, dt);
+  // Put it back if its shelf is close, else drop it.
+  void dt;
+  if (c.btnPrev) return IDLE;
+  return press;
 }
 
-// ------------------------------------------------------------------ helm and gun
+/** A spot to wait at, out of the way, near the middle of things (one per crew member). */
+function waitSpot(s: GameState, c: Crew): Vec {
+  const spots = [[3, 9], [5, 9], [3, 6], [5, 6], [2, 10], [6, 10], [3, 3], [5, 3]];
+  for (let k = 0; k < spots.length; k++) {
+    const [tx, ty] = spots[(c.id + k) % spots.length];
+    if (tileOpen(s, tx, ty)) return tileCenter(tx, ty);
+  }
+  return { x: c.x, y: c.y };
+}
+
+// ------------------------------------------------------------------ placing a carried box
+
+function placeInput(s: GameState, b: Brain, c: Crew, dt: number): Input {
+  const box = s.boxes.find((x) => x.id === c.carryBox);
+  if (!box || box.item === "repair") return IDLE;
+  const kind = box.item;
+  if (!b.placeAt || !canPlace(s, kind, b.placeAt.tx, b.placeAt.ty, null)) b.placeAt = suggestTile(s, kind, null);
+  const at = b.placeAt;
+  if (!at) { b.boxGoal = -1; return c.btnPrev ? IDLE : press; } // nowhere: drop it
+  // Stand on a free tile beside it (a wall thing's inside tile) and face it.
+  const stand = standFor(s, kind, at, c);
+  if (!stand) { b.placeAt = null; return IDLE; }
+  const sp = tileCenter(stand.tx, stand.ty);
+  const here = tileAt(c.x, c.y), onStand = here.tx === stand.tx && here.ty === stand.ty;
+  const off = Math.hypot(sp.x - c.x, sp.y - c.y);
+  if (!onStand || (off > 12 && off > 22 - b.stuckT * 20)) return walkTo(s, b, c, sp, dt);
+  const tc = tileCenter(at.tx, at.ty);
+  const dx = tc.x - c.x, dy = tc.y - c.y, l = Math.hypot(dx, dy) || 1;
+  if (c.btnPrev) return IDLE;
+  return { sx: dx / l, sy: dy / l, btn: true, shout: false };
+}
+
+function standFor(s: GameState, kind: ThingKind, at: { tx: number; ty: number }, c: Crew) {
+  if (isWallKind(kind)) { const w = wallSpot(at.tx, at.ty); return w && tileOpen(s, w.ix, w.iy) ? { tx: w.ix, ty: w.iy } : null; }
+  let best: { tx: number; ty: number } | null = null, bd = Infinity;
+  for (const [dx, dy] of NEIGHBORS4) {
+    const tx = at.tx + dx, ty = at.ty + dy;
+    if (!tileOpen(s, tx, ty)) continue;
+    const p = tileCenter(tx, ty), d = Math.hypot(p.x - c.x, p.y - c.y);
+    if (d < bd) { bd = d; best = { tx, ty }; }
+  }
+  return best;
+}
+
+// ------------------------------------------------------------------ the build break
+
+/** What a box is worth to this crew (0 = don't want it). */
+function boxValue(s: GameState, b: Brain, box: Box): number {
+  const n = (k: ThingKind) => s.things.filter((t) => t.kind === k).length + s.boxes.filter((x) => x.state === "owned" && x.item === k).length;
+  const crew = s.crew.length;
+  if (box.item === "repair") return s.ship.hull < s.ship.maxHull * 0.75 ? 12 : s.ship.hull < s.ship.maxHull * 0.9 ? 4 : 0;
+  if (box.item === "part") {
+    if (!box.part) return 0;
+    const free = s.parts.includes(null);
+    return free ? partValue(s, box.part) : 0;
+  }
+  switch (box.item) {
+    case "gun": return n("gun") < (crew >= 4 ? 2 : 1) ? 9 : n("gun") < 2 ? 4 : 0;
+    case "hatch": return n("hatch") < 2 ? 7 : 0;
+    case "socket": return n("socket") < 2 ? 6 : 2;
+    case "snacks": return n("snacks") ? 0 : 5;
+    case "patches": return n("patches") ? 0 : 5;
+    case "lamp": return n("lamp") ? 0 : 3;
+    case "ammo": return n("ammo") < n("gun") ? 6 : 0;
+    case "bunk": return n("bunk") < 1 ? 3 : 0;
+    case "crank": return n("crank") ? 0 : 8;
+    default: return 0;
+  }
+}
+
+function partValue(s: GameState, part: PartId): number {
+  const n = s.crew.length;
+  const base: Record<PartId, number> = {
+    sparkPlug: 6, luckyRivet: 7, fireBucket: 4, gunOil: 6, cupholder: 5, swerveBell: 4, busyBee: n <= 4 ? 7 : 4, penPal: 3,
+    scrapMagnet: 3, autopilot: n <= 2 ? 5 : 2, patchDrone: n <= 3 ? 6 : 3, echoChamber: 5, tuningFork: 5, hatTrick: 6,
+    hotStreak: 4, hoarder: 4, fireDrill: 3, closeShave: 3, bigBattery: 9, mirrorLine: 6, fullHouse: 5, furnace: 4,
+  };
+  return base[part] ?? 3;
+}
+
+/** The best trader ware this bot would buy now (one bot: the lowest id among bots). */
+function bestWare(s: GameState, b: Brain): Box | null {
+  let best: Box | null = null, bv = 3;
+  for (const x of s.boxes) {
+    if (x.from !== "trader" || x.state !== "offered" || x.carriedBy !== null || s.ship.scrap < x.price) continue;
+    const v = boxValue(s, b, x) - x.price * 0.3;
+    if (v > bv) { bv = v; best = x; }
+  }
+  return best;
+}
+
+function buildInput(s: GameState, b: Brain, team: Team, c: Crew, dt: number): Input {
+  const build = s.build!;
+  if (build.t < 0.6) return IDLE;
+  if (c.carryBox !== null) return build.t > 60 ? (c.btnPrev ? IDLE : press) : placeInput(s, b, c, dt);
+  // Pick a box: owned ones first (the kit, things picked up), then the free picks, then buys.
+  const taken = new Set(team.brains.filter((x) => x !== b).map((x) => x.boxGoal));
+  const valid = (x: Box | undefined) => !!x && x.carriedBy === null && !taken.has(x.id)
+    && (x.state === "owned" || ((build.freeLeft > 0 && x.from !== "trader") || s.ship.scrap >= x.price));
+  if (!valid(s.boxes.find((x) => x.id === b.boxGoal))) b.boxGoal = -1;
+  // Taking too long (a person would give up and leave it to the auto-place): ready up.
+  if (build.t > 45 && b.boxGoal < 0) return build.ready[c.id] ? IDLE : { ...IDLE, ready: true };
+  if (b.boxGoal < 0) {
+    const owned = s.boxes.filter((x) => x.state === "owned" && valid(x) && (x.item === "repair" || suggestTile(s, x.item) !== null));
+    if (owned.length) b.boxGoal = owned[0].id;
+    else {
+      const offers = s.boxes.filter((x) => x.state === "offered" && valid(x));
+      const free = build.freeLeft > 0;
+      let best: Box | null = null, bv = free ? 0.5 : 4;
+      for (const x of offers) {
+        if (!free && s.ship.scrap < x.price) continue;
+        if (boxValue(s, b, x) <= 0) continue;
+        let v = boxValue(s, b, x) + gauss(b) * (b.p.shop === "random" ? 4 : 0.5);
+        if (!free) v -= x.price * 0.25;
+        if (x.item === "repair") v = boxValue(s, b, x) * 2; // always worth fixing the hull at the port
+        if (v > bv) { bv = v; best = x; }
+      }
+      // Only one bot spends scrap at a time.
+      if (best && !free && team.brains.some((x) => x !== b && x.boxGoal >= 0 && s.boxes.find((y) => y.id === x.boxGoal)?.state === "offered")) best = null;
+      if (best) b.boxGoal = best.id;
+    }
+  }
+  const box = s.boxes.find((x) => x.id === b.boxGoal);
+  if (!box) {
+    if (!build.ready[c.id]) return { ...IDLE, ready: true };
+    const home = waitSpot(s, c);
+    return Math.hypot(c.x - home.x, c.y - home.y) > 12 ? walkTo(s, b, c, home, dt, 0.6) : IDLE;
+  }
+  if (build.ready[c.id]) return { ...IDLE, ready: true }; // un-ready while busy
+  if (Math.hypot(box.x - c.x, box.y - c.y) > 28) return walkTo(s, b, c, { x: box.x, y: box.y }, dt);
+  const ctx = contextOf(s, c).act;
+  if (ctx.k === "pickBox" && ctx.box === box.id) return c.btnPrev ? IDLE : press;
+  if (ctx.k === "buy" && ctx.box === box.id) return c.buying === box.id || !c.btnPrev ? press : IDLE;
+  if (ctx.k === "pickBox" || ctx.k === "buy") return walkTo(s, b, c, { x: box.x, y: box.y }, dt, 0.3);
+  return IDLE;
+}
+
+// ------------------------------------------------------------------ flying
 
 const angDiff = (a: number, bb: number) => Math.atan2(Math.sin(a - bb), Math.cos(a - bb));
 
-function helmInput(s: GameState, b: Brain): Input {
-  const m = s.moth;
-  // The boss: counter the gust, slip the lunge, burn during the grab.
-  if (m?.grab) return { sx: 0, sy: 0, btn: true, shout: false };
+/** How good a place is to go to now (0 = not worth it). */
+function placeValue(s: GameState, p: Place): number {
+  if (p.state === "done" || p.state === "eaten") return 0;
+  const hasGun = s.things.some((t) => t.kind === "gun"), hasHatch = s.things.some((t) => t.kind === "hatch");
+  const crew = s.crew.length;
+  switch (p.kind) {
+    case "cloud": return hasHatch ? 6 : 0;
+    case "rock": return hasGun ? 5 : 0;
+    case "pod": return hasHatch ? (s.passengers.length >= crew ? 0 : 6.5) : 0;
+    case "comet": return hasHatch ? (p.count > 4 ? 4.5 : 0) : 0;
+    case "whale": return 7;
+    case "nebula": return 4;
+    case "trader": return s.ship.scrap >= 3 || s.ship.hull < s.ship.maxHull * 0.8 ? 5 : 0;
+    case "pirates": return hasGun && s.ship.hull > s.ship.maxHull * 0.4 ? 3.5 : 0;
+    default: return 0;
+  }
+}
+
+/** The pilot picks where to go. */
+function pickGoal(s: GameState, b: Brain): { kind: Plan["kind"]; place: number } {
+  const sys = s.system!, ship = s.ship;
+  // A passenger who wants to get off: their planet (once they've had a snack, or there's none).
+  const pax = s.passengers.find((p) => p.want === "dropoff" && p.mode === "seated");
+  if (pax) {
+    const dest = sys.places.find((x) => x.id === pax.dest);
+    if (dest && !ahead(s, dest, 10)) { /* it's gone dark: drop them at any planet ahead */ }
+    const any = dest && ahead(s, dest, 10) ? dest : sys.places.filter((x) => x.kind === "planet" && ahead(s, x, 10))[0];
+    if (any) return { kind: "dropoff", place: any.id };
+  }
+  let best = -1, bv = 0, bk: Plan["kind"] = "none";
+  for (const p of sys.places) {
+    const v0 = placeValue(s, p);
+    if (v0 <= 0) continue;
+    const d = Math.hypot(p.x - ship.pos.x, p.y - ship.pos.y);
+    const travel = d / T.shipSpeed;
+    // Will the Devourer get there first (with time to do it)?
+    if (!ahead(s, p, travel + 20)) continue;
+    let v = v0 - travel / 12 + gauss(b) * (1 - b.p.pilot) * 2;
+    if (p.id === b.goal) v += 1.5;
+    if (p.state === "active") v += 1;
+    if (v > bv) { bv = v; best = p.id; bk = p.kind; }
+  }
+  return { kind: bk, place: best };
+}
+
+/** Seconds until the front reaches a world point. */
+function frontTime(s: GameState, x: number, y: number) {
+  const f = s.system!.front;
+  return (x * f.nx + y * f.ny - f.edge) / f.speed;
+}
+const ahead = (s: GameState, p: { x: number; y: number }, secs: number) => frontTime(s, p.x, p.y) > secs;
+
+/** The hatch to work a place with (the one a bot or person is at, else the first). */
+function serviceHatch(s: GameState): Thing | null {
+  const hs = s.things.filter((t) => t.kind === "hatch" && !t.shorted);
+  return hs.find((h) => s.crew.some((c) => nearThing(c, h) && !c.station)) ?? hs[0] ?? null;
+}
+
+function helmInput(s: GameState, b: Brain, team: Team): Input {
+  const m = s.moth, sys = s.system!, ship = s.ship;
+  // The boss: burn during the grab, counter the gust, slip the lunge.
+  if (m?.grab) return { sx: 0, sy: -1, btn: true, shout: false };
   const a = m?.attack;
-  if (a && (a.kind === "gust" || a.kind === "lunge")) {
-    // One read of the tell per attack: right (1) or fumbled (2).
+  if (a && (a.kind === "gust" || a.kind === "lunge") && a.stage === "active") {
     if (b.helmPlan === 0) b.helmPlan = rand(b) < b.p.dodge ? 1 : 2;
-    if (a.kind === "gust") {
-      if (a.stage !== "active") return IDLE;
-      return b.helmPlan === 1 ? { sx: -a.dir, sy: 0, btn: true, shout: false } : { sx: a.dir * 0.3, sy: 0, btn: false, shout: false };
-    }
-    const side = (a.dir > 0 ? 1 : -1);
-    return b.helmPlan === 1 ? { sx: side, sy: 0, btn: true, shout: false } : IDLE;
+    if (a.kind === "gust") return b.helmPlan === 1 ? { sx: -a.dir, sy: 0, btn: true, shout: false } : IDLE;
+    return b.helmPlan === 1 ? { sx: a.dir > 0 ? 1 : -1, sy: 0.3, btn: true, shout: false } : IDLE;
   }
-  b.helmPlan = 0;
+  if (!a) b.helmPlan = 0;
 
-  // Rocks and shots: pick the sideways stick whose predicted paths miss, re-deciding on reaction.
-  b.helmT -= T.dt;
-  if (b.helmT <= 0) {
-    b.helmT = b.p.reaction * (0.5 + 0.4 * rand(b));
-    const options = [-1, -0.5, 0, 0.5, 1];
-    let best = 0, bestV = -Infinity;
-    for (const o of options) {
-      const v = scoreSteer(s, o) - Math.abs(o) * 0.2 + (o === b.helmStick ? 0.3 : 0);
-      if (v > bestV) { bestV = v; best = o; }
-    }
-    if (rand(b) > b.p.dodge) best = options[Math.floor(rand(b) * options.length)];
-    b.helmStick = best;
+  // Run from the Devourer when it's close (unless we're about to jump).
+  const tl = s.devourer.timeLeft;
+  const leaving = s.jump.full && s.stop?.system !== "boss";
+  if (tl < b.p.flee && !leaving) {
+    team.plan = { kind: "flee", place: -1, hatch: -1, near: false };
+    return fly(s, b, { x: ship.pos.x + sys.front.nx * 2000, y: ship.pos.y + sys.front.ny * 2000 }, { x: 0, y: 0 }, true);
   }
-  return { sx: b.helmStick, sy: 0, btn: Math.abs(b.helmStick) > 0.9, shout: false };
+
+  // Pirates on our tail: fight them with the gun in front (moving, so their shots miss), or run.
+  const chasers = s.enemies.filter((e) => e.kind === "raider" && e.mode === "chase");
+  if (chasers.length) {
+    const r = nearest(chasers, ship.pos)!;
+    const g = s.things.find((t) => t.kind === "gun" && t.user !== null && !t.shorted);
+    const p = sys.places.find((x) => x.id === r.place);
+    team.plan = { kind: "pirates", place: p?.id ?? -1, hatch: -1, near: true };
+    if (g && ship.hull > ship.maxHull * 0.45) {
+      const gx = Math.cos(g.facing), gy = Math.sin(g.facing);
+      const side = Math.sin(b.t * 0.8) * 320;
+      return fly(s, b, { x: r.x - gx * 380 - gy * side, y: r.y - gy * 380 + gx * side }, { x: 0, y: 0 }, false, 1);
+    }
+    const home = p?.home ?? r;
+    const ax = ship.pos.x - home.x, ay = ship.pos.y - home.y, l = Math.hypot(ax, ay) || 1;
+    return fly(s, b, { x: ship.pos.x + (ax / l + sys.front.nx) * 1200, y: ship.pos.y + (ay / l + sys.front.ny) * 1200 }, { x: 0, y: 0 }, true);
+  }
+
+  b.goalT -= T.dt;
+  if (b.goalT <= 0 || !sys.places.some((p) => p.id === b.goal && (placeValue(s, p) > 0 || (team.plan.kind === "dropoff" && p.kind === "planet")))) {
+    b.goalT = 1 + b.p.reaction * 2;
+    const g = pickGoal(s, b);
+    b.goal = g.place;
+    team.plan.kind = g.kind;
+  }
+  const p = sys.places.find((x) => x.id === b.goal);
+  const h = serviceHatch(s);
+  if (!p) {
+    team.plan = { kind: "none", place: -1, hatch: -1, near: false };
+    // Nothing to do: drift ahead of the front.
+    return fly(s, b, { x: ship.pos.x + sys.front.nx * 600, y: ship.pos.y + sys.front.ny * 600 }, { x: 0, y: 0 }, false, 0.4);
+  }
+  const hOff = h ? { x: hatchPoint(s, h).x - ship.pos.x, y: hatchPoint(s, h).y - ship.pos.y } : { x: 0, y: 0 };
+  const d = Math.hypot(p.x - ship.pos.x, p.y - ship.pos.y);
+  team.plan = { kind: team.plan.kind, place: p.id, hatch: h?.id ?? -1, near: d < p.r + 900 };
+  const jitter = (1 - b.p.pilot) * 120;
+  const wob = { x: Math.sin(b.t * 0.7 + b.crew) * jitter, y: Math.cos(b.t * 0.5) * jitter };
+  switch (team.plan.kind) {
+    case "dropoff": {
+      // Hatch toward the planet, just outside bumping distance.
+      const dx = ship.pos.x - p.x, dy = ship.pos.y - p.y, l = Math.hypot(dx, dy) || 1;
+      const want = { x: p.x + (dx / l) * (p.r + 240) , y: p.y + (dy / l) * (p.r + 240) };
+      const hl = Math.hypot(hOff.x, hOff.y) || 1;
+      // Turn the hatch side toward the planet: shift so the hatch point sits between.
+      const tgt = { x: want.x - (hOff.x / hl) * 60, y: want.y - (hOff.y / hl) * 60 };
+      return fly(s, b, add(tgt, wob), { x: 0, y: 0 }, false, 0.9);
+    }
+    case "cloud": {
+      // The nearest piece to the hatch, slowly.
+      const hp = h ? hatchPoint(s, h) : ship.pos;
+      const pieces = s.flotsam.filter((f) => f.place === p.id);
+      const f = nearest(pieces, hp);
+      const tgt = f ? { x: f.x - hOff.x, y: f.y - hOff.y } : { x: p.x, y: p.y };
+      return fly(s, b, add(tgt, wob), { x: 0, y: 0 }, false, d < p.r + 400 ? 0.45 : 1);
+    }
+    case "rock": {
+      // Stand off at gun range with the rock in front of a gun, still; chunks drift to the hatch.
+      const g = s.things.find((t) => t.kind === "gun" && t.user !== null) ?? s.things.find((t) => t.kind === "gun");
+      const gx = g ? Math.cos(g.facing) : 0, gy = g ? Math.sin(g.facing) : -1;
+      const gOff = g ? { x: gunMuzzle(s, g).x - ship.pos.x, y: gunMuzzle(s, g).y - ship.pos.y } : { x: 0, y: 0 };
+      const tgt = { x: p.x - gx * (p.r + 420) - gOff.x, y: p.y - gy * (p.r + 420) - gOff.y };
+      const chunk = nearest(s.flotsam.filter((f) => f.place === p.id), h ? hatchPoint(s, h) : ship.pos);
+      if (chunk && Math.hypot(chunk.x - ship.pos.x, chunk.y - ship.pos.y) < 900) return fly(s, b, { x: chunk.x - hOff.x, y: chunk.y - hOff.y }, { x: 0, y: 0 }, false, 0.5);
+      return fly(s, b, add(tgt, wob), { x: 0, y: 0 }, false, 0.8);
+    }
+    case "pod": case "trader": {
+      const tgt = { x: p.x - hOff.x * 1.1, y: p.y - hOff.y * 1.1 };
+      return fly(s, b, add(tgt, { x: wob.x * 0.3, y: wob.y * 0.3 }), { x: 0, y: 0 }, false, 0.8);
+    }
+    case "comet": {
+      const hp = h ? hatchPoint(s, h) : ship.pos;
+      const spark = nearest(s.flotsam.filter((f) => f.place === p.id), hp);
+      if (spark && Math.hypot(spark.x - hp.x, spark.y - hp.y) < 700) return fly(s, b, { x: spark.x - hOff.x, y: spark.y - hOff.y }, { x: spark.vx, y: spark.vy }, false, 1);
+      // Get alongside its tail.
+      const sp = Math.hypot(p.vel.x, p.vel.y) || 1;
+      const tgt = { x: p.x - (p.vel.x / sp) * 220 - hOff.x, y: p.y - (p.vel.y / sp) * 220 - hOff.y };
+      return fly(s, b, tgt, d < 900 ? p.vel : { x: 0, y: 0 }, d > 1500, 1);
+    }
+    case "whale": {
+      // Fly alongside, ~400 px off its flank, at its speed.
+      const sp = Math.hypot(p.vel.x, p.vel.y) || 1;
+      const nx = -p.vel.y / sp, ny = p.vel.x / sp;
+      const side = (ship.pos.x - p.x) * nx + (ship.pos.y - p.y) * ny >= 0 ? 1 : -1;
+      const tgt = { x: p.x + nx * 400 * side, y: p.y + ny * 400 * side };
+      return fly(s, b, add(tgt, { x: wob.x * 0.5, y: wob.y * 0.5 }), d < 1200 ? p.vel : { x: 0, y: 0 }, d > 1500, 1);
+    }
+    case "nebula": return fly(s, b, add({ x: p.x, y: p.y }, wob), { x: 0, y: 0 }, false, 0.8);
+    case "pirates": {
+      // Hold off at the raiders' circling distance and let the gun work.
+      const r = nearest(s.enemies.filter((e) => e.place === p.id), ship.pos) ?? p;
+      const dx = ship.pos.x - r.x, dy = ship.pos.y - r.y, l = Math.hypot(dx, dy) || 1;
+      return fly(s, b, { x: r.x + (dx / l) * 500, y: r.y + (dy / l) * 500 }, { x: 0, y: 0 }, false, 0.7);
+    }
+    default: return fly(s, b, { x: p.x, y: p.y }, { x: 0, y: 0 }, false);
+  }
 }
 
-/** How good a sideways stick would be over the next 2.5 s: big penalty for hits, a bonus for near misses. */
-function scoreSteer(s: GameState, stick: number) {
-  const vx = stick * T.helmSpeed * (Math.abs(stick) > 0.9 ? T.burnMult : 1);
-  let score = 0;
-  const things: [number, number, number, number, number][] = [];
-  for (const r of s.rocks) if (r.seen && r.y < 900) things.push([r.x, r.y, r.vx, r.vy, r.r]);
-  for (const sh of s.shots) if (sh.from === "enemy") things.push([sh.x, sh.y, sh.vx, sh.vy, 3]);
-  for (const [x0, y0, tvx, tvy, r] of things) {
-    let closest = 999;
-    for (let k = 1; k <= 25; k++) {
-      const t = k * 0.1;
-      // Ship slides by vx (ramping up), so the thing slides the other way relative to it.
-      const slide = vx * Math.max(0, t - 0.15);
-      const x = x0 + tvx * t - slide, y = y0 + tvy * t;
-      if (y < 120 || y > 980) continue;
-      closest = Math.min(closest, hullDistance(x, y) - r);
-      if (closest <= 0) break;
-    }
-    if (closest <= 0) score -= 10;
-    else if (closest <= T.nearMiss) score += 1;
-  }
-  return score;
+const add = (a: Vec, b: Vec) => ({ x: a.x + b.x, y: a.y + b.y });
+function nearest<V extends { x: number; y: number }>(list: V[], p: Vec): V | null {
+  let best: V | null = null, bd = Infinity;
+  for (const x of list) { const d = Math.hypot(x.x - p.x, x.y - p.y); if (d < bd) { bd = d; best = x; } }
+  return best;
 }
 
-function gunInput(s: GameState, b: Brain, dt: number): Input {
-  const gun = s.ship.gun;
-  // Pick a target: things on the hull first, then aiming raiders, then anything, then rocks.
-  let best: [number, number, number, number, number] | null = null, bestV = -Infinity;
+/** Steer the ship's middle to a world point, matching a velocity there. */
+function fly(s: GameState, b: Brain, tgt: Vec, match: Vec, burn: boolean, slow = 1): Input {
+  const ship = s.ship, sys = s.system!;
+  let dx = tgt.x - ship.pos.x, dy = tgt.y - ship.pos.y;
+  const d = Math.hypot(dx, dy);
+  // Steer round planets and the star (bumps don't hurt, but they waste time).
+  const bodies: { x: number; y: number; r: number }[] = [sys.star, ...sys.places.filter((p) => p.kind === "planet" || (p.kind === "rock" && p.state !== "done" && p.state !== "eaten"))];
+  let ax = 0, ay = 0;
+  for (const bo of bodies) {
+    const ox = ship.pos.x - bo.x, oy = ship.pos.y - bo.y, od = Math.hypot(ox, oy) || 1;
+    const clear = od - bo.r - T.shipRadius * 0.75;
+    if (clear > 250 || Math.hypot(tgt.x - bo.x, tgt.y - bo.y) < bo.r + 300) continue;
+    // Only if it's roughly in the way.
+    if ((dx * -ox + dy * -oy) / ((d || 1) * od) < 0.3) continue;
+    const k = (250 - Math.max(0, clear)) / 250;
+    // Sideways, the way that's closer to the target.
+    const tx = -oy / od, ty = ox / od, sgn = tx * dx + ty * dy >= 0 ? 1 : -1;
+    ax += (tx * sgn + ox / od * 0.5) * k * 300; ay += (ty * sgn + oy / od * 0.5) * k * 300;
+  }
+  const top = T.shipSpeed * (burn ? T.burnMult : 1) * slow;
+  const brake = Math.sqrt(2 * T.shipAccel * Math.max(0, d - 10)) * 0.75;
+  const sp = Math.min(top, brake);
+  dx = d > 1 ? (dx / d) * sp : 0; dy = d > 1 ? (dy / d) * sp : 0;
+  let vx = match.x + dx + ax, vy = match.y + dy + ay;
+  const full = T.shipSpeed * (burn ? T.burnMult : 1);
+  const vm = Math.hypot(vx, vy);
+  if (vm > full) { vx *= full / vm; vy *= full / vm; }
+  // The stick asks for a velocity (stick * top speed).
+  let sx = vx / full, sy = vy / full;
+  if (Math.hypot(sx, sy) < 0.06 && Math.hypot(ship.vel.x, ship.vel.y) > 15) {
+    // Hold position: a small stick against the drift.
+    sx = -ship.vel.x / full; sy = -ship.vel.y / full;
+  }
+  return { sx, sy, btn: burn && Math.hypot(sx, sy) > 0.8, shout: false };
+}
+
+// ------------------------------------------------------------------ the gun
+
+function gunInput(s: GameState, b: Brain, g: Thing, dt: number): Input {
+  const gun = g.gun!;
+  const from = gunMuzzle(s, g);
+  let best: { x: number; y: number; vx: number; vy: number } | null = null, bv = -Infinity;
   const m = s.moth;
-  for (const e of s.enemies) {
-    if (!e.seen || !gunCanAim(leadAngle(e.x, e.y, e.vx, e.vy))) continue; // behind the gun's arc
-    const v = (e.mode === "latched" ? 50 : 0) + (e.aiming ? 20 : 0) + (e.kind === "raider" ? 10 : 15) - Math.hypot(e.x - GUN.x, e.y - GUN.y) / 50;
-    if (v > bestV) { bestV = v; best = [e.x, e.y, e.mode === "latched" ? 0 : e.vx, e.mode === "latched" ? 0 : e.vy, 20]; }
+  for (const t of gunTargets(s)) {
+    const range = Math.hypot(t.x - from.x, t.y - from.y);
+    if (range > T.shotSpeed * T.shotLife * 0.95 + t.r) continue;
+    const a = leadAngle(s, from, t);
+    if (!gunCanAim(g, a)) continue;
+    let v = 10 - range / 150;
+    if (t.kind === "larva") v += 40;
+    if (t.kind === "raider") v += s.enemies.find((e) => e.id === t.id)?.aiming ? 25 : 18;
+    if (t.kind === "moth") v += m && m.eyesOpen > 0 ? 30 : 8;
+    if (t.kind === "rock") v += 4;
+    if (v > bv) { bv = v; best = t; }
   }
-  if (!best) for (const [x, y, vx, vy, r] of gunTargets(s)) {
-    if (!gunCanAim(leadAngle(x, y, vx, vy))) continue;
-    const isMoth = m && x === m.x && y === m.y;
-    const v = isMoth ? (m.eyesOpen > 0 ? 30 : 5) : 10 - Math.hypot(x - SHIP_CENTER.x, y - SHIP_CENTER.y) / 100;
-    if (v > bestV) { bestV = v; best = [x, y, vx, vy, r]; }
-  }
-  if (!best) return { sx: 0, sy: -1, btn: false, shout: false };
+  if (!best) return { sx: Math.cos(g.facing), sy: Math.sin(g.facing), btn: false, shout: false };
   b.aimNoise += (gauss(b) * b.p.aimErr - b.aimNoise) * Math.min(1, dt * 2);
-  const a = leadAngle(best[0], best[1], best[2], best[3]) + b.aimNoise;
-  const onTarget = Math.abs(angDiff(gun.yaw, a)) < 0.25;
+  const a = leadAngle(s, from, best) + b.aimNoise;
+  const onTarget = Math.abs(angDiff(gun.yaw, a)) < 0.22;
   return { sx: Math.cos(a), sy: Math.sin(a), btn: onTarget && gun.ammo > 0, shout: false };
 }
 
-// ------------------------------------------------------------------ shop and fork
-
-/** What a part is worth to this crew (Normal: a table; Hard: the table plus the build). */
-function partValue(s: GameState, b: Brain, part: PartId): number {
-  const n = s.crew.length;
-  const base: Record<PartId, number> = {
-    sparkPlug: 6, luckyRivet: 7, fireBucket: 4, gunOil: 6, cupholder: 5, swerveBell: 4, busyBee: n <= 4 ? 7 : 4, penPal: 2,
-    scrapMagnet: 3, autopilot: n <= 2 ? 5 : 2, patchDrone: n <= 3 ? 6 : 3, echoChamber: 5, tuningFork: 5, hatTrick: 6,
-    hotStreak: 4, hoarder: 4, fireDrill: 3, closeShave: 3, bigBattery: 9, mirrorLine: 6, fullHouse: 6, furnace: 4,
-  };
-  let v = base[part];
-  if (b.p.shop === "synergy") {
-    const pw = { hit: 0, dodge: 0, repair: 0, delivery: 0 };
-    for (const c of s.crew) { pw.hit += c.stats.power.hit; pw.dodge += c.stats.power.dodge; pw.repair += c.stats.power.repair; pw.delivery += c.stats.power.delivery; }
-    const total = pw.hit + pw.dodge + pw.repair + pw.delivery + 1;
-    if (part === "gunOil") v += 6 * pw.hit / total;
-    if (part === "fireBucket") v += 6 * pw.repair / total;
-    if (part === "swerveBell") v += 6 * pw.dodge / total;
-    if (part === "cupholder") v += 5 * pw.delivery / total;
-    if (part === "echoChamber" && s.parts.some((p) => p && p !== "echoChamber")) v += 2;
-    if (part === "hatTrick" && pw.repair > 0 && pw.delivery > 0) v += 2;
-    if (s.parts.includes(part) && (part === "luckyRivet" || part === "sparkPlug")) v -= 1;
-  }
-  return v;
-}
-
-function shopInput(s: GameState, b: Brain, c: Crew): Input {
-  const shop = s.shop!;
-  // Choose a goal a moment after opening (only the first bot shops; the rest go ready).
-  const shopper = b.crew === Math.min(...s.crew.filter((x) => x.control === "human").map((x) => x.id), b.crew);
-  const readyIdx = shop.items.findIndex((x) => x.kind === "ready");
-  if (shop.t < 1.5) { b.shopGoal = -1; b.think = 0; return IDLE; }
-  // Decide what to buy now and then (a person doesn't change their mind every frame).
-  if (shopper && shop.t > 2 && (b.think -= T.dt) <= 0) {
-    b.think = 1.2 + rand(b);
-    b.shopGoal = shopGoal(s, b);
-  }
-  if (b.shopGoal >= 0 && !canBuy(s, shop.items[b.shopGoal])) b.shopGoal = -1;
-  const goal = shopper && b.shopGoal >= 0 ? b.shopGoal : readyIdx;
-  if (goal === readyIdx && shop.ready[b.crew]) return IDLE;
-  const it = shop.items[goal];
-  const dx = it.x - c.pointer.x, dy = it.y - c.pointer.y, d = Math.hypot(dx, dy);
-  if (d > 0.04 || shop.over[b.crew] !== goal) {
-    const k = Math.min(1, d / 0.1);
-    return { sx: (dx / (d || 1)) * k, sy: (dy / (d || 1)) * k, btn: false, shout: false };
-  }
-  // Holding: a buy, or Ready. Release after it lands (hold goes negative), then press again.
-  return { sx: 0, sy: 0, btn: shop.hold[b.crew] >= 0, shout: false };
-}
-
-/** The item this bot wants to buy next, or -1. */
-function shopGoal(s: GameState, b: Brain): number {
-  const shop = s.shop!, ship = s.ship;
-  const items = shop.items;
-  const find = (k: ShopItem["kind"]) => items.findIndex((x) => x.kind === k && canBuy(s, x));
-  if (shop.kind === "port") {
-    const fuel = find("fuel");
-    if (fuel >= 0 && ship.fuel < 2 && (b.level !== "easy" || rand(b) < 0.5)) return fuel;
-    const rep = find("repair");
-    if (rep >= 0 && ship.hull < ship.maxHull * (b.level === "toddler" ? 1 : 0.8)) return rep;
-  }
-  const affordable = items.map((x, i) => [x, i] as const).filter(([x]) => x.kind === "part" && canBuy(s, x));
-  if (!affordable.length) return -1;
-  if (b.p.shop === "random") {
-    if (b.level === "easy" && rand(b) < 0.5 && s.parts.indexOf(null) < 0) return -1;
-    return affordable[Math.floor(rand(b) * affordable.length)][1];
-  }
-  // Value shoppers: best value per the table; only replace a worse part when the line is full.
-  let bi = -1, bv = 0;
-  for (const [x, i] of affordable) {
-    if (x.kind !== "part") continue;
-    const v = partValue(s, b, x.part) - (shop.kind === "port" && ship.hull < ship.maxHull * 0.6 ? 2 : 0);
-    if (v > bv) { bv = v; bi = i; }
-  }
-  if (bi < 0) return -1;
-  if (s.parts.indexOf(null) < 0) {
-    const worst = Math.min(...s.parts.map((p) => (p ? partValue(s, b, p) : 0)));
-    if (bv < worst + 2) return -1;
-  }
-  // Keep a little scrap for interest and fuel (Hard thinks ahead).
-  const it = items[bi];
-  if (b.p.shop === "synergy" && s.ship.scrap - it.price < 2 && bv < 6) return -1;
-  return bi;
-}
+// ------------------------------------------------------------------ fork
 
 function forkInput(s: GameState, b: Brain): Input {
   const f = s.fork!;
@@ -764,3 +859,42 @@ function forkInput(s: GameState, b: Brain): Input {
 
 /** A part's display name (for reports). */
 export const partName = (p: PartId) => PARTS[p].name;
+
+// ------------------------------------------------------------------ review: skip ahead
+
+export type SkipTarget = "build" | "system1" | "break" | "system2" | "port" | "boss" | "moth";
+
+/**
+ * Fast-forward a game to a point in the run with bots playing every seat (people's seats too),
+ * for reviewing the TV. Returns false if the run ended first. Deterministic for a given seed.
+ *   build   the starter-kit build break         system1  just arrived in system 1
+ *   break   the build break after system 1      system2  just arrived in system 2
+ *   port    the port (a build break)            boss     just arrived in the Moth's system
+ *   moth    the Moth has just arrived
+ */
+export function skipTo(s: GameState, where: SkipTarget, seed = 1, maxSeconds = 1200): boolean {
+  const team = makeTeam(s, seed, s.crew.map((c) => c.id), "normal");
+  if (s.phase === "lobby") {
+    // (Avoid importing flow.ts here: hold the button for the lobby's start instead.)
+    for (let i = 0; i < 100 && s.phase === "lobby"; i++) step(s, s.crew.map(() => press));
+  }
+  const done = (): boolean => {
+    const ph: Phase = s.phase;
+    const kind = s.build?.kind;
+    switch (where) {
+      case "build": return ph === "build" && kind === "kit";
+      case "system1": return ph === "system" && s.stop?.index === 1;
+      case "break": return ph === "build" && kind === "break";
+      case "system2": return ph === "system" && s.stop?.index === 2;
+      case "port": return ph === "build" && kind === "port";
+      case "boss": return ph === "system" && s.stop?.system === "boss";
+      case "moth": return ph === "system" && !!s.moth?.here;
+    }
+  };
+  for (let i = 0; i < maxSeconds * 60; i++) {
+    if (done()) return true;
+    if (s.phase === "won" || s.phase === "lost") return false;
+    step(s, teamInputs(s, team));
+  }
+  return done();
+}

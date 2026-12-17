@@ -1,15 +1,57 @@
 // Everything the game state holds, for the renderer (TV), the phones, the bots and the runner.
 //
-// Conventions (see layout.ts):
-// - Positions are layout pixels in the 1920x1080 TV frame, y DOWN the screen; 50 px = 1 m.
-//   Everything outside the ship (enemies, rocks, shots, the moth) is in the same frame: the ship
-//   never moves on screen, space moves past it. `ship.drift` is how far the ship has slid sideways
-//   (for scrolling the stars) and `ship.cruise` is how fast space streams down past it.
-// - Angles are screen angles, atan2(dy, dx): 0 = right, -PI/2 = up (the nose), PI/2 = down.
-// - Times are seconds of game time. Fractions are 0..1.
-// - The state is plain data (no classes, maps or functions), so it can be cloned, hashed,
-//   saved or sent as JSON. The sim mutates it in place each step.
-// - Ids are small integers, unique per kind for the whole run (from `state.nextId`).
+// ============================================================================================
+// RULES v2 (redesign after the first family playtest, 17 Dec 2026). READ THIS FIRST.
+// ============================================================================================
+//
+// TWO COORDINATE FRAMES. Both are layout pixels, 50 px = 1 m, x right, y DOWN, and the ship
+// never turns (its nose always points up the screen), so the two frames differ only by a shift:
+//
+//   SHIP FRAME   the inside of the ship: the floor grid, placed things, crew, boxes, passengers,
+//                damage, beads, the power line. The same frame as rules v1: the ship's middle is
+//                SHIP_CENTER = (880, 540) (grid.ts), so the old 1920x1080 TV frame still holds
+//                the whole ship.
+//   WORLD FRAME  the star system around it: `system.places`, the ship's position `ship.pos`,
+//                enemies, shots, flotsam (floating scrap), the Moth, the Devourer's front. A
+//                system is `system.w` x `system.h` px (about 9600 x 6000: ~5 x 5.5 screens).
+//
+//   world = ship.pos + (shipFrame - SHIP_CENTER)        shipFrame = world - ship.pos + SHIP_CENTER
+//   (grid.ts: toWorld / toShip). The camera follows ship.pos (renderer's job).
+//
+// Angles are screen angles everywhere: atan2(dy, dx), 0 = right, -PI/2 = up. Times are seconds of
+// game time; fractions are 0..1. The state is plain data (no classes, maps or functions): it can
+// be cloned, hashed, saved or sent as JSON. The sim mutates it in place each 60 Hz step.
+//
+// THE LOOP: lobby -> launch -> build (starter kit) -> system 1 -> jump -> build -> fork ->
+//   system 2 -> jump -> build at the port -> fork -> system 3 (the Lantern Moth arrives) -> won/lost.
+//   `phase` says which. In a "system" the crew fly around, visit places, make power; when the
+//   jump gauge is full the lever glows and holding it jumps. The Devourer's dark front sweeps
+//   across the system; if it reaches the ship it bites a little hull and you jump anyway (in the
+//   boss system it ends the run).
+//
+// WHAT TO DRAW, by phase (the renderer's checklist):
+//   always   grid (GRID / tileKind in grid.ts: walls, floor, the pad, the power line),
+//            `things` (placed stuff, ship frame), `crew` (+ carryBox, helper, placeTile),
+//            `boxes` (ship frame), `items` (dropped shells/patches/snacks), `ship.hull`/`scrap`.
+//   build    `build` (what kind of break, free picks left, who's ready), boxes on the pad with
+//            prices (`box.price`, `box.state`), each crew's ghost tile (`crew.placeTile`).
+//            `system` and `stop` are null here (the ship sits in the dark between systems).
+//   system   `system` (places, star, the front), `ship.pos`/`vel` (camera), `enemies`, `shots`,
+//            `flotsam`, `moth`, `passengers`, `damage`, `beads`/`core`/`surge`/`jump` (power),
+//            `devourer.dist` (how far the front is from the ship, px and seconds).
+//   jump     the jump flash (phaseTime 0..T.jumpTime).
+//   fork     `fork` (lanes and the nose, as v1) and `map`.
+//   won/lost `log` for the logbook card.
+//
+// EXCITEMENT: `events` (one tick's worth) include "bigSurge", "jump", "bigHaul", "placeDone",
+// "pirateDown", "whaleSong", "placed", "frontNear": celebrate them (camera push, sound, buzz).
+//
+// CLARITY: every thing and damage has `needsYou` (pulse it); every crew member has `helper`, the
+// most useful job for them right now (an optional arrow from them to it).
+//
+// DEPRECATED fields (marked @deprecated) are kept only so the v1 renderer still compiles; the
+// sim keeps them roughly in sync but nothing new should read them.
+// ============================================================================================
 
 import type { PartId } from "./parts.ts";
 
@@ -22,37 +64,49 @@ export interface Vec { x: number; y: number }
 export type PowerKind = "hit" | "dodge" | "repair" | "delivery" | "tune" | "catch" | "clutch";
 export const POWER_KINDS: readonly PowerKind[] = ["hit", "dodge", "repair", "delivery", "tune", "catch", "clutch"];
 
-/** Phases of a run, in order: lobby -> launch -> stop -> jump -> shop -> fork -> stop ... -> won/lost.
- *  A port is a `port` phase instead of a `stop`; the boss is a `stop` whose `stop.kind` is "boss". */
-export type Phase = "lobby" | "launch" | "stop" | "jump" | "shop" | "fork" | "port" | "won" | "lost";
+/**
+ * Phases of a run, in order: lobby -> launch -> build -> system -> jump -> build -> fork ->
+ * system ... -> won / lost. ("stop", "shop" and "port" are v1 names, never used now.)
+ */
+export type Phase = "lobby" | "launch" | "build" | "system" | "jump" | "fork" | "won" | "lost"
+  | /** @deprecated v1 */ "stop" | /** @deprecated v1 */ "shop" | /** @deprecated v1 */ "port";
 
-/** What a map node is. */
+/** What a star system holds (the map strip's icon and the places in it). */
+export type SystemKind = "calm" | "pirate" | "nebula" | "port" | "boss";
+
+/** @deprecated v1 map-node kinds; `MapNode.kind` still carries one (calm->ferry, pirate->combat,
+ *  nebula->hazard). Use `MapNode.system`. */
 export type StopKind = "combat" | "hazard" | "ferry" | "port" | "boss";
 
-/** Stations and work spots. `repairs` stands for all damage sites when counting heat. */
+/** Station ids of v1 (`stations`). @deprecated: use `things`. */
 export type StationId = "helm" | "gun" | "crank" | "core" | "lever" | "ammo" | "crates" | "hatch" | "patches" | "snacks"
   | "sockets" | "repairs";
 export const STATION_IDS: readonly StationId[] =
   ["helm", "gun", "crank", "core", "lever", "ammo", "crates", "hatch", "patches", "snacks", "sockets", "repairs"];
 
-/** The two stations you take with a tap (your stick then drives them). */
+/** The two kinds of station you take with a tap (your stick then drives them). */
 export type StickStation = "helm" | "gun";
 
-/** The four power-cell sockets. A cell in a socket powers that system (see `Ship`). */
+/** @deprecated v1 power-cell sockets. In v2 a "socket" is a placed thing (see Thing). */
 export type SocketId = "guns" | "shields" | "engines" | "lamps";
 export const SOCKET_IDS: readonly SocketId[] = ["guns", "shields", "engines", "lamps"];
 
-/** Things a crew member can carry (one at a time, 20% slower). */
+/** Small things a crew member can carry in their hands (one at a time). Boxes are separate
+ *  (`Crew.carryBox`). "cell" is v1 only. */
 export type ItemKind = "shells" | "patch" | "snack" | "cell";
 
-/** What the phone's big button shows right now (see `buttonIcon` in crew.ts). The first eight
- *  exist in src/three/icons.ts; the rest are new and need drawing. */
+/** What the phone's big button shows (v1 icon set, unchanged so the phone still compiles).
+ *  v2 adds `ButtonAction` (contextOf in crew.ts) for the finer meaning. */
 export type ButtonIcon =
   | "hand" | "crate" | "gun" | "wheel" | "crank" | "bolt" | "lever" | "shells"
   | "patch" | "snack" | "cell" | "cart" | "ready" | "fire" | "weld" | "wrench" | "hatch" | "none";
 
-/** Bot skill. Toddler is for the runner (design §16); Easy/Normal/Hard are the lobby choices
- *  (roughly the design's Casual / Good / Expert). */
+/** What the button does right now, in words (for the phone app and the helper). */
+export type ButtonAction =
+  | "none" | "take-helm" | "take-gun" | "steer" | "aim" | "load" | "serve" | "return" | "drop" | "pick-item" | "grab"
+  | "crank" | "surge" | "lever" | "hatch" | "fire" | "weld" | "fix" | "prise"
+  | "pick-box" | "buy" | "place" | "drop-box" | "pick-up-thing";
+
 export type BotLevel = "toddler" | "easy" | "normal" | "hard";
 
 /** Exactly what a phone sends each tick for one crew member. Bots produce the same thing. */
@@ -63,42 +117,185 @@ export interface Input {
   btn: boolean;
   /** Shout is pressed (an edge: true on the tick it was pressed). */
   shout: boolean;
-  /** The phone's Ready button between stops (an edge: true on the tick it was tapped). Toggles
-   *  this crew member's ready mark in the shop, the same as holding on the Ready item. */
+  /** The phone's Ready button (an edge: true on the tick it was tapped). Toggles this crew
+   *  member's Ready in a build break. */
   ready?: boolean;
 }
 export const NO_INPUT: Input = { sx: 0, sy: 0, btn: false, shout: false };
 
+// ------------------------------------------------------------------ the floor grid and placed things
+
+/**
+ * What each grid tile is (grid.ts GRID; fixed for the run in sector 1):
+ * - "wall": the hull. Guns and hatches go on wall tiles that face space (`wallFacing` != null).
+ * - "floor": walkable; floor things go here.
+ * - "pad": the delivery pad (floor) where offered boxes appear; nothing can be placed on it.
+ * - "line": the power line (floor) from the Core up to the helm; only parts go here, and a part
+ *   on it blocks the tile. Surges pass the line tiles from the Core upward.
+ * - "space": outside the ship.
+ */
+export type TileKind = "space" | "wall" | "floor" | "pad" | "line";
+
+/** Things the crew place (and the three fixed ones the ship starts with). */
+export type ThingKind =
+  | "helm" | "core" | "lever" // fixed: the ship starts with these
+  | "gun" | "hatch" // on wall tiles
+  | "crank" | "ammo" | "snacks" | "patches" | "socket" | "lamp" | "bunk" // on floor tiles
+  | "part"; // on power-line tiles
+export const THING_KINDS: readonly ThingKind[] = ["helm", "core", "lever", "gun", "hatch", "crank", "ammo", "snacks", "patches", "socket", "lamp", "bunk", "part"];
+
+/** A gun's state (on Thing.gun for guns). Angles are screen angles = world angles. */
+export interface Gun {
+  /** Barrel angle. */
+  yaw: number;
+  /** Shots left in the loaded shell box; 0 = dry, needs a shell box from an ammo crate. */
+  ammo: number;
+  maxAmmo: number;
+  cooldown: number;
+  /** Fired this tick (muzzle flash). */
+  fired: boolean;
+  /** The gunner's wanted barrel angle and trigger this tick. */
+  want: number;
+  trigger: boolean;
+}
+
+/**
+ * Something placed in the ship (SHIP FRAME). Every floor thing blocks its tile (crew walk around
+ * it and use it from a neighboring tile); wall things sit in the hull and are used from the floor
+ * tile inside them (`ax, ay`). What each does:
+ * - helm: take it (tap); the stick flies the ship, hold to burn. Fixed.
+ * - core: power beads fly to it; hold to send the surge now. Fixed.
+ * - lever: hold to jump once the gauge is full. Fixed, beside the Core.
+ * - gun (wall): take it; the stick aims (outward half only), hold to fire. Needs shell boxes.
+ * - hatch (wall): hold to catch floating scrap in reach outside, take a pod's passenger aboard,
+ *   dock with a trader, or drop a passenger off at their planet.
+ * - crank: hold to bring the reactor needle back into the green (Tune power).
+ * - ammo: grab a shell box (carry it to a gun and tap to load).
+ * - snacks: grab a snack (carry it to a passenger who wants one).
+ * - patches: grab a patch plate (welds a breach 3x faster, double Repair power).
+ * - socket: a power cell in a socket boosts the things on the 8 tiles around it (gun fires 1.5x,
+ *   helm flies 1.25x, hatch reaches 1.5x, lamp shines further). Its cell goes dark when the
+ *   reactor has been out of the green too long (`dark`).
+ * - lamp: lights the tiles around it (work in the dark goes at full speed near a lamp), and
+ *   lets you see further outside.
+ * - bunk: a passenger seat (passengers on a bunk tip +1).
+ * - part: a power-line part (`part`), acts on every surge passing it.
+ */
+export interface Thing {
+  id: number;
+  kind: ThingKind;
+  /** Grid tile (column, row) it stands on. */
+  tx: number; ty: number;
+  /** Its tile's center (SHIP FRAME). */
+  x: number; y: number;
+  /** Wall things: which way they face out (screen angle). Others: -PI/2. */
+  facing: number;
+  /** Where crew stand to use it (SHIP FRAME): wall things: the floor tile just inside; the helm:
+   *  the seat tile below it; others: (x, y) (use from any neighboring tile). */
+  ax: number; ay: number;
+  /** Fixed things (helm, core, lever) can't be picked up. */
+  fixed: boolean;
+  /** Parts: which part. */
+  part: PartId | null;
+  /** Parts: slot on the power line (0 = nearest the Core). */
+  slot: number;
+  /** Guns only. */
+  gun: Gun | null;
+  /** A socket's cell has gone dark (reactor too hot too long); sockets only. */
+  dark: boolean;
+  /** A lit socket is next to it (boosted). */
+  powered: boolean;
+  /** Crew using it this tick (the taker of a helm/gun, or whoever holds its job). */
+  user: number | null;
+  /** Progress of the job in hand, 0..1 (lever pull, hatch work, Core hold, crank toward a bead). */
+  progress: number;
+  /** A short has knocked it out: it does nothing until fixed. */
+  shorted: boolean;
+  /** How much it matters right now 0..1, and hot = heat >= 0.5. */
+  heat: number;
+  hot: boolean;
+  /** Pulse it: it matters right now and nobody is on it. */
+  needsYou: boolean;
+}
+
+/**
+ * A box: something new for the ship, or a placed thing picked up to move it (SHIP FRAME).
+ * - "offered": on the delivery pad (build break) or brought by a trader. Tap to take a free pick
+ *   (`build.freeLeft` > 0), otherwise hold the button `T.buyHold` s on it to buy it for `price`
+ *   scrap (`buy` is the ring, 0..1).
+ * - "owned": yours: carry it (tap) and tap again facing a free tile to place it (crew.placeTile
+ *   shows where), or it waits on the floor. Owned boxes left at the end of a build break are
+ *   placed automatically on a sensible tile.
+ */
+export interface Box {
+  id: number;
+  /** What's inside. "repair" is a port/trader offer that mends the hull when bought (no placing). */
+  item: ThingKind | "repair";
+  part: PartId | null;
+  price: number;
+  state: "offered" | "owned";
+  /** Where it came from: the starter kit, a build-break offer, a trader, or a thing picked up. */
+  from: "kit" | "offer" | "trader" | "moved";
+  x: number; y: number;
+  carriedBy: number | null;
+  /** A thing picked up to move keeps its id here (so it's the same thing when put down). */
+  thing: number | null;
+  /** Hold-to-buy progress 0..1. */
+  buy: number;
+  /** Trader wares: the trader place's id. */
+  trader: number;
+}
+
+/** The current build break (between systems, untimed, like PlateUp's night). */
+export interface Build {
+  /** kit: before system 1 (the starter kit, all free); break: after a system; port: at the port
+   *  (more offers, a hull repair offer). */
+  kind: "kit" | "break" | "port";
+  /** Free picks left (tap an offered box to take it free). */
+  freeLeft: number;
+  /** Per crew: ready (the phone's Ready button). Ends when every person is ready. */
+  ready: boolean[];
+  t: number;
+}
+
 // ------------------------------------------------------------------ crew
 
-/** A hold job a crew member is working (button held, standing still). */
 export type JobKind = "crank" | "core" | "lever" | "crack" | "hatch" | "fire" | "breach" | "short" | "ready";
 export interface Job {
   kind: JobKind;
-  /** Damage id for fire/breach/short (or the enemy's id when prising). */
+  /** Damage id for fire/breach/short; enemy id when prising; box id for buy; the thing's id for station jobs. */
   id: number;
-  /** Prising a latched leech or larva off the hull from inside: then `kind` is "short" (a
-   *  wrench job, so code that maps job kinds needs no new case) and `id` is the enemy's id. */
+  /** Prising a latched larva off the hull from inside ("short" job on an enemy id). */
   prise?: true;
 }
 
+/** The most useful job for a crew member right now (an optional helper arrow from them to it). */
+export type HelperKind = "helm" | "gun" | "hatch" | "crank" | "ammo" | "load" | "snack" | "serve" | "repair" | "patch"
+  | "lever" | "core" | "prise" | "box" | "place" | "buy" | "ready";
+export interface Helper {
+  kind: HelperKind;
+  /** Where to go (SHIP FRAME): the thing, damage, box, passenger or tile. */
+  x: number; y: number;
+  thing: number | null;
+}
+
 export interface CrewStats {
-  /** Power made, by kind (base values of beads this crew member made). */
   power: Record<PowerKind, number>;
   beads: number;
-  /** Seconds in action phases (stops and the boss), and seconds of those spent busy. */
   activeTime: number;
   busyTime: number;
-  /** Current idle stretch and the longest one (action phases only). */
   idleNow: number;
+  /** Seconds since this crew member last worked, carried something or held a station that needed
+   *  them (walking doesn't count). Drives the idle-hands chores. */
+  lull: number;
   longestIdle: number;
   kills: number;
   repairs: number;
   served: number;
-  /** Floating scrap caught at the hatch. */
   catches: number;
-  /** Two-person jobs finished (each partner counts one). */
   clutches: number;
+  /** Things placed in build breaks. */
+  placed: number;
 }
 
 export interface Crew {
@@ -110,437 +307,458 @@ export interface Crew {
    *  bots "human" because they stand in for players. */
   control: "human" | "bot";
   botLevel: BotLevel | null;
+  /** SHIP FRAME. */
   x: number; y: number;
-  /** Facing angle (screen angle). */
   facing: number;
-  /** Moving this tick. */
   walking: boolean;
+  /** Small thing in hand (shells, patch, snack). */
   carrying: ItemKind | null;
-  /** When carrying a cell: which one. */
+  /** A box in hand (Box id), or null. Hands hold one thing: a box or an item. */
+  carryBox: number | null;
+  /** @deprecated v1 power cells. Always null. */
   carryCell: number | null;
-  /** The stick station this crew member has taken, if any. */
+  /** The kind of stick station taken, and which thing it is. */
   station: StickStation | null;
-  /** The hold job being worked (button held), if any. */
+  stationThing: number | null;
   job: Job | null;
-  /** Made progress on something this tick (a hold job, firing, steering against something). */
+  /** The box (id) this crew member is buying by holding the button (its progress is `Box.buy`), or null. */
+  buying: number | null;
+  /** Made progress on something this tick. */
   working: boolean;
-  /** Shout hop: height above the floor (px) and its vertical speed. */
   hop: number; hopV: number;
-  /** Seconds since the last Shout (for a babble bubble); large when they haven't shouted. */
   sinceShout: number;
-  /** Button bookkeeping for tap/hold. */
   btnPrev: boolean; btnHeld: number; tookThisPress: boolean;
-  /** Shop and fork pointer, in shelf space (0..1 each way) or as the stick pull. */
+  /** Fork pointer (the stick pull), as v1. */
   pointer: Vec;
+  /** Carrying a box: the tile a tap would place it on (the ghost), and whether that's allowed. */
+  placeTile: { tx: number; ty: number; ok: boolean } | null;
+  /** What the button does right now (also on the phone). */
+  action: ButtonAction;
+  /** The most useful job for them now (helper arrow), or null. */
+  helper: Helper | null;
   stats: CrewStats;
-}
-
-// ------------------------------------------------------------------ stations, cells, items
-
-export interface Station {
-  id: StationId;
-  /** Where it is drawn / where its heat glow goes. */
-  x: number; y: number;
-  /** How much it matters right now, 0..1. `hot` = heat >= 0.5 (the director counts these). */
-  heat: number;
-  hot: boolean;
-  /** Crew using it: the taker of a stick station, or whoever works its hold job this tick. */
-  user: number | null;
-  /** Progress of the job in hand, 0..1 (lever pull, hatch opening, crate cracking, Core hold). */
-  progress: number;
-  /** A short has knocked it out (crank, gun, helm, hatch, core): it does nothing until fixed. */
-  shorted: boolean;
-}
-
-export interface Socket {
-  id: SocketId;
-  x: number; y: number;
-  /** The cell sitting in it, or null. */
-  cell: number | null;
-}
-
-export interface Cell {
-  id: number;
-  socket: SocketId | null;
-  /** Crew carrying it, or null. */
-  carriedBy: number | null;
-  /** Position (socket, floor or carrier). */
-  x: number; y: number;
-  /** Gone dark because the reactor ran hot too long: powers nothing until the needle is green. */
-  dark: boolean;
-}
-
-/** Something lying on the floor (dropped). Cells on the floor are in `cells` instead. */
-export interface FloorItem { id: number; kind: Exclude<ItemKind, "cell">; x: number; y: number }
-
-// ------------------------------------------------------------------ power
-
-/** A bead of power flying from where it was made to the Core. */
-export interface Bead {
-  id: number;
-  kind: PowerKind;
-  /** Base value (design §6.1, after Close Shave doubling). */
-  value: number;
-  /** Crew index who made it, or -1 for automation / the ship. */
-  maker: number;
-  fromX: number; fromY: number;
-  /** Flight progress 0..1; it joins the Core's bank at 1. */
-  t: number;
-}
-
-/** Power waiting in the Core for the next surge. */
-export interface Banked { kind: PowerKind; value: number; maker: number }
-
-export interface Core {
-  bank: Banked[];
-  /** Seconds since the last surge left. */
-  sinceSurge: number;
-  /** It surges by itself when sinceSurge reaches this (15 s, 25 s if someone is minding it, or
-   *  with Big Dumb Battery). */
-  autoAt: number;
-  /** How much base power the Core holds. When the bank's power (sum of `bank[].value`) reaches
-   *  this, the Core is full and surges by itself. Draw fullness as bank power / cap. */
-  cap: number;
-}
-
-/** One part's moment as a surge passes it. */
-export interface SurgeStep {
-  slot: number;
-  part: PartId;
-  /** Power and boost right after this part acted (the surge swells by these). */
-  power: number;
-  boost: number;
-  /** False if the part had nothing to do this time (it still lights, dimly). */
-  active: boolean;
-}
-
-/** A surge travelling up the power line from the Core to the jump drive. */
-export interface Surge {
-  id: number;
-  /** 0 at the Core, 1 at the jump drive; part i fires when t passes its slot's place on the line. */
-  t: number;
-  /** Seconds the whole trip takes. */
-  dur: number;
-  kinds: PowerKind[];
-  /** Bead counts and base power per kind. */
-  counts: Record<PowerKind, number>;
-  basePower: number;
-  /** Boost from mixing kinds, before parts. */
-  baseBoost: number;
-  steps: SurgeStep[];
-  /** How many steps the surge has passed so far (the TV lights parts 0..reached-1). */
-  reached: number;
-  power: number;
-  boost: number;
-  /** power x boost: what lands in the jump gauge (or the Lance). */
-  total: number;
-  /** In a boss fight: the Lance fires into her when it lands, x2 if her eyes are open then. */
-  lance: boolean;
-}
-
-export interface JumpDrive {
-  /** Power landed this stop. In the boss fight: damage dealt (so the gauge is her HP, reversed). */
-  gauge: number;
-  /** Power the jump needs (boss: her max HP). */
-  target: number;
-  /** gauge >= target: the lever glows. */
-  full: boolean;
 }
 
 // ------------------------------------------------------------------ the ship
 
-export interface Gun {
-  /** Barrel angle (screen angle). */
-  yaw: number;
-  /** Shots left in the loaded shell box; 0 = dry, needs a shell box from the ammo crate. */
-  ammo: number;
-  maxAmmo: number;
-  /** Seconds until it can fire again. */
-  cooldown: number;
-  /** Fired this tick (muzzle flash). */
-  fired: boolean;
-  /** The gunner's wanted barrel angle and trigger this tick (set from the gunner's input). */
-  want: number;
-  trigger: boolean;
-}
-
 export interface Ship {
   hull: number;
   maxHull: number;
-  fuel: number;
   scrap: number;
-  /** Sideways speed (px/s, + = right) and total sideways slide (px). */
-  vx: number;
-  drift: number;
-  /** How fast space streams down past the ship (px/s). */
-  cruise: number;
-  /** This tick's helm stick (-1..1 sideways; 0 when no one is at the helm). */
-  steer: number;
+  /** WORLD FRAME: where the ship's middle (SHIP_CENTER) is in the system, and its velocity (px/s). */
+  pos: Vec;
+  vel: Vec;
+  /** The helm's stick this tick (-1..1 each way; 0,0 when nobody's at the helm). */
+  stick: Vec;
   /** The helm is holding the button (engines burning hard). */
   burning: boolean;
-  /** Salvage crates in the pile, ready to crack open (each makes Delivery power). */
-  crates: number;
-  /** Heavy crates in the pile (bigger crews; brought by pods): a two-person job. Two crew must
-   *  hold at the crates together to crack one; both make Delivery and Clutch power. They're
-   *  cracked after the ordinary crates. Draw them as bigger, banded crates beside the pile. */
-  heavyCrates: number;
-  gun: Gun;
-  /** The reactor needle: 0 = calm, 1 = pinned. Green below `T.needleGreen`. */
+  /** Engines' effort this tick, 0..1 (for the exhaust glow; heats the reactor). */
+  thrust: number;
+  /** The reactor needle: 0 = calm, 1 = pinned. Green below T.needleGreen, red from T.needleRed
+   *  (engines sputter). */
   needle: number;
-  /** Seconds the needle has been out of the green (a cell goes dark at 40 s). */
+  /** Seconds out of the green (socket cells go dark at T.needleDarkAfter). */
   needleHot: number;
-  /** Shield charge 0..1; with a cell in Shields, a full charge blocks one hit. */
-  shield: number;
-  /** How far from the ship center threats can be seen (px). Wider with a cell in Lamps. */
+  /** How far outside the ship threats can be seen (px, world). */
   sight: number;
-  /** Surges in a row without hull damage (Hot Streak). */
+  /** Inside a nebula place right now (dim lamps, power x1.4). */
+  inNebula: boolean;
   streak: number;
-  /** Power carried over by Overcharge Furnace into the next stop's first surge. */
   furnace: number;
+  /** @deprecated v1: use `things` (guns' `gun`). Copy of the first gun's state. */
+  gun: Gun;
+  /** @deprecated v1 */ fuel: number;
+  /** @deprecated v1: vel.x */ vx: number;
+  /** @deprecated v1 */ drift: number;
+  /** @deprecated v1: speed */ cruise: number;
+  /** @deprecated v1: stick.x */ steer: number;
+  /** @deprecated v1 */ crates: number;
+  /** @deprecated v1 */ heavyCrates: number;
+  /** @deprecated v1 */ shield: number;
 }
 
-// ------------------------------------------------------------------ outside the ship
+/** @deprecated v1 station record (stations[id]); kept in sync from `things` for the old view. */
+export interface Station {
+  id: StationId;
+  x: number; y: number;
+  heat: number;
+  hot: boolean;
+  user: number | null;
+  progress: number;
+  shorted: boolean;
+}
+/** @deprecated v1 */
+export interface Socket { id: SocketId; x: number; y: number; cell: number | null }
+/** @deprecated v1 */
+export interface Cell { id: number; socket: SocketId | null; carriedBy: number | null; x: number; y: number; dark: boolean }
+
+/** Something small lying on the floor (dropped shells, patch, snack). SHIP FRAME. */
+export interface FloorItem { id: number; kind: Exclude<ItemKind, "cell">; x: number; y: number }
+
+// ------------------------------------------------------------------ power (as v1, SHIP FRAME)
+
+/** A bead of power flying from where it was made (SHIP FRAME) to the Core. */
+export interface Bead {
+  id: number;
+  kind: PowerKind;
+  value: number;
+  maker: number;
+  fromX: number; fromY: number;
+  t: number;
+}
+export interface Banked { kind: PowerKind; value: number; maker: number }
+export interface Core {
+  bank: Banked[];
+  sinceSurge: number;
+  autoAt: number;
+  cap: number;
+}
+export interface SurgeStep { slot: number; part: PartId; power: number; boost: number; active: boolean }
+/** A surge travelling up the power line from the Core (t 0) to the helm's jump drive (t 1). */
+export interface Surge {
+  id: number;
+  t: number;
+  dur: number;
+  kinds: PowerKind[];
+  counts: Record<PowerKind, number>;
+  basePower: number;
+  baseBoost: number;
+  steps: SurgeStep[];
+  reached: number;
+  power: number;
+  boost: number;
+  total: number;
+  /** In the boss system once she's here: the Lance fires into her when it lands. */
+  lance: boolean;
+}
+export interface JumpDrive {
+  /** Power landed this system. Boss system: damage dealt to her (the gauge is her HP, reversed). */
+  gauge: number;
+  target: number;
+  full: boolean;
+}
+
+// ------------------------------------------------------------------ the star system (WORLD FRAME)
+
+/** Places to visit in a system (redesign §2). Each has simple rules and a clear "done". */
+export type PlaceKind = "cloud" | "rock" | "pod" | "trader" | "comet" | "whale" | "pirates" | "nebula" | "planet";
+export const PLACE_KINDS: readonly PlaceKind[] = ["cloud", "rock", "pod", "trader", "comet", "whale", "pirates", "nebula", "planet"];
+
+/**
+ * A place in the system (WORLD FRAME). The TV shows each as an icon at the screen edge pointing
+ * to it (and on a small system ring) until it's done or eaten. Rules by kind:
+ * - cloud (scrap cloud): pieces of scrap (`flotsam` with this place id) hang in a ring of radius
+ *   `r`. Fly through slowly with a hatch held open: pieces in reach are caught (Catch power, some
+ *   scrap). Done when every piece is caught.
+ * - rock (ore rock, radius `r`, `hp`): park beside it and shoot it (Hit power). Every few hits an
+ *   ore chunk breaks off and drifts to the ship: catch it at the hatch. Done when it breaks apart.
+ * - pod (distress pod): pull alongside (`T.boardReach` from a hatch, slow) and hold the hatch:
+ *   its passenger comes aboard (`passenger`). Feed them a snack if you have a shelf, then fly to
+ *   the planet they point at (`dest`) and hold the hatch there to drop them off (Delivery power,
+ *   tips). Done when dropped off.
+ * - trader: pull alongside and hold the hatch to dock: it mends some hull and its wares appear as
+ *   boxes on the pad (`Box.trader`); hold on one to buy it. Done once you buy one or fly off.
+ * - comet: flies a long loop (`vel`). Near the ship it sheds sparks (flotsam) along its tail:
+ *   chase it with a hatch open to catch them. Done when it has shed all `count` sparks.
+ * - whale (space whale): swims slowly (`vel`). Fly alongside it at its pace (`pacing`): it hums
+ *   Tune power into the ship and its song fills (`progress`). Done when the song is full.
+ * - pirates: `count` raiders (enemies with this place id) guard `home`. Come near and they chase
+ *   and shoot; shoot them down (Hit power), dodge (Dodge power), or outrun them (they go home
+ *   past `T.raiderLeash`). Done when all are shot down (they drop loot to catch).
+ * - nebula (radius `r`): inside, lamps dim and power goes further (x1.4) but the reactor heats
+ *   faster. Stay inside to soak it up (`progress`); done when full (a burst of power).
+ * - planet: a landmark and a drop-off point for passengers. Never done.
+ */
+export interface Place {
+  id: number;
+  kind: PlaceKind;
+  x: number; y: number;
+  /** Size (px): the body's radius (rock, planet, nebula, cloud spread, trader, whale...). */
+  r: number;
+  /** Moving places (comet, whale): velocity, px/s. */
+  vel: Vec;
+  /** waiting: not visited yet; active: something going on (in progress); done; eaten (the Devourer got it first). */
+  state: "waiting" | "active" | "done" | "eaten";
+  /** 0..1 how far along: cloud/comet catches, rock damage, whale song, nebula soak, pod 0/0.5/1. */
+  progress: number;
+  /** Rock HP left / at full; pirates: raiders left / at full; comet: sparks still to shed / total. */
+  hp: number; maxHp: number;
+  count: number;
+  /** Pieces caught from it so far. */
+  caught: number;
+  /** Pod: the planet place its passenger wants to go to; -1 otherwise. */
+  dest: number;
+  /** Pod: the (first) passenger's id once aboard; -1 otherwise. A pod holds `count` passengers
+   *  (more for bigger crews); it's done when the last of them is dropped off. */
+  passenger: number;
+  /** Pirates: where they guard. Comet/whale: the center of the loop they travel. */
+  home: Vec;
+  /** Comet/whale: angle along their loop (rad), and the loop's radii. */
+  orbit: number; orbitRx: number; orbitRy: number;
+  /** Whale: the ship is pacing alongside right now. Trader: docked. Pirates: chasing. */
+  pacing: boolean;
+  /** Seconds since something last happened here (for timers). */
+  timer: number;
+  /** Planets: a look number (palette/kind) for the renderer. */
+  look: number;
+}
+
+/** The system's star: a big bright body in the middle (bump into it like a planet). */
+export interface Star { x: number; y: number; r: number }
+
+/**
+ * The Devourer as a dark front (WORLD FRAME): everything with x * nx + y * ny < edge is eaten.
+ * It moves `speed` px/s along (nx, ny). Draw it as a dark wall on that side of the line.
+ */
+export interface Front { nx: number; ny: number; edge: number; speed: number }
+
+export interface StarSystem {
+  /** World size (px): x 0..w, y 0..h. */
+  w: number; h: number;
+  kind: SystemKind;
+  star: Star;
+  places: Place[];
+  front: Front;
+  /** Where the ship arrived. */
+  start: Vec;
+  /** The "it's close" moment has been announced. */
+  nearSaid: boolean;
+}
+
+// ------------------------------------------------------------------ outside the ship (WORLD FRAME)
 
 export type EnemyKind = "raider" | "leech" | "larva";
 export interface Enemy {
   id: number;
   kind: EnemyKind;
+  /** WORLD FRAME (latched larvae: their spot on the hull, moving with the ship). */
   x: number; y: number;
   vx: number; vy: number;
   facing: number;
   hp: number; maxHp: number;
-  /** approach: flying in from the ring; orbit: circling and shooting (raiders); latched: stuck
-   *  on the hull and gnawing (leeches, larvae). */
-  mode: "approach" | "orbit" | "latched";
-  /** Where on the hull it latches / is latched. */
+  /** Raiders: guard (at home), chase (after the ship), home (giving up). Larvae: approach, latched.
+   *  "orbit" is v1. */
+  mode: "approach" | "orbit" | "latched" | "guard" | "chase" | "home";
+  /** Latched larvae: where on the hull (SHIP FRAME). */
   latchX: number; latchY: number;
-  /** Raiders: seconds to the next shot; `aiming` is the tell before it (the barrel glows). */
   fireIn: number;
+  /** The tell before a shot (the barrel glows). */
   aiming: boolean;
-  /** Latched: seconds to the next gnaw (makes a breach). */
   gnawIn: number;
-  /** Inside the lamps' reach (bots and aim assist only know about seen things). */
   seen: boolean;
-  /** Seconds since it was last hit (for a flash). */
   hurt: number;
-  /** Where crew stand inside the ship to prise it off once it's latched (most of the hull is
-   *  outside the nose gun's arc), and how far that's got, 0..1 (draw it wobbling loose). */
+  /** Latched larvae: where crew stand inside to prise it off (SHIP FRAME), and progress 0..1. */
   insideX: number; insideY: number;
   prise: number;
+  /** The place it belongs to (pirates), or -1. */
+  place: number;
 }
 
 export interface Shot {
   id: number;
-  /** "ship" shots hurt enemies; "enemy" shots hurt the ship. */
   from: "ship" | "enemy";
+  /** WORLD FRAME. */
   x: number; y: number;
   vx: number; vy: number;
-  /** Seconds left before it fizzles. */
   life: number;
   damage: number;
-  /** Closest it has come to the hull so far (px), for near-miss Dodge power. */
   closest: number;
+  /** Ship shots: the crew member who fired it (-1 none). */
+  by?: number;
 }
 
-export interface Rock {
-  id: number;
-  x: number; y: number;
-  vx: number; vy: number;
-  r: number;
-  hp: number;
-  spin: number;
-  seen: boolean;
-  closest: number;
-}
+/** @deprecated v1 hazard rocks. Always empty. */
+export interface Rock { id: number; x: number; y: number; vx: number; vy: number; r: number; hp: number; spin: number; seen: boolean; closest: number }
 
 /**
- * Floating scrap drifting past the hatch side of the ship (design §3.5 Hatch, §6.1 Catch). It
- * streams down the screen like rocks (and slides with the helm). While a piece is within
- * `T.catchReach` of the hatch's outside point, holding the hatch button pulls it in: Catch power
- * (a white shard), sometimes a scrap; a "salvage" piece also lands a crate on the pile.
- * Pieces nobody catches drift away harmlessly.
+ * Floating stuff to catch at a hatch (WORLD FRAME): scrap (scrap clouds), ore (chunks off an
+ * ore rock), spark (a comet's tail), loot (a downed pirate's). A held-open hatch pulls pieces
+ * near it in; pieces within reach are caught one at a time (Catch power, sometimes scrap).
  */
 export interface Flotsam {
   id: number;
-  /** scrap: a twist of metal; salvage: a small crate with a tag (adds a crate when caught). */
-  kind: "scrap" | "salvage";
+  kind: "scrap" | "salvage" | "ore" | "spark" | "loot";
   x: number; y: number;
   vx: number; vy: number;
-  /** Tumble angle (radians) for drawing. */
   spin: number;
-  /** Within reach of the hatch right now (the hatch glows a little; catchable). */
+  /** Within reach of a hatch right now (catchable). */
   inReach: boolean;
   seen: boolean;
+  /** The place it came from (-1 none). */
+  place: number;
+  /** Seconds left before it fades (sparks, loot); Infinity-like 9999 for cloud scrap. */
+  life: number;
 }
 
-/** Something docked or docking at the hatch. */
-export interface Dock {
-  kind: "pod" | "shuttle";
-  /** 0..1 how far it has come in; 1 = docked and waiting for someone to open the hatch. */
-  arrive: number;
-  /** Shuttles: passengers aboard waiting to board us. */
-  passengers: number;
-  /** Shuttles that come back for drop-offs. */
-  pickup: boolean;
-  /** Seconds it waits before giving up and leaving. */
-  waitLeft: number;
-}
+/** @deprecated v1 docking shuttles/pods. Always null. */
+export interface Dock { kind: "pod" | "shuttle"; arrive: number; passengers: number; pickup: boolean; waitLeft: number }
 
 export type DamageKind = "fire" | "breach" | "short";
+/** A problem inside (SHIP FRAME). Every one is a one-person job. */
 export interface Damage {
   id: number;
   kind: DamageKind;
   x: number; y: number;
+  /** @deprecated v1 rooms ("cockpit" above the hold). */
   room: "cockpit" | "hold";
-  /** Repair progress 0..1. */
   progress: number;
-  /** Breaches: a patch plate has been put on it (now hold to weld). */
+  /** @deprecated v1 (patch plates now speed a weld instead). */
   plated: boolean;
-  /** Shorts: the station it knocked out. */
+  /** Shorts: the thing it knocked out (`thing`), and v1's station id. */
+  thing: number;
   station: StationId | null;
-  /** Fires: seconds until it spreads. */
   spreadIn: number;
   age: number;
-  /** Hands it takes: 1, or 2 for a big breach (bigger crews): after the patch plate goes on,
-   *  two crew must hold the weld at the same time; both make Clutch power. Draw it bigger, with
-   *  two weld marks. */
+  /** Always 1 now (every problem is a one-person job). */
   hands: 1 | 2;
-  /** Crew holding the button on it this tick (so a two-hand job can show "one more!"). */
+  /** A chore for idle hands (makes only a little Repair power when fixed: T.choreRepair). */
+  chore?: boolean;
   holders: number;
+  /** Pulse it (nobody is on it yet). */
+  needsYou: boolean;
 }
 
+/** A passenger from a distress pod (SHIP FRAME inside). */
 export interface Passenger {
   id: number;
-  /** Species index (for Pen Pal Antenna and the look) and a generated name. */
   species: number;
   name: string;
   x: number; y: number;
+  /** Where they sit or stand (SHIP FRAME), and the bunk thing id if on one (-1 otherwise). */
+  seatX: number; seatY: number; bunk: number;
+  /** @deprecated v1 seat index. */
   seat: number;
-  /** boarding: walking in from the hatch; seated: in a seat; leaving: walking out. */
+  /** boarding: walking in from the hatch; seated; leaving (being dropped off); gone. */
   mode: "boarding" | "seated" | "leaving" | "gone";
-  /** What they want right now (an icon over their head). */
+  /** What they want right now (an icon over their head): a snack, or to be dropped off at `dest`. */
   want: "snack" | "dropoff" | null;
-  /** 0..1 patience left for the current want; at 0 they turn grumpy. */
+  /** The planet place they want to go to (it shows where to fly). */
+  dest: number;
+  /** The pod place they came from. */
+  pod: number;
   patience: number;
   happy: boolean;
-  /** Seconds of riding left before they want to be dropped off. */
-  rideLeft: number;
-  /** Seconds until they get peckish again and want another snack (-1: they won't). */
-  hungryIn: number;
+  fed: boolean;
+  /** Seconds since boarding. */
+  aboard: number;
+  /** @deprecated v1 */ rideLeft: number;
+  /** @deprecated v1 */ hungryIn: number;
 }
 
-// ------------------------------------------------------------------ the boss
+// ------------------------------------------------------------------ the boss (WORLD FRAME)
 
 export type MothAttack = "gust" | "lunge" | "dust" | "larvae" | "grab";
 export interface Moth {
+  /** WORLD FRAME. She stays around the ship. */
   x: number; y: number;
   facing: number;
-  /** Angle of her circling around the ship. */
   orbit: number;
   hp: number; maxHp: number;
   phase: 1 | 2 | 3;
-  /** The attack in progress: `tell` (wings fold, shimmer...), then `active`. */
   attack: { kind: MothAttack; stage: "tell" | "active"; t: number; dur: number; dir: number; slip: number } | null;
   nextAttackIn: number;
-  /** Seconds her eyes stay open: the x2 window for the Lance. */
   eyesOpen: number;
-  /** Grab in progress: progress 0..1 of cutting free (helm burning + someone at the hatch). */
   grab: { progress: number; t: number } | null;
-  /** Seconds each room stays dark from her dust. */
+  /** Seconds her dust darkens the ship (work is slow away from lamps). */
+  dust: number;
+  /** @deprecated v1 rooms; both equal `dust`. */
   dark: { cockpit: number; hold: number };
+  /** She's arrived (before that she's off in the dark). */
+  here: boolean;
 }
 
-// ------------------------------------------------------------------ map, shop, fork
+// ------------------------------------------------------------------ map and fork
 
 export interface MapNode {
   id: number;
-  /** Column (0 = first stop, last = boss) and lane (row) for drawing the strip. */
   col: number; lane: number;
+  /** What the system holds. */
+  system: SystemKind;
+  /** @deprecated v1 kind (calm->ferry, pirate->combat, nebula->hazard). */
   kind: StopKind;
-  /** Jump target for stops; boss HP for the boss; 0 for ports. */
+  /** Jump target (boss: her HP; port: 0), before the crew factor. */
   target: number;
-  /** Devourer time at this stop (s). 0 for ports. */
-  time: number;
-  /** Nodes in the next column this connects to. */
+  /** @deprecated v1 */ time: number;
   next: number[];
 }
 export interface SectorMap { nodes: MapNode[]; current: number; visited: number[] }
 
+/** @deprecated v1 shop shelf; always null in v2 (boxes on the pad replace it). */
 export type ShopItem =
   | { kind: "part"; part: PartId; price: number; sold: boolean; x: number; y: number }
   | { kind: "repair"; price: number; amount: number; sold: boolean; x: number; y: number }
   | { kind: "fuel"; price: number; sold: boolean; x: number; y: number }
   | { kind: "reroll"; price: number; sold: boolean; x: number; y: number }
   | { kind: "ready"; price: 0; sold: boolean; x: number; y: number };
-
+/** @deprecated v1 */
 export interface Shop {
-  /** shelf: the hyperspace shelf (3 parts). port: 6 parts plus repair and fuel, untimed. */
   kind: "shelf" | "port";
   items: ShopItem[];
-  /** Per crew: the item the pointer rests on (-1 none) and how long they've held on it (s).
-   *  Pointers themselves are crew[i].pointer. */
   over: number[];
   hold: number[];
   ready: boolean[];
-  /** Shelf only: seconds left once half the crew is ready (null before that). */
   countdown: number | null;
   rerolls: number;
-  /** Seconds since the shop opened. */
   t: number;
 }
 
 export interface Fork {
-  /** The lanes ahead: which node each leads to and its angle from straight ahead (radians,
-   *  negative = left). */
   lanes: { node: number; angle: number }[];
-  /** Where the ship's nose points (same measure) and how fast it's turning. */
   nose: number;
   noseVel: number;
   timeLeft: number;
 }
 
-// ------------------------------------------------------------------ the stop in progress
+// ------------------------------------------------------------------ the system visit in progress
 
 export interface Stop {
   node: number;
+  /** @deprecated v1 kind; use `system`. */
   kind: StopKind;
-  /** 1-based stop number in the sector (ports and the boss don't count). */
+  system: SystemKind;
+  /** 1-based system number in the sector (1..3). */
   index: number;
-  /** Seconds since arrival; the first 2 s are the arrival (planet rising, nothing attacks). */
+  /** Seconds since arrival. */
   t: number;
-  /** On fumes: Devourer time was halved. */
-  fumes: boolean;
+  /** @deprecated v1 */ fumes: boolean;
 }
 
-export interface Devourer { timeLeft: number; total: number }
+/** The Devourer, from the ship's point of view. */
+export interface Devourer {
+  /** Distance (px) from the ship's middle to the front (negative = inside the dark). */
+  dist: number;
+  /** Seconds until the front reaches the ship if it sat still (dist / speed, >= 0). */
+  timeLeft: number;
+  /** Seconds the front needed to reach the arrival point (for a gauge: timeLeft / total). */
+  total: number;
+}
 
 export interface Director {
-  /** Seconds until the next event. */
-  nextIn: number;
-  /** How many hot stations it aims for (about crew + 1). */
-  hotTarget: number;
+  /** How many hot things there are now (things needing someone + problems + passengers waiting). */
   hotNow: number;
-  /** Ferry: passengers still to come this stop. */
-  passengersLeft: number;
-  /** Hazard: seconds until the next rock. */
-  rockIn: number;
-  /** Seconds until the next piece of floating scrap drifts past the hatch. */
-  flotsamIn: number;
-  /** Seconds to the next spare-hands chore check (a short at an unused station) for big crews. */
-  choreIn?: number;
+  hotTarget: number;
+  /** Seconds to the next idle-hands chore check. */
+  choreIn: number;
+  /** @deprecated v1 */ nextIn: number;
+  /** @deprecated v1 */ passengersLeft: number;
+  /** @deprecated v1 */ rockIn: number;
+  /** @deprecated v1 */ flotsamIn: number;
 }
 
 // ------------------------------------------------------------------ events (one tick's worth)
 
-/** Things that happened this tick, for effects and sound. Cleared at the start of every step. */
 export type GameEvent =
   | { type: "bead"; kind: PowerKind; value: number; maker: number; x: number; y: number }
   | { type: "surge"; id: number; total: number; kinds: number; power: number; boost: number; auto: boolean }
+  /** A surge at least T.bigSurge of the jump target: cheer (camera push, sound, phones buzz). */
+  | { type: "bigSurge"; id: number; total: number; share: number }
   | { type: "partFired"; surge: number; slot: number; part: PartId }
   | { type: "surgeLanded"; id: number; total: number; lance: boolean; eyes: boolean }
   | { type: "gaugeFull" }
+  /** x, y WORLD FRAME. */
   | { type: "shot"; x: number; y: number; angle: number }
   | { type: "enemyShot"; x: number; y: number; angle: number }
+  /** x, y SHIP FRAME (where it hit the hull). */
   | { type: "hit"; x: number; y: number; damage: number; source: DamageSource }
   | { type: "shieldBlock"; x: number; y: number }
   | { type: "enemyHit"; id: number; x: number; y: number }
@@ -560,41 +778,79 @@ export type GameEvent =
   | { type: "hatchOpened"; by: number }
   | { type: "board" | "served" | "dropoff" | "grumpy"; passenger: number; tip?: number }
   | { type: "crateCracked"; by: number; scrap: number; heavy?: boolean }
-  /** Floating scrap pulled in at the hatch (it flies from (x, y) into the hatch). */
+  /** A piece caught at a hatch (x, y WORLD FRAME, where it was). */
   | { type: "caught"; id: number; kind: Flotsam["kind"]; by: number; x: number; y: number; scrap: number }
-  /** A two-person job finished together (both get a Clutch heart). */
-  | { type: "clutch"; job: "breach" | "crate" | "grab"; by: number[]; x: number; y: number }
+  | { type: "clutch"; job: "breach" | "crate" | "grab" | "board" | "dropoff" | "comet"; by: number[]; x: number; y: number }
   | { type: "shout"; crew: number }
   | { type: "tell"; attack: MothAttack }
   | { type: "mothAttack"; attack: MothAttack; countered: boolean }
   | { type: "mothPhase"; phase: 2 | 3 }
+  | { type: "mothArrives" }
   | { type: "eyesOpen" }
   | { type: "lance"; damage: number; eyes: boolean }
   | { type: "grabFree"; by: number[] }
   | { type: "bite"; damage: number }
   | { type: "jump"; overcharge: number; scrap: number }
-  | { type: "arrive"; kind: StopKind }
+  | { type: "arrive"; kind: StopKind; system?: SystemKind }
   | { type: "buy"; crew: number; item: ShopItem["kind"]; part?: PartId; price: number }
   | { type: "sold"; part: PartId; refund: number }
   | { type: "ready"; crew: number }
   | { type: "lane"; node: number }
-  | { type: "won" | "lost"; reason: string };
+  | { type: "won" | "lost"; reason: string }
+  // ---- v2
+  /** A place finished (x, y WORLD FRAME). Cheer. */
+  | { type: "placeDone"; place: number; kind: PlaceKind; x: number; y: number; scrap: number }
+  /** Something started at a place: docked with the trader, began pacing the whale, pirates gave chase... */
+  | { type: "placeActive"; place: number; kind: PlaceKind }
+  /** The Devourer's front swallowed a place. */
+  | { type: "placeEaten"; place: number; kind: PlaceKind }
+  /** Lots caught from one place (a whole scrap cloud, a comet chase, a rock's chunks). */
+  | { type: "bigHaul"; place: number; kind: PlaceKind; count: number; x: number; y: number }
+  | { type: "pirateDown"; id: number; place: number; x: number; y: number; by: number }
+  | { type: "whaleSong"; place: number; x: number; y: number }
+  | { type: "frontNear"; seconds: number }
+  /** Bumped into a planet, the star or a rock (no damage). x, y WORLD FRAME. */
+  | { type: "bump"; x: number; y: number }
+  /** Build: a box opened onto a tile, a thing picked up to move, a box bought, all ready. */
+  | { type: "placed"; crew: number; thing: number; kind: ThingKind; tx: number; ty: number }
+  | { type: "pickedUp"; crew: number; thing: number; kind: ThingKind }
+  | { type: "boxTaken"; crew: number; box: number; item: Box["item"]; price: number; free: boolean }
+  | { type: "repairBought"; amount: number }
+  | { type: "buildDone" };
 
 // ------------------------------------------------------------------ the logbook
 
-/** What took the hull. */
 export type DamageSource = "shot" | "rock" | "gnaw" | "moth" | "fire" | "breach" | "bite";
 
+/** One system visit's record (for the logbook and the runner). */
+export interface SystemLog {
+  node: number;
+  system: SystemKind;
+  index: number;
+  seconds: number;
+  /** Seconds the ship was flying between places / at a place (inside a place's zone) / sitting still. */
+  flying: number;
+  exploring: number;
+  still: number;
+  /** Places finished, by kind, and places there were. */
+  done: Partial<Record<PlaceKind, number>>;
+  places: number;
+  /** The Devourer caught the ship (a bite). */
+  bitten: boolean;
+  gaugeFull: boolean;
+  /** Seconds from arrival to the gauge filling (-1 never). */
+  fullAt: number;
+  hullLost: number;
+  scrap: number;
+}
+
 export interface Logbook {
-  /** Stops cleared (jumped away from), ports included, boss not. */
   stopsCleared: number;
   biggestSurge: number;
   surges: number;
-  /** Surges with 3 or more kinds of power. */
   surges3: number;
   hitsTaken: number;
   damageTaken: number;
-  /** Hull lost by cause. */
   damageBy: Record<DamageSource, number>;
   bites: number;
   biteDamage: number;
@@ -603,50 +859,51 @@ export interface Logbook {
   breachesWelded: number;
   shortsFixed: number;
   passengersServed: number;
-  /** Floating scrap caught, and two-person jobs finished. */
   catches: number;
   clutches: number;
-  /** Leeches and larvae prised off the hull from inside. */
   prised: number;
   scrapEarned: number;
-  /** Per jump from a normal stop: gauge / target - 1. */
   overcharges: number[];
-  /** Parts bought, in order. */
   bought: PartId[];
-  /** Parts offered (each time one shows on a shelf). */
   offered: PartId[];
-  /** Hot-station counts sampled each second of action time (for the "<= 3 hot with 2" check). */
+  /** Hot-thing counts sampled each second of system time. */
   hotSamples: number[];
-  /** Where the run ended, and why. */
   endedAt: StopKind | null;
   endReason: string;
-  /** Total game time (s) and action time (s, stops + boss). */
   time: number;
   actionTime: number;
+  // ---- v2
+  systems: SystemLog[];
+  placesDone: number;
+  /** Things placed in build breaks, and boxes bought. */
+  placed: number;
+  boxesBought: number;
+  /** Seconds spent in build breaks. */
+  buildTime: number;
 }
 
 // ------------------------------------------------------------------ the whole state
 
 export interface GameState {
-  /** Bumped when the shape of this state changes, so saved states can be checked. */
-  version: 1;
+  /** 2 = rules v2. */
+  version: 2;
   seed: number;
-  /** The generator (see rng.ts). */
   rng: number;
-  /** Ticks stepped so far, and game time (s). */
   tick: number;
   time: number;
   phase: Phase;
-  /** Seconds since this phase began. */
   phaseTime: number;
   nextId: number;
 
   crew: Crew[];
-  stations: Record<StationId, Station>;
-  sockets: Record<SocketId, Socket>;
-  cells: Cell[];
+  /** Placed things (SHIP FRAME). The source of truth for the ship's insides. */
+  things: Thing[];
+  /** Boxes (SHIP FRAME): offered on the pad, owned and waiting, or carried. */
+  boxes: Box[];
+  /** Per grid tile (index ty * GRID_W + tx): 1 if a thing blocks it. Kept by build.ts. */
+  blocked: number[];
   items: FloorItem[];
-  /** Parts on the power line, from the Core up (index = slot). null = empty slot. */
+  /** Parts on the power line by slot (0 = nearest the Core), derived from `things`. */
   parts: (PartId | null)[];
 
   ship: Ship;
@@ -656,36 +913,38 @@ export interface GameState {
   jump: JumpDrive;
   devourer: Devourer;
 
+  /** The system visit in progress (null outside systems). */
   stop: Stop | null;
+  system: StarSystem | null;
+  build: Build | null;
   enemies: Enemy[];
   shots: Shot[];
-  rocks: Rock[];
-  dock: Dock | null;
-  /** Floating scrap outside, drifting past the hatch. */
   flotsam: Flotsam[];
   damage: Damage[];
   passengers: Passenger[];
   moth: Moth | null;
 
   map: SectorMap;
-  shop: Shop | null;
   fork: Fork | null;
   director: Director;
 
-  /** This tick's events. */
   events: GameEvent[];
   log: Logbook;
 
-  /** Lobby: seconds anyone has held the button to start. */
   startHold: number;
-  /** Options fixed at the start. */
   opts: GameOptions;
+
+  /** @deprecated v1 */ stations: Record<StationId, Station>;
+  /** @deprecated v1 */ sockets: Record<SocketId, Socket>;
+  /** @deprecated v1 */ cells: Cell[];
+  /** @deprecated v1 */ rocks: Rock[];
+  /** @deprecated v1 */ dock: Dock | null;
+  /** @deprecated v1 */ shop: Shop | null;
 }
 
 export interface GameOptions {
-  /** Shops may offer legendary parts (the design keeps them for sector 2+). */
   legendaries: boolean;
-  /** Cozy setting: +40% Devourer time. */
+  /** Cozy setting: the Devourer comes 40% slower. */
   cozy: boolean;
 }
 

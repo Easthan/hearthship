@@ -1,46 +1,34 @@
-// The sector map: a small branching graph read left to right (design §7.2, §9.2).
+// The sector map (redesign §2): a small graph read left to right.
 //
-//   col 0      col 1         col 2   col 3        col 4
-//   stop 1 ─┬─ stop 2 (a) ─┬─ port ─┬─ stop 3 (a) ─┬─ boss
-//           ├─ stop 2 (b) ─┤        └─ stop 3 (b) ─┘
-//           └─ stop 2 (c) ─┘   (c only sometimes)
+//   col 0        col 1                 col 2   col 3
+//   system 1 ─┬─ system 2 (a) ─┬─ port ─── system 3: the Lantern Moth's
+//   (calm)    ├─ system 2 (b) ─┤           (she arrives a little after you do)
+//             └─ system 2 (c) ─┘   (c only sometimes)
 //
-// So every path has 3 stops, a port and the boss, with two forks (after stop 1 and after the port).
+// System 1 is always calm (no pirates). The port is a build break with more on offer and a repair.
 
-import { int, pickWeighted } from "./rng.ts";
-import { STOP_WEIGHTS, T } from "./tuning.ts";
-import type { GameState, MapNode, SectorMap, StopKind } from "./types.ts";
+import { int, shuffle } from "./rng.ts";
+import { STOP_OF_SYSTEM, T } from "./tuning.ts";
+import type { GameState, MapNode, SectorMap, SystemKind } from "./types.ts";
 
 export function makeMap(s: GameState): SectorMap {
-  for (let tries = 0; tries < 50; tries++) {
-    const draw = (): StopKind => pickWeighted(s, STOP_WEIGHTS, ([, w]) => w)[0];
-    const c0 = [draw()];
-    const c1: StopKind[] = [];
-    const n1 = int(s, 2, 3);
-    while (c1.length < n1) { const k = draw(); if (!c1.includes(k)) c1.push(k); }
-    const c3: StopKind[] = [];
-    while (c3.length < 2) { const k = draw(); if (!c3.includes(k)) c3.push(k); }
-    // Never the same stop type three times in a row along any path.
-    const triple = c1.some((b) => b === c0[0] && c3.includes(b));
-    // At least one combat and one ferry somewhere.
-    const all = [...c0, ...c1, ...c3];
-    if (triple || !all.includes("combat") || !all.includes("ferry")) continue;
-    return build([c0, c1, ["port"], c3, ["boss"]]);
-  }
-  return build([["combat"], ["ferry", "hazard"], ["port"], ["combat", "ferry"], ["boss"]]);
+  const choices = shuffle(s, ["pirate", "nebula", "calm"] as SystemKind[]);
+  const n1 = int(s, 2, 3);
+  const c1 = choices.slice(0, n1);
+  if (!c1.includes("pirate")) c1[c1.length - 1] = "pirate";
+  return build([["calm"], c1, ["port"], ["boss"]]);
 }
 
-function build(cols: StopKind[][]): SectorMap {
+function build(cols: SystemKind[][]): SectorMap {
   const nodes: MapNode[] = [];
-  let stopIndex = 0;
+  let index = 0;
   cols.forEach((col, c) => {
-    if (col[0] !== "port" && col[0] !== "boss") stopIndex++;
-    col.forEach((kind, lane) => {
+    if (col[0] !== "port") index++;
+    col.forEach((system, lane) => {
       nodes.push({
-        id: nodes.length, col: c, lane, kind,
-        target: kind === "boss" ? T.bossHp : kind === "port" ? 0 : Math.round(T.targets[stopIndex] * T.targetScale),
-        time: kind === "boss" ? T.bossTime : kind === "port" ? 0 : T.stopTime[stopIndex],
-        next: [],
+        id: nodes.length, col: c, lane, system, kind: STOP_OF_SYSTEM[system],
+        target: system === "boss" ? T.bossHp : system === "port" ? 0 : Math.round(T.targets[index] * T.targetScale),
+        time: 0, next: [],
       });
     });
   });
@@ -48,8 +36,8 @@ function build(cols: StopKind[][]): SectorMap {
   return { nodes, current: -1, visited: [] };
 }
 
-/** The 1-based stop number of a node (ports and the boss count as the stop before them). */
+/** The 1-based system number of a node (the port counts as the system before it). */
 export function stopIndexOf(map: SectorMap, node: number) {
   const n = map.nodes[node];
-  return Math.min(3, map.nodes.filter((m) => m.col < n.col && m.lane === 0 && m.kind !== "port" && m.kind !== "boss").length + 1);
+  return Math.min(3, map.nodes.filter((m) => m.col < n.col && m.lane === 0 && m.system !== "port").length + 1);
 }
