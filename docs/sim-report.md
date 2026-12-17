@@ -8,59 +8,59 @@ Run length is game time including the shop and fork (bots shop quickly, so peopl
 
 | Crew | Runs | Reach boss | Win | Win if reached | Run length, median (p90) | Bites / run | Surges with 3+ kinds | Median overkill | Busy | Longest idle, median | Runs with an idle > 8 s | Hot ≤ 3 (2 crew) |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 2-easy | 60 | 53% | 22% | 41% | 4.7 min (6.6) | 0.5 | 63% | 26% | 87% | 5.6 s | 37% | 79% |
-| 2-normal | 60 | 67% | 35% | 53% | 5.3 min (7.0) | 0.6 | 62% | 33% | 81% | 21.4 s | 73% | 78% |
-| 2-hard | 60 | 62% | 28% | 46% | 5.4 min (7.1) | 0.7 | 54% | 41% | 79% | 12.2 s | 68% | 72% |
-| 4-easy | 60 | 78% | 35% | 45% | 5.5 min (6.4) | 0.3 | 91% | 22% | 78% | 14.2 s | 92% | – |
-| 4-normal | 60 | 85% | 78% | 92% | 5.4 min (6.6) | 0.1 | 90% | 27% | 76% | 22.7 s | 93% | – |
-| 4-hard | 60 | 83% | 70% | 84% | 5.5 min (6.4) | 0.3 | 84% | 42% | 73% | 25.1 s | 100% | – |
-| 8-easy | 60 | 35% | 2% | 5% | 3.6 min (5.7) | 0.1 | 95% | 23% | 60% | 24.7 s | 100% | – |
-| 8-normal | 60 | 65% | 33% | 51% | 5.3 min (6.6) | 0.1 | 95% | 18% | 57% | 34.0 s | 100% | – |
-| 8-hard | 60 | 73% | 58% | 80% | 5.3 min (6.3) | 0.1 | 93% | 9% | 55% | 43.5 s | 100% | – |
-| 2-toddler | 60 | 7% | 0% | 0% | 2.5 min (4.7) | 0.5 | 39% | 19% | 89% | 3.8 s | 2% | 60% |
-| normal+toddler | 60 | 33% | 10% | 30% | 3.5 min (6.7) | 0.6 | 50% | 25% | 83% | 6.9 s | 37% | 69% |
+| 2-easy | 60 | 57% | 22% | 38% | 4.9 min (6.7) | 0.4 | 66% | 25% | 89% | 3.7 s | 13% | 77% |
+| 2-normal | 60 | 57% | 42% | 74% | 4.9 min (6.7) | 0.4 | 61% | 34% | 85% | 5.5 s | 15% | 78% |
+| 2-hard | 60 | 67% | 35% | 53% | 5.4 min (6.9) | 0.5 | 56% | 47% | 83% | 6.6 s | 32% | 78% |
+| 4-easy | 60 | 80% | 43% | 54% | 5.4 min (6.6) | 0.2 | 91% | 20% | 82% | 11.3 s | 83% | – |
+| 4-normal | 60 | 97% | 83% | 86% | 5.6 min (6.1) | 0.2 | 90% | 25% | 80% | 13.8 s | 98% | – |
+| 4-hard | 60 | 95% | 80% | 84% | 5.3 min (6.1) | 0.2 | 86% | 31% | 78% | 14.7 s | 97% | – |
+| 8-easy | 60 | 35% | 3% | 10% | 3.6 min (6.3) | 0.0 | 95% | 23% | 62% | 22.8 s | 100% | – |
+| 8-normal | 60 | 68% | 38% | 56% | 4.9 min (6.8) | 0.1 | 96% | 16% | 59% | 31.8 s | 100% | – |
+| 8-hard | 60 | 78% | 63% | 81% | 5.3 min (6.5) | 0.1 | 93% | 11% | 58% | 38.4 s | 100% | – |
+| 2-toddler | 60 | 8% | 0% | 0% | 2.5 min (4.9) | 0.4 | 38% | 27% | 90% | 3.6 s | 5% | 61% |
+| normal+toddler | 60 | 40% | 25% | 63% | 3.9 min (7.1) | 0.5 | 55% | 23% | 85% | 5.6 s | 20% | 70% |
 
 ## Where runs are lost
 
 | Crew | Losses | combat | hazard | ferry | boss | Boss lost to the Devourer (time) |
 |---|---|---|---|---|---|---|
-| all | 437 | 18% | 31% | 14% | 37% | 6% |
-| 2-easy | 47 | 4% | 45% | 11% | 40% | 16% |
-| 2-normal | 39 | 5% | 31% | 15% | 49% | 5% |
-| 2-hard | 43 | 7% | 23% | 23% | 47% | 15% |
-| 4-easy | 39 | 8% | 18% | 8% | 67% | 4% |
-| 4-normal | 13 | 15% | 31% | 23% | 31% | 0% |
-| 4-hard | 18 | 6% | 22% | 28% | 44% | 0% |
-| 8-easy | 59 | 31% | 25% | 10% | 34% | 5% |
-| 8-normal | 40 | 33% | 20% | 0% | 48% | 0% |
-| 8-hard | 25 | 32% | 16% | 16% | 36% | 0% |
-| 2-toddler | 60 | 32% | 47% | 15% | 7% | 0% |
-| normal+toddler | 54 | 11% | 43% | 20% | 26% | 7% |
+| all | 399 | 17% | 34% | 12% | 37% | 5% |
+| 2-easy | 47 | 4% | 40% | 11% | 45% | 0% |
+| 2-normal | 35 | 14% | 26% | 34% | 26% | 0% |
+| 2-hard | 39 | 5% | 31% | 15% | 49% | 5% |
+| 4-easy | 34 | 3% | 21% | 12% | 65% | 14% |
+| 4-normal | 10 | 0% | 0% | 20% | 80% | 0% |
+| 4-hard | 12 | 8% | 8% | 8% | 75% | 0% |
+| 8-easy | 58 | 33% | 28% | 7% | 33% | 5% |
+| 8-normal | 37 | 38% | 14% | 0% | 49% | 0% |
+| 8-hard | 22 | 27% | 27% | 5% | 41% | 0% |
+| 2-toddler | 60 | 23% | 60% | 8% | 8% | 0% |
+| normal+toddler | 45 | 11% | 51% | 18% | 20% | 22% |
 
 ## Stops by type (all crews)
 
 | Stop | Played | Filled the gauge | Mean gauge / target | Mean hull lost | Mean bite when bitten | Mean seconds |
 |---|---|---|---|---|---|---|
-| combat 1 | 205 | 100% | 1.6 | 9.1 | 3.0 | 43.6 |
-| combat 2 | 162 | 99% | 1.3 | 13.7 | 5.0 | 48.0 |
-| combat 3 | 142 | 99% | 1.3 | 16.7 | 10.5 | 56.7 |
-| hazard 1 | 206 | 93% | 1.4 | 19.2 | 11.5 | 56.8 |
-| hazard 2 | 137 | 80% | 1.1 | 24.0 | 10.3 | 69.7 |
-| hazard 3 | 107 | 84% | 1.2 | 25.1 | 14.4 | 76.6 |
-| ferry 1 | 216 | 86% | 1.3 | 8.0 | 13.5 | 63.0 |
-| ferry 2 | 208 | 63% | 1.0 | 11.0 | 13.6 | 76.1 |
-| ferry 3 | 149 | 58% | 1.0 | 9.2 | 11.1 | 83.6 |
-| boss | 385 | 58% | 0.8 | 20.4 | – | 98.6 |
+| combat 1 | 202 | 100% | 1.6 | 7.7 | 3.0 | 42.9 |
+| combat 2 | 162 | 100% | 1.4 | 13.6 | – | 47.5 |
+| combat 3 | 148 | 100% | 1.4 | 14.4 | – | 54.8 |
+| hazard 1 | 209 | 95% | 1.3 | 17.8 | 15.8 | 53.3 |
+| hazard 2 | 150 | 86% | 1.1 | 22.1 | 13.0 | 63.9 |
+| hazard 3 | 108 | 91% | 1.1 | 22.1 | 9.7 | 69.8 |
+| ferry 1 | 218 | 89% | 1.3 | 7.5 | 13.3 | 62.3 |
+| ferry 2 | 207 | 73% | 1.2 | 8.8 | 12.0 | 74.6 |
+| ferry 3 | 162 | 69% | 1.1 | 9.1 | 11.5 | 82.0 |
+| boss | 409 | 64% | 0.8 | 21.4 | – | 100.0 |
 
-Boss: reached in 385 runs, beaten in 223; on a loss she had 54% HP left on average.
+Boss: reached in 409 runs, beaten in 261; on a loss she had 53% HP left on average.
 
 ## Win rate at 8 crew vs 2 crew (same skill)
 
 | Skill | 2 crew | 4 crew | 8 crew | 8 minus 2 |
 |---|---|---|---|---|
-| easy | 22% | 35% | 2% | -20 pts |
-| normal | 35% | 78% | 33% | -2 pts |
-| hard | 28% | 70% | 58% | 30 pts |
+| easy | 22% | 43% | 3% | -18 pts |
+| normal | 42% | 83% | 38% | -3 pts |
+| hard | 35% | 80% | 63% | 28 pts |
 
 ## Busy time per crew member (action phases)
 
@@ -68,49 +68,49 @@ Mean share of stop and boss time spent working, carrying, walking to a job or on
 
 | Crew | Busy by slot | Longest idle by slot (median s) |
 |---|---|---|
-| 2-easy | 87% · 87% | 3.7 · 3.7 |
-| 2-normal | 81% · 81% | 8.9 · 6.6 |
-| 2-hard | 79% · 79% | 10.4 · 6.8 |
-| 4-easy | 79% · 79% · 78% · 78% | 8.1 · 8.6 · 8.3 · 9.1 |
-| 4-normal | 75% · 78% · 75% · 75% | 13.3 · 9.2 · 10.1 · 10.1 |
-| 4-hard | 73% · 75% · 71% · 71% | 12.5 · 11.4 · 14.8 · 11.6 |
-| 8-easy | 60% · 64% · 62% · 60% · 58% · 58% · 58% · 59% | 13.4 · 13.3 · 12.0 · 15.3 · 12.9 · 14.0 · 14.9 · 15.1 |
-| 8-normal | 57% · 63% · 60% · 58% · 55% · 54% · 54% · 55% | 19.1 · 15.8 · 16.0 · 19.3 · 19.7 · 19.2 · 20.5 · 20.1 |
-| 8-hard | 56% · 64% · 57% · 56% · 53% · 50% · 49% · 52% | 18.7 · 16.6 · 21.0 · 22.0 · 21.5 · 26.6 · 27.1 · 22.2 |
-| 2-toddler | 90% · 88% | 2.6 · 2.8 |
-| normal+toddler | 79% · 87% | 4.2 · 5.1 |
+| 2-easy | 90% · 89% | 3.0 · 2.8 |
+| 2-normal | 85% · 85% | 4.4 · 4.1 |
+| 2-hard | 84% · 83% | 4.6 · 5.4 |
+| 4-easy | 82% · 82% · 82% · 82% | 7.7 · 7.2 · 6.9 · 6.7 |
+| 4-normal | 80% · 81% · 80% · 79% | 8.9 · 8.3 · 8.0 · 9.0 |
+| 4-hard | 78% · 78% · 77% · 78% | 9.7 · 8.9 · 10.6 · 9.1 |
+| 8-easy | 64% · 66% · 61% · 62% · 63% · 58% · 62% · 60% | 12.1 · 12.1 · 13.7 · 12.0 · 11.8 · 15.0 · 13.5 · 13.8 |
+| 8-normal | 60% · 64% · 62% · 59% · 58% · 56% · 55% · 56% | 17.6 · 13.2 · 16.2 · 19.5 · 17.1 · 17.1 · 17.3 · 20.1 |
+| 8-hard | 60% · 65% · 62% · 60% · 55% · 54% · 52% · 53% | 15.7 · 17.0 · 18.9 · 18.1 · 20.4 · 23.1 · 22.5 · 22.7 |
+| 2-toddler | 90% · 89% | 2.9 · 2.8 |
+| normal+toddler | 82% · 88% | 3.0 · 4.4 |
 
 ## Power made, by kind (share of all base power)
 
 | Crew | hit | dodge | repair | delivery | tune | catch | clutch |
 |---|---|---|---|---|---|---|---|
-| 2-easy | 38% | 4% | 23% | 20% | 14% | 0% | 1% |
-| 2-normal | 42% | 7% | 19% | 17% | 13% | 0% | 1% |
-| 2-hard | 38% | 10% | 21% | 17% | 13% | 0% | 1% |
-| 4-easy | 48% | 2% | 20% | 21% | 8% | 0% | 1% |
-| 4-normal | 51% | 3% | 19% | 19% | 8% | 0% | 1% |
-| 4-hard | 47% | 4% | 19% | 21% | 8% | 0% | 1% |
-| 8-easy | 41% | 1% | 28% | 24% | 6% | 0% | 0% |
-| 8-normal | 49% | 2% | 24% | 18% | 6% | 0% | 1% |
-| 8-hard | 48% | 3% | 23% | 19% | 6% | 0% | 1% |
-| 2-toddler | 30% | 1% | 33% | 20% | 16% | 0% | 0% |
-| normal+toddler | 36% | 9% | 22% | 18% | 14% | 0% | 0% |
+| 2-easy | 38% | 3% | 24% | 21% | 14% | 0% | 1% |
+| 2-normal | 41% | 6% | 20% | 18% | 13% | 0% | 1% |
+| 2-hard | 41% | 9% | 20% | 17% | 13% | 0% | 0% |
+| 4-easy | 48% | 2% | 20% | 22% | 8% | 0% | 1% |
+| 4-normal | 49% | 3% | 18% | 22% | 7% | 0% | 1% |
+| 4-hard | 47% | 3% | 19% | 22% | 8% | 0% | 1% |
+| 8-easy | 41% | 1% | 26% | 25% | 6% | 0% | 0% |
+| 8-normal | 46% | 2% | 24% | 22% | 6% | 0% | 1% |
+| 8-hard | 45% | 3% | 23% | 22% | 6% | 0% | 1% |
+| 2-toddler | 28% | 1% | 34% | 22% | 16% | 0% | 0% |
+| normal+toddler | 38% | 8% | 20% | 19% | 14% | 0% | 0% |
 
 ## Hull lost per run, by cause
 
 | Crew | shot | rock | gnaw | moth | fire | breach | bite | total |
 |---|---|---|---|---|---|---|---|---|
-| 2-easy | 4.3 | 22.3 | 3.6 | 10.9 | 8.6 | 15.3 | 5.4 | 70.4 |
-| 2-normal | 3.0 | 11.2 | 5.6 | 6.8 | 9.8 | 14.6 | 7.2 | 58.2 |
-| 2-hard | 3.6 | 4.8 | 7.8 | 2.1 | 11.3 | 19.3 | 10.7 | 59.6 |
-| 4-easy | 9.0 | 17.2 | 5.1 | 19.5 | 5.4 | 10.7 | 2.8 | 69.8 |
-| 4-normal | 6.9 | 11.0 | 4.9 | 5.3 | 4.3 | 7.4 | 1.2 | 41.1 |
-| 4-hard | 6.2 | 6.9 | 7.4 | 4.2 | 4.5 | 9.7 | 3.0 | 42.0 |
-| 8-easy | 23.1 | 23.7 | 7.1 | 8.2 | 3.8 | 10.0 | 0.8 | 76.8 |
-| 8-normal | 28.3 | 16.5 | 3.9 | 7.9 | 4.4 | 7.6 | 0.9 | 69.5 |
-| 8-hard | 24.1 | 14.5 | 5.0 | 6.7 | 4.0 | 7.9 | 0.6 | 62.7 |
-| 2-toddler | 12.8 | 17.0 | 2.3 | 1.3 | 11.9 | 16.4 | 6.7 | 68.4 |
-| normal+toddler | 3.2 | 10.0 | 6.5 | 2.7 | 11.8 | 19.4 | 9.3 | 62.8 |
+| 2-easy | 5.4 | 18.2 | 4.2 | 11.8 | 8.1 | 16.8 | 4.6 | 69.2 |
+| 2-normal | 3.9 | 8.4 | 7.2 | 3.8 | 6.6 | 16.7 | 6.6 | 53.2 |
+| 2-hard | 3.3 | 7.6 | 8.0 | 4.3 | 9.3 | 16.2 | 6.3 | 54.9 |
+| 4-easy | 8.9 | 18.1 | 4.6 | 17.9 | 5.4 | 10.7 | 1.3 | 67.0 |
+| 4-normal | 5.3 | 8.2 | 5.7 | 5.9 | 3.9 | 7.2 | 1.5 | 37.7 |
+| 4-hard | 6.9 | 7.4 | 7.1 | 7.2 | 3.2 | 8.2 | 2.3 | 42.3 |
+| 8-easy | 23.1 | 24.8 | 4.1 | 9.9 | 4.3 | 7.9 | 0.1 | 74.1 |
+| 8-normal | 28.6 | 15.0 | 3.7 | 9.6 | 4.4 | 7.0 | 0.2 | 68.4 |
+| 8-hard | 21.8 | 16.7 | 5.8 | 8.4 | 3.6 | 7.9 | 0.6 | 64.9 |
+| 2-toddler | 9.2 | 20.2 | 2.8 | 2.1 | 12.3 | 16.5 | 5.4 | 68.5 |
+| normal+toddler | 3.4 | 10.8 | 5.6 | 5.5 | 12.1 | 17.5 | 6.2 | 61.1 |
 
 ## Parts: pick rate and the effect of owning one
 
@@ -118,24 +118,24 @@ Pick rate = bought / times offered. Owning effect = win rate of runs that ended 
 
 | Part | Rarity | Offered | Bought | Pick rate | Runs owning | Win owning | Win not owning | Effect |
 |---|---|---|---|---|---|---|---|---|
-| Spark Plug | common | 436 | 148 | 34% | 134 | 51% | 29% | 21 pts |
-| Lucky Rivet | common | 422 | 224 | 53% | 187 | 57% | 25% | 32 pts |
-| Fire Bucket | common | 441 | 83 | 19% | 74 | 39% | 33% | 6 pts |
-| Gun Oil | common | 421 | 216 | 51% | 181 | 49% | 28% | 21 pts |
-| Cupholder | common | 441 | 130 | 29% | 119 | 41% | 32% | 9 pts |
-| Swerve Bell | common | 394 | 74 | 19% | 63 | 21% | 35% | -15 pts |
-| Busy Bee | common | 449 | 181 | 40% | 157 | 54% | 27% | 27 pts |
-| Pen Pal Antenna | common | 451 | 35 | 8% | 35 | 29% | 34% | -6 pts |
-| Scrap Magnet | common | 444 | 32 | 7% | 30 | 27% | 34% | -7 pts |
-| Autopilot | common | 448 | 36 | 8% | 33 | 18% | 35% | -16 pts |
-| Patch Drone | common | 423 | 55 | 13% | 55 | 31% | 34% | -3 pts |
-| Echo Chamber | rare | 170 | 40 | 24% | 40 | 50% | 33% | 17 pts |
-| Tuning Fork | rare | 160 | 17 | 11% | 17 | 47% | 33% | 14 pts |
-| Hat Trick | rare | 178 | 51 | 29% | 49 | 63% | 31% | 32 pts |
-| Hot Streak | rare | 170 | 8 | 5% | 8 | 0% | 34% | -34 pts |
-| Hoarder's Pride | rare | 158 | 11 | 7% | 11 | 45% | 34% | 12 pts |
-| Fire Drill | rare | 151 | 8 | 5% | 8 | 25% | 34% | -9 pts |
-| Close Shave | rare | 147 | 7 | 5% | 7 | 43% | 34% | 9 pts |
+| Spark Plug | common | 435 | 166 | 38% | 143 | 58% | 34% | 24 pts |
+| Lucky Rivet | common | 411 | 215 | 52% | 179 | 56% | 33% | 23 pts |
+| Fire Bucket | common | 448 | 103 | 23% | 83 | 45% | 39% | 6 pts |
+| Gun Oil | common | 448 | 239 | 53% | 199 | 57% | 32% | 25 pts |
+| Cupholder | common | 465 | 157 | 34% | 134 | 47% | 38% | 9 pts |
+| Swerve Bell | common | 448 | 85 | 19% | 77 | 52% | 38% | 14 pts |
+| Busy Bee | common | 437 | 169 | 39% | 147 | 56% | 35% | 22 pts |
+| Pen Pal Antenna | common | 465 | 42 | 9% | 38 | 13% | 41% | -28 pts |
+| Scrap Magnet | common | 412 | 47 | 11% | 41 | 27% | 40% | -14 pts |
+| Autopilot | common | 479 | 39 | 8% | 37 | 24% | 40% | -16 pts |
+| Patch Drone | common | 448 | 74 | 17% | 69 | 46% | 39% | 8 pts |
+| Echo Chamber | rare | 149 | 30 | 20% | 30 | 43% | 39% | 4 pts |
+| Tuning Fork | rare | 169 | 26 | 15% | 24 | 46% | 39% | 7 pts |
+| Hat Trick | rare | 199 | 78 | 39% | 71 | 73% | 35% | 38 pts |
+| Hot Streak | rare | 163 | 10 | 6% | 10 | 50% | 39% | 11 pts |
+| Hoarder's Pride | rare | 173 | 23 | 13% | 22 | 50% | 39% | 11 pts |
+| Fire Drill | rare | 168 | 10 | 6% | 10 | 60% | 39% | 21 pts |
+| Close Shave | rare | 194 | 11 | 6% | 11 | 27% | 40% | -12 pts |
 
 ## Against the design's targets (§16, the ones that apply to one sector)
 
@@ -143,16 +143,16 @@ The design's targets are for a 4-sector run; for one sector the closest reading 
 
 | Measure | Target | Now | |
 |---|---|---|---|
-| 2 Easy reach the sector 1 boss | 40–60% | 53% | ✅ |
-| 2 Normal reach the boss and sometimes beat her (prompt: "sometimes but not always") | win 20–70% | reach 67%, win 35% | ✅ |
-| Win rate at 8 vs 2 (Normal) | within ±8 pts | -2 pts | ✅ |
+| 2 Easy reach the sector 1 boss | 40–60% | 57% | ✅ |
+| 2 Normal reach the boss and sometimes beat her (prompt: "sometimes but not always") | win 20–70% | reach 57%, win 42% | ✅ |
+| Win rate at 8 vs 2 (Normal) | within ±8 pts | -3 pts | ✅ |
 | Losses at the boss | 40–60% of losses | 37% | ❌ |
-| Surges with 3+ kinds of power | 40–70% | 75% | ❌ |
+| Surges with 3+ kinds of power | 40–70% | 76% | ❌ |
 | Median overkill | 10–40% | 23% | ✅ |
-| Busy time per player in action phases | ≥ 70% | 68% | ❌ |
-| No idle stretch > 8 s | (share of crew-runs with one) | 71% | ❌ |
-| Hot stations with 2 crew | ≤ 3 at once, 90% of the time | 76% | ❌ |
-| Sector length | about 9 min per sector in a 35 min run (prototype plan: about 12 min) | median 5.8 min for wins | |
+| Busy time per player in action phases | ≥ 70% | 71% | ✅ |
+| No idle stretch > 8 s | (share of crew-runs with one) | 64% | ❌ |
+| Hot stations with 2 crew | ≤ 3 at once, 90% of the time | 78% | ❌ |
+| Sector length | about 9 min per sector in a 35 min run (prototype plan: about 12 min) | median 5.6 min for wins | |
 
 ## What's off, and why
 _No notes yet._
