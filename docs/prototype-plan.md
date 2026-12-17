@@ -1,0 +1,52 @@
+# Prototype plan (M3, the rough playable game)
+
+Started 17 Dec, overnight, while Ethan sleeps. Goal: a whole Sector 1 run you can play on the TV
+with phones, with bots filling empty spots, plus a headless runner that plays thousands of runs.
+The design doc ([design.md](design.md)) is the source of truth; this file says what's in the
+prototype, how the code is laid out, and what's deliberately left out.
+
+## Scope
+
+**In:**
+- **Lobby:** the TV shows the join address; phones join as crew (up to 8, colors from the crew
+  palette); a crew-size setting fills the rest with bots; anyone holds the big button to start.
+- **One sector, about 12 minutes:** 3 stops, a port somewhere, then the boss.
+  - Stop types: **Combat** (raiders and leeches), **Hazard** (asteroid field), **Ferry** (simple:
+    passengers board at the hatch, want a snack, get dropped off), **Port** (shop, repairs), **Boss**
+    (the Lantern Moth, simplified to its 3 phases).
+- **Stations (design §3.5):** Helm, nose gun (+ ammo from the crates), Crank (reactor needle),
+  Core (auto-surge every 15 s, or hold to surge early), Jump lever, 2 power cells and sockets
+  (Guns, Shields, Engines, Lamps), Crates, Hatch, repairs (fire, breach with a patch plate, short).
+- **Power (design §6):** beads by kind, surges = power × boost, the 22 example parts that make sense
+  without rooms, the jump gauge, the Devourer timer, a bite when you miss, scrap rules (§6.6).
+- **Between stops:** the hyperspace shelf (3 items, pointers, hold 1.5 s to buy, ready-up), then the
+  route fork as a 10 s stick tug-of-war on the ship view.
+- **End:** hull 0 or a lost boss → the wreck and a logbook card; beating the boss → a win card.
+- **Bots** (design §3.7): Easy / Normal / Hard, acting only through the same inputs a phone sends.
+- **Headless runner** (design §16): plays many seeded runs with bot crews of 2, 4 and 8 and writes a
+  report of the measures that apply to one sector.
+
+**Out for now:** rooms and ship growth, Refits, weapons other than the nose gun's Peashooter,
+derelicts, mystery signals, contracts, meta-progression, NPC speech and voices, sound, saving.
+
+## Code layout
+
+All in `mockups/` (it already has Vite, Three.js, the ink renderer and the ship), under `src/game/`:
+
+- `src/game/sim/`: the rules. Pure TypeScript, no DOM, no Three.js, deterministic from a seed.
+  `step(state, inputs, dt)` at a fixed 60 Hz. Layout coordinates are the TV frame's pixels
+  (1920×1080, ship as in the mockups; 50 px = 1 m).
+- `src/game/bots.ts`: bots that turn the state into the same input a phone sends.
+- `src/game/headless.ts` + `npm run sim`: the runner and its report (`docs/sim-report.md`).
+- `src/game/view/`: the TV picture, drawn from the state (reuses `src/three/kit.ts`, `wreck.ts`,
+  `ink.ts`, `env.ts`, `power.ts`).
+- `game.html` + `src/game/main.ts`: the host page on the PC (TV). Runs the sim, draws it, talks to
+  phones through the dev-server relay from the lag test (`vite.config.ts`).
+- `pad.html` + `src/pad.ts`: the phone controller (extended for the shop pointer and Ready).
+- Debug hooks for reviews: `game.html?bots=4&seed=7&at=stop` starts straight into a phase with bots,
+  and `window.hs.step(seconds)` advances the game by hand (the browser pane doesn't animate while
+  it's hidden).
+
+## Log
+
+Each helper adds a dated line here when it finishes a chunk.

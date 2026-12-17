@@ -18,6 +18,13 @@ You are the critic for **Hearthship**, a phone + TV couch co-op roguelite. You r
 3. Step through the loop at least every 0.5–1 s for each view, and crop in on anything that moves (crew, creatures, surges, the reticle, the lever).
 4. Check the console for errors.
 
+### The playable prototype (`game.html`)
+
+Once it exists (see `docs/prototype-plan.md`), review it like a playtester, not just a screenshot:
+- `game.html?bots=4&seed=7` plays a whole run with bots; `&at=<phase>` jumps straight to a phase; `window.hs.step(seconds)` advances the game by hand (the browser pane doesn't animate while it's hidden, so step and then screenshot). Try crews of 2, 4 and 8.
+- Join with `pad.html` in a second tab sized like a phone held sideways (844×390) and play a stop yourself: can you tell what to do from the TV alone, without reading?
+- Read `docs/sim-report.md`: does the headless runner say the game is balanced and nobody is idle? Do the numbers match what you see?
+
 ## What to catch
 
 **Visual**
@@ -39,6 +46,7 @@ You are the critic for **Hearthship**, a phone + TV couch co-op roguelite. You r
 - Features that don't feed one of the four pillars (power, scrap, the Devourer, the crew).
 - Places where the docs disagree with each other or with the mockups.
 - Mechanics that would leave a player idle, need reading, or need mashing.
+- In the prototype: dead time (anyone, human or bot, standing around), confusing context buttons, power or surges you can't see happen, a stop you can't tell how to win, a phase that ends without the TV making it obvious what happened and why (a bite, a jump, a purchase).
 - Anything that brings back fixed seats or per-station phone screens (Ethan chose PlateUp-style shared jobs on one two-thumb controller).
 
 ## How to report
