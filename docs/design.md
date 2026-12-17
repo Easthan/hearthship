@@ -284,7 +284,7 @@ The order on the line matters: parts that add boost should sit before parts that
 
 ### 6.3 Example parts
 
-Parts are real things bolted onto the power line, each with its own look and animation. Sockets: 2 on the wreck, +1 for every room you add, up to 8. Selling returns half the price.
+Parts are real things bolted onto the power line, each with its own look and animation. Sockets: 2 on the wreck, +1 for every room you add, up to 8. (The one-sector prototype starts with 3, so the shop has room.) Selling returns half the price.
 
 | # | Part | Rarity | Price | On the ship | Effect |
 |---|---|---|---|---|---|
@@ -337,6 +337,7 @@ Each stop's jump target is shown before you arrive as the length of the jump gau
 
 - **Crew factor:** target × (1 + 0.15 × (humans − 2) + 0.08 × bots). Starting values; the simulation sets the real ones.
 - **Endless:** ×1.6 per sector after Home.
+- **Prototype values (Sector 1 sim, 17 Dec 2026; see docs/sim-report.md):** stop targets ×1.5, so 225 / 450 / 675. The Lantern Moth has **2,200 HP** (not 800). Both are multiplied by a crew-factor table: 1.2 at 2 crew, 2.6 at 4, 3.6 at 8. The boss's HP gets an extra ×1.15 at 4–5 crew and ×0.85 at 6+. The formula above stays as the design intent.
 - **Not full in time** (the Devourer arrives first): a **bite**. You lose hull for how far short you fell (up to 40), and jump anyway with no clear reward. Failing to beat a **boss** ends the run.
 
 ### 6.6 Scrap, the only currency
@@ -457,7 +458,7 @@ The boss generator only accepts a combination of parts if, in **simulation with 
 
 A combination that fails is thrown away and generated again. Hand-made bosses go through the same check.
 
-### 8.3 Worked boss 1: **The Lantern Moth** (Sector 1, 800 HP)
+### 8.3 Worked boss 1: **The Lantern Moth** (Sector 1, 800 HP; 2,200 in the prototype, see §6.5)
 
 A huge moth-like flyer drawn to light. Its weak point is its **eyes**, which open wide when it lunges toward your engine glow. Twist (for a Dodge-heavy build): *"Dodges near her wings make no power."*
 

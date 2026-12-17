@@ -3,7 +3,7 @@
 // (knock a station out; hold to fix). Every repair makes Repair power.
 
 import { DAMAGE_SPOTS, USE, roomAt } from "./layout.ts";
-import { addBead } from "./power.ts";
+import { addBead, clutch } from "./power.ts";
 import { chance, int, pick, range } from "./rng.ts";
 import { T } from "./tuning.ts";
 import type { Damage, DamageKind, GameEvent, GameState, StationId } from "./types.ts";
@@ -51,13 +51,15 @@ export function hurt(s: GameState, dmg: number, x: number, y: number, source: Hi
 const SHORTABLE: StationId[] = ["helm", "gun", "crank", "core", "hatch"];
 
 /** Start a fire, breach or short near (x, y). Returns the new damage or null if there's no room. */
-export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number): Damage | null {
+export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number, spareUsed = false): Damage | null {
   if (kind === "fire" && s.damage.filter((d) => d.kind === "fire").length >= T.maxFires) return null;
   let px: number, py: number, station: StationId | null = null;
   if (kind === "short") {
     // The nearest working station to the hit shorts out.
-    const free = SHORTABLE.filter((id) => !s.stations[id].shorted);
-    if (!free.length) return spawnDamage(s, "fire", x, y);
+    // (The director's own shorts, `spareUsed`, leave stations someone is using alone: a job for
+    // spare hands, not a way to knock the pilot off the helm.)
+    const free = SHORTABLE.filter((id) => !s.stations[id].shorted && !(spareUsed && s.stations[id].user !== null));
+    if (!free.length) return spareUsed ? null : spawnDamage(s, "fire", x, y);
     free.sort((a, b) => Math.hypot(s.stations[a].x - x, s.stations[a].y - y) - Math.hypot(s.stations[b].x - x, s.stations[b].y - y));
     station = chance(s, 0.6) ? free[0] : pick(s, free);
     const spot = USE[station as keyof typeof USE].spot;
@@ -71,9 +73,11 @@ export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number
     const p = free[int(s, 0, Math.min(2, free.length - 1))];
     px = p.x; py = p.y;
   }
+  // Bigger crews get big breaches: two welders at once (a two-person job, §3.7).
+  const hands = kind === "breach" && chance(s, T.bigBreach(s.crew.length)) ? 2 : 1;
   const d: Damage = {
     id: s.nextId++, kind, x: px, y: py, room: roomAt(px, py), progress: 0, plated: false, station,
-    spreadIn: T.fireSpread, age: 0,
+    spreadIn: T.fireSpread, age: 0, hands, holders: 0,
   };
   s.damage.push(d);
   const type = kind === "fire" ? "fireStarted" : kind === "breach" ? "breachOpened" : "shortStarted";
@@ -99,10 +103,11 @@ export function updateDamage(s: GameState, dt: number) {
       }
     }
   }
-  // Patch Drone: works the oldest damage nobody is working, at half speed, for half power.
+  // Patch Drone: works the oldest damage nobody is working, at half speed, for half power
+  // (it can't do a big breach's second pair of hands, nor plate one).
   if (s.parts.includes("patchDrone")) {
     const worked = new Set(s.crew.filter((c) => c.job && c.working).map((c) => c.job!.id));
-    const d = s.damage.filter((x) => !worked.has(x.id)).sort((a, b) => b.age - a.age)[0];
+    const d = s.damage.filter((x) => !worked.has(x.id) && x.hands === 1 && (x.kind !== "breach" || x.plated)).sort((a, b) => b.age - a.age)[0];
     if (d) {
       d.progress += dt / (2 * holdFor(d.kind));
       if (d.progress >= 1) finishRepair(s, d, -1);
@@ -112,11 +117,16 @@ export function updateDamage(s: GameState, dt: number) {
 
 export const holdFor = (k: DamageKind) => (k === "fire" ? T.fireHold : k === "breach" ? T.weldHold : T.shortHold);
 
-/** A repair is done: remove it, make Repair power, free the station. */
-export function finishRepair(s: GameState, d: Damage, by: number) {
+/** A repair is done: remove it, make Repair power, free the station. A big breach welded by two
+ *  (`partner`) gives both a Clutch heart as well. */
+export function finishRepair(s: GameState, d: Damage, by: number, partner = -1) {
   s.damage = s.damage.filter((x) => x !== d);
   if (d.station) s.stations[d.station].shorted = s.damage.some((x) => x.station === d.station);
   addBead(s, "repair", by, d.x, d.y, by < 0 ? T.value.repair / 2 : T.value.repair);
+  if (partner >= 0) {
+    addBead(s, "repair", partner, d.x, d.y);
+    clutch(s, "breach", [by, partner], d.x, d.y);
+  }
   if (d.kind === "fire") s.log.firesOut++;
   else if (d.kind === "breach") s.log.breachesWelded++;
   else s.log.shortsFixed++;

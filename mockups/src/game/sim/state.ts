@@ -15,7 +15,7 @@ const STATION_AT: Record<StationId, { x: number; y: number }> = {
 };
 
 /** Crew palette (kept clear of the power colors and the Devourer's purple). */
-export const CREW_COLORS = [0xff6fae, 0xc8303a, 0x2f4fd8, 0xf2a531, 0x2fa59b, 0x8a5a3c, 0xe8e2d0, 0x6b8f2a];
+export const CREW_COLORS = [0xd8343c, 0x2f55e0, 0xc08a10, 0x2f7d34, 0xb0308a, 0x3a3c46, 0x7a4a28, 0x8c1d4a]; // (as main.ts CREW_PALETTE)
 export const CREW_NAMES = ["Mia", "Dad", "Grandma", "Theo", "Ada", "Juno", "Pip", "Rook"];
 /** Where crew stand in the lobby (in the hold). */
 const LOBBY_SPOTS = [[760, 560], [940, 540], [960, 720], [760, 680], [840, 840], [940, 860], [1010, 700], [730, 600]];
@@ -23,7 +23,7 @@ const LOBBY_SPOTS = [[760, 560], [940, 540], [960, 720], [760, 680], [840, 840],
 export function emptyStats(): CrewStats {
   const power = {} as Record<PowerKind, number>;
   for (const k of POWER_KINDS) power[k] = 0;
-  return { power, beads: 0, activeTime: 0, busyTime: 0, idleNow: 0, longestIdle: 0, kills: 0, repairs: 0, served: 0 };
+  return { power, beads: 0, activeTime: 0, busyTime: 0, idleNow: 0, longestIdle: 0, kills: 0, repairs: 0, served: 0, catches: 0, clutches: 0 };
 }
 
 export function makeCrew(id: number, spec: CrewSpec): Crew {
@@ -64,19 +64,19 @@ export function newGame(o: NewGameOptions): GameState {
     crew: [], stations, sockets, cells, items: [], parts: new Array(T.partSlots).fill(null),
     ship: {
       hull: T.startHull, maxHull: T.startHull, fuel: T.startFuel, scrap: T.startScrap, vx: 0, drift: 0, cruise: 0,
-      steer: 0, burning: false, crates: 1,
+      steer: 0, burning: false, crates: 1, heavyCrates: 0,
       gun: { yaw: -Math.PI / 2, ammo: T.ammoPerBox, maxAmmo: T.ammoPerBox, cooldown: 0, fired: false, want: -Math.PI / 2, trigger: false },
       needle: 0.1, needleHot: 0, shield: 1, sight: T.sight, streak: 0, furnace: 0,
     },
-    core: { bank: [], sinceSurge: 0, autoAt: T.autoSurge },
+    core: { bank: [], sinceSurge: 0, autoAt: T.autoSurge, cap: T.coreCap },
     beads: [], surge: null, jump: { gauge: 0, target: 1, full: false }, devourer: { timeLeft: 0, total: 0 },
-    stop: null, enemies: [], shots: [], rocks: [], dock: null, damage: [], passengers: [], moth: null,
+    stop: null, enemies: [], shots: [], rocks: [], dock: null, flotsam: [], damage: [], passengers: [], moth: null,
     map: { nodes: [], current: -1, visited: [] }, shop: null, fork: null,
-    director: { nextIn: 4, hotTarget: 3, hotNow: 0, passengersLeft: 0, rockIn: 1 },
+    director: { nextIn: 4, hotTarget: 3, hotNow: 0, passengersLeft: 0, rockIn: 1, flotsamIn: 5 },
     events: [],
     log: {
       stopsCleared: 0, biggestSurge: 0, surges: 0, surges3: 0, hitsTaken: 0, damageTaken: 0, damageBy: { shot: 0, rock: 0, gnaw: 0, moth: 0, fire: 0, breach: 0, bite: 0 }, bites: 0, biteDamage: 0,
-      kills: 0, firesOut: 0, breachesWelded: 0, shortsFixed: 0, passengersServed: 0, scrapEarned: 0, overcharges: [],
+      kills: 0, firesOut: 0, breachesWelded: 0, shortsFixed: 0, passengersServed: 0, catches: 0, clutches: 0, prised: 0, scrapEarned: 0, overcharges: [],
       bought: [], offered: [], hotSamples: [], endedAt: null, endReason: "", time: 0, actionTime: 0,
     },
     startHold: 0,

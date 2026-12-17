@@ -4,7 +4,7 @@
 // The ship never moves on screen. When the helm slides it right, everything outside that isn't
 // stuck to the hull slides left by the same amount.
 
-import { GUN, HULL, SHIP_CENTER, hullDistance, nearestHullPoint } from "./layout.ts";
+import { GUN, HULL, SHIP_CENTER, hullDistance, nearestHullPoint, nearestWalkable, reachable } from "./layout.ts";
 import { hullHit, hurt, powered, spawnDamage } from "./damage.ts";
 import { addBead } from "./power.ts";
 import { chance, int, range } from "./rng.ts";
@@ -38,6 +38,7 @@ export function updateHelm(s: GameState, dt: number) {
     for (const e of s.enemies) if (e.mode !== "latched") e.x -= shift;
     for (const sh of s.shots) sh.x -= shift;
     for (const r of s.rocks) r.x -= shift;
+    for (const f of s.flotsam) f.x -= shift;
     if (s.moth && !s.moth.grab) s.moth.x -= shift * 0.5; // she follows, a little
   }
 }
@@ -76,20 +77,34 @@ export function leadAngle(tx: number, ty: number, vx: number, vy: number) {
 
 const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
+/**
+ * The nose gun covers the forward half only (it can't shoot back through its own ship): from
+ * just below dead left, over the nose, to just below dead right. Angles are mapped to "unwrapped"
+ * form u in [-PI - arcSlack, arcSlack] (left side through up to right side), so turning never
+ * swings the barrel through the back.
+ */
+function gunU(a: number) {
+  const n = Math.atan2(Math.sin(a), Math.cos(a)); // -PI..PI
+  const u = n > Math.PI / 2 ? n - Math.PI * 2 : n; // the lower-left quarter joins the left end
+  return Math.max(-Math.PI - T.gunArcSlack, Math.min(T.gunArcSlack, u));
+}
+/** Can the nose gun point at this angle? */
+export const gunCanAim = (a: number) => Math.abs(angDiff(gunU(a), a)) < 1e-6;
+
 export function updateGun(s: GameState, dt: number) {
   const gun = s.ship.gun;
   const st = s.stations.gun;
   gun.fired = false;
   gun.cooldown = Math.max(0, gun.cooldown - dt);
   if (st.user === null || st.shorted) { gun.trigger = false; return; }
-  // Aim assist: snap to the seen target closest to where the stick points.
+  // Aim assist: snap to the seen target closest to where the stick points (within the arc).
   let want = gun.want, bestD = T.aimAssist;
   for (const [x, y, vx, vy] of gunTargets(s)) {
     const a = leadAngle(x, y, vx, vy), d = Math.abs(angDiff(a, gun.want));
-    if (d < bestD) { bestD = d; want = a; }
+    if (d < bestD && gunCanAim(a)) { bestD = d; want = a; }
   }
-  const da = angDiff(want, gun.yaw), turn = T.gunTurn * dt;
-  gun.yaw += Math.max(-turn, Math.min(turn, da));
+  const u = gunU(gun.yaw), du = gunU(want) - u, turn = T.gunTurn * dt;
+  gun.yaw = u + Math.max(-turn, Math.min(turn, du));
   if (gun.trigger && gun.ammo > 0 && gun.cooldown <= 0) {
     gun.cooldown = T.fireInterval / (powered(s, "guns") ? T.gunsCellRate : 1);
     gun.ammo--;
@@ -121,6 +136,17 @@ function latchPoint(s: GameState) {
   return { x: 674, y: 700 };
 }
 
+/** The floor spot inside the hull nearest a latch point, where crew stand to prise it off. */
+function insideOf(x: number, y: number) {
+  const dx = SHIP_CENTER.x - x, dy = SHIP_CENTER.y - y, l = Math.hypot(dx, dy) || 1;
+  for (let d = 20; d <= 200; d += 4) {
+    const px = x + (dx / l) * d, py = y + (dy / l) * d;
+    if (reachable(px, py)) return { insideX: px, insideY: py };
+  }
+  const p = nearestWalkable(x, y);
+  return { insideX: p.x, insideY: p.y };
+}
+
 export function spawnEnemy(s: GameState, kind: EnemyKind, at?: { x: number; y: number }) {
   const p = at ?? ringPoint(s);
   const latch = latchPoint(s);
@@ -128,7 +154,7 @@ export function spawnEnemy(s: GameState, kind: EnemyKind, at?: { x: number; y: n
   const e: Enemy = {
     id: s.nextId++, kind, x: p.x, y: p.y, vx: 0, vy: 0, facing: 0, hp, maxHp: hp, mode: "approach",
     latchX: latch.x, latchY: latch.y, fireIn: range(s, 1.5, T.raiderFire), aiming: false,
-    gnawIn: kind === "larva" ? 9 : T.leechGnaw, seen: false, hurt: 9,
+    gnawIn: kind === "larva" ? 9 : T.leechGnaw, seen: false, hurt: 9, ...insideOf(latch.x, latch.y), prise: 0,
   };
   s.enemies.push(e);
   return e;
@@ -144,8 +170,13 @@ export function updateEnemies(s: GameState, dt: number) {
         if (d < T.raiderOrbit + 20) e.mode = "orbit";
         e.vx = (-dx / d) * 170; e.vy = (-dy / d) * 170;
       } else {
-        // Circle, keeping the orbit radius (and on screen: squash the ring vertically).
-        const dir = e.id % 2 ? 1 : -1;
+        // Patrol the ring's front arc, turning back at its ends, so raiders stay where the nose
+        // gun can reach them (it covers the forward half only).
+        const th = Math.atan2(dy, dx), lim = T.raiderArc;
+        const cur = e.vx * -dy + e.vy * dx; // + = angle increasing
+        let dir = cur === 0 ? (e.id % 2 ? 1 : -1) : Math.sign(cur);
+        if (th > -lim && th <= Math.PI / 2) dir = -1;
+        else if (th > Math.PI / 2 || th < -Math.PI + lim) dir = 1;
         const tx = -dy / d * dir, ty = dx / d * dir;
         const pull = (T.raiderOrbit - d) * 1.5;
         e.vx = tx * 70 + (dx / d) * pull; e.vy = ty * 70 + (dy / d) * pull;

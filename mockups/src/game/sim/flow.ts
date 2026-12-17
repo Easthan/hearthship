@@ -64,7 +64,7 @@ export function enterNode(s: GameState, node: number) {
   s.devourer = { timeLeft: time, total: time };
   s.ship.cruise = 120;
   if (n.kind === "boss") {
-    const hp = Math.round(n.target * factor);
+    const hp = Math.round(n.target * factor * T.bossCrewTrim(s.crew.length));
     resetPower(s, hp);
     startBoss(s, hp);
   } else {
@@ -190,7 +190,9 @@ export function updateFork(s: GameState, inputs: readonly Input[], dt: number) {
     c.pointer = { x: inp.sx, y: inp.sy };
     pull += inp.sx;
   }
-  f.noseVel += (pull * 0.9 - f.noseVel * 1.6) * dt;
+  // A spring back to straight ahead: pulls that cancel out leave the nose at 0 (the middle lane),
+  // and one stick held hard settles it at 0.8 (past the side lanes at ±0.5).
+  f.noseVel += (pull * T.forkPull - f.nose * T.forkSpring - f.noseVel * T.forkDamp) * dt;
   f.nose = Math.max(-0.9, Math.min(0.9, f.nose + f.noseVel * dt));
   f.timeLeft -= dt;
   if (f.timeLeft > 0) return;

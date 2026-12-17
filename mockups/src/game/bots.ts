@@ -10,15 +10,15 @@
 
 import { PARTS } from "./sim/parts.ts";
 import type { PartId } from "./sim/parts.ts";
-import { USE, SOCKETS, SHIP_CENTER, GUN, nearArea, distToRect, hullDistance } from "./sim/layout.ts";
+import { USE, SOCKETS, SHIP_CENTER, GUN, HATCH, nearArea, distToRect, hullDistance, nearestWalkable, walkable } from "./sim/layout.ts";
 import type { UseId } from "./sim/layout.ts";
 import { navStep, pathLength } from "./sim/nav.ts";
 import { gauss, rand, seedRng } from "./sim/rng.ts";
 import { canBuy } from "./sim/shop.ts";
 import { contextOf } from "./sim/crew.ts";
 import { T } from "./sim/tuning.ts";
-import { gunTargets, leadAngle } from "./sim/threats.ts";
-import { WAIT_SPOTS } from "./sim/ferry.ts";
+import { gunCanAim, gunTargets, leadAngle } from "./sim/threats.ts";
+import { WAIT_SPOTS, hatchHasWork } from "./sim/ferry.ts";
 import { SOCKET_IDS } from "./sim/types.ts";
 import type { BotLevel, Crew, GameState, Input, SocketId, ShopItem } from "./sim/types.ts";
 
@@ -47,18 +47,23 @@ export const PROFILES: Record<BotLevel, BotProfile> = {
   toddler: { reaction: 1.5, aimErr: 0.4, dodge: 0.3, noise: 30, random: 0.5, timesSurges: 0, movesCells: false, shop: "random" },
   easy: { reaction: 0.8, aimErr: 0.2, dodge: 0.55, noise: 14, random: 0.05, timesSurges: 0.2, movesCells: false, shop: "random" },
   normal: { reaction: 0.45, aimErr: 0.1, dodge: 0.78, noise: 6, random: 0, timesSurges: 0.6, movesCells: true, shop: "value" },
-  hard: { reaction: 0.3, aimErr: 0.05, dodge: 0.93, noise: 2, random: 0, timesSurges: 0.95, movesCells: true, shop: "synergy" },
+  // (Hard keeps some noise in its choices: with almost none, two Hard bots make the same call
+  // every time and starve the same jobs, and lost more boss fights than Normal.)
+  hard: { reaction: 0.3, aimErr: 0.05, dodge: 0.93, noise: 8, random: 0, timesSurges: 0.95, movesCells: true, shop: "synergy" },
 };
 
 // ------------------------------------------------------------------ brains
 
 type Task =
-  | { k: "helm" } | { k: "gun" } | { k: "crank" } | { k: "core" } | { k: "lever" } | { k: "hatch" } | { k: "cutter" }
-  | { k: "crack" } | { k: "reload" } | { k: "idle" } | { k: "mind" }
-  | { k: "repair"; id: number } | { k: "patch"; id: number } | { k: "snack"; id: number }
+  | { k: "helm" } | { k: "gun" } | { k: "crank" } | { k: "core" } | { k: "lever" } | { k: "hatch" } | { k: "cutter"; slot: number }
+  | { k: "crack" } | { k: "reload" } | { k: "idle" } | { k: "catch" }
+  /** Two-person jobs: one task per pair of hands (slot 0 and 1), so two bots claim one each. */
+  | { k: "heavy"; slot: number }
+  | { k: "repair"; id: number; slot?: number } | { k: "patch"; id: number } | { k: "snack"; id: number } | { k: "prise"; id: number }
   | { k: "cell"; cell: number; to: SocketId };
 
-const keyOf = (t: Task) => ("id" in t ? `${t.k}:${t.id}` : t.k === "cell" ? "cell" : t.k);
+const keyOf = (t: Task) => ("id" in t ? `${t.k}:${t.id}${"slot" in t && t.slot ? `:${t.slot}` : ""}`
+  : t.k === "heavy" || t.k === "cutter" ? `${t.k}:${t.slot}` : t.k === "cell" ? "cell" : t.k);
 
 export interface Brain {
   crew: number;
@@ -167,12 +172,15 @@ function valid(s: GameState, t: Task, c: Crew): boolean {
   switch (t.k) {
     case "repair": case "patch": return s.damage.some((d) => d.id === t.id);
     case "snack": return s.passengers.some((p) => p.id === t.id && p.want === "snack");
+    case "prise": return s.enemies.some((e) => e.id === t.id && e.mode === "latched" && e.hp > 0);
     case "lever": return s.jump.full;
     case "hatch": return s.dock !== null || s.passengers.some((p) => p.mode === "leaving");
     case "cutter": return !!s.moth?.grab;
     case "reload": return s.ship.gun.ammo < s.ship.gun.maxAmmo;
     case "crank": return s.ship.needle > 0.03 && !s.stations.crank.shorted;
     case "crack": return s.ship.crates > 0;
+    case "heavy": return s.ship.heavyCrates > 0;
+    case "catch": return catchable(s) !== null;
     case "cell": return s.cells[t.cell] !== undefined && s.cells[t.cell].socket !== t.to; // done once it's in
     // A shorted station does nothing: fix it first.
     case "helm": return !s.stations.helm.shorted && (s.stations.helm.user === null || s.stations.helm.user === c.id);
@@ -198,11 +206,12 @@ function candidates(s: GameState, c: Crew, b: Brain): [Task, number][] {
   else if (stop.kind === "boss") helm = m && (m.attack || m.grab) ? 85 : 45;
   else if (incoming) helm = 38;
   if (helm) out.push([{ k: "helm" }, helm]);
-  if (m?.grab) out.push([{ k: "cutter" }, 92]);
+  if (m?.grab) for (let slot = 0; slot < T.grabCutters(s.crew.length); slot++) out.push([{ k: "cutter", slot }, 92]);
 
-  // The gun.
-  const latched = enemies.filter((e) => e.mode === "latched").length;
-  let gun = enemies.length ? 62 + 4 * enemies.length + 6 * latched : 0;
+  // The gun (only for what's in its forward arc).
+  const shootable = enemies.filter((e) => gunCanAim(leadAngle(e.x, e.y, e.vx, e.vy)));
+  const latched = shootable.filter((e) => e.mode === "latched").length;
+  let gun = shootable.length ? 62 + 4 * shootable.length + 6 * latched : 0;
   if (stop.kind === "boss") gun = Math.max(gun, m && m.eyesOpen > 0 ? 60 : 40);
   if (!gun && rocks.length) gun = 25;
   if (gun && ship.gun.ammo > 0) out.push([{ k: "gun" }, gun]);
@@ -212,14 +221,23 @@ function candidates(s: GameState, c: Crew, b: Brain): [Task, number][] {
     out.push([{ k: "reload" }, ship.gun.ammo === 0 ? (gun ? 74 : 30) : gun ? 58 : 20]);
   }
 
+  // Leeches and larvae gnawing where the gun can't reach: prise them off from inside.
+  for (const e of s.enemies) {
+    if (e.mode !== "latched" || e.hp <= 0) continue;
+    if (gun && gunCanAim(leadAngle(e.x, e.y, 0, 0))) continue;
+    out.push([{ k: "prise", id: e.id }, 64]);
+  }
+
   // Damage.
   for (const d of s.damage) {
-    if (d.kind === "breach" && !d.plated) out.push([{ k: "patch", id: d.id }, 60]);
+    if (d.kind === "breach" && !d.plated) out.push([{ k: "patch", id: d.id }, 60 + Math.min(15, d.age * 1.5)]);
     else {
       let v = d.kind === "breach" ? 62 : d.kind === "fire" ? 52 + 3 * s.damage.length : 50;
       if (d.station === "helm" || d.station === "gun") v += 12;
       if (d.station === "crank" && ship.needle > T.needleGreen) v += 8;
-      out.push([{ k: "repair", id: d.id }, v]);
+      v += Math.min(15, d.age * 1.5); // the longer it's left, the worse it gets (fires spread, breaches leak)
+      if (d.hands === 2) for (const slot of [0, 1]) out.push([{ k: "repair", id: d.id, slot }, v + 4]);
+      else out.push([{ k: "repair", id: d.id }, v]);
     }
   }
 
@@ -227,6 +245,17 @@ function candidates(s: GameState, c: Crew, b: Brain): [Task, number][] {
   for (const p of s.passengers) if (p.want === "snack" && p.mode === "seated") out.push([{ k: "snack", id: p.id }, 48 + (1 - p.patience) * 20]);
   const waiting = s.passengers.some((p) => p.mode === "leaving" && Math.hypot(p.x - WAIT_SPOTS[p.seat].x, p.y - WAIT_SPOTS[p.seat].y) < 30);
   if ((s.dock && s.dock.arrive > 0.8) || waiting) out.push([{ k: "hatch" }, s.dock?.kind === "shuttle" || waiting ? 58 : 42]);
+
+  // Floating scrap coming past the hatch: worth catching if we can get there in time.
+  const fl = catchable(s);
+  if (fl) {
+    // Go when it'll be there about when we are (standing at the hatch for ages isn't a job).
+    const walk = pathLength(c.x, c.y, USE.hatch.spot.x, USE.hatch.spot.y) / T.walkSpeed;
+    if (walk < fl.leaveIn && fl.arriveIn < walk + 1.5) out.push([{ k: "catch" }, fl.kind === "salvage" ? 46 : 40]);
+  }
+
+  // Heavy crates: two hands at once, once the ordinary ones are cracked.
+  if (ship.heavyCrates > 0 && ship.crates === 0) for (const slot of [0, 1]) out.push([{ k: "heavy", slot }, 44]);
 
   // The reactor.
   if (ship.needle >= T.needleGreen) out.push([{ k: "crank" }, 42 + ship.needle * 30]);
@@ -236,10 +265,10 @@ function candidates(s: GameState, c: Crew, b: Brain): [Task, number][] {
   if (s.core.bank.length && !s.surge && rand(b) < b.p.timesSurges + 0.05) {
     if (m) {
       if (m.eyesOpen > 1.2) out.push([{ k: "core" }, 80]);
-      else if (b.p.timesSurges > 0.9 && s.crew.length >= 4 && !needed(s)) out.push([{ k: "mind" }, 22]); // stand by the Core: it banks longer
     } else {
       const est = bankEstimate(s);
       if (!s.jump.full && s.jump.gauge + est >= s.jump.target) out.push([{ k: "core" }, 70]);
+      else if (s.jump.full && b.level === "hard" && !wantsToLeave(s, b)) out.push([{ k: "core" }, 72]); // the next overcharge step is in the bank
       else if (s.devourer.timeLeft < 5) out.push([{ k: "core" }, 75]);
     }
   }
@@ -260,9 +289,6 @@ function candidates(s: GameState, c: Crew, b: Brain): [Task, number][] {
   return out;
 }
 
-/** Is there anything urgent this bot should do instead of minding the Core? */
-const needed = (s: GameState) => s.damage.length > 0 || s.ship.needle >= T.needleGreen;
-
 function choose(s: GameState, b: Brain, team: Team, c: Crew): Task {
   const cands = candidates(s, c, b).filter(([t]) => valid(s, t, c));
   // Taken by someone else (a bot's claim, or a person already at it)?
@@ -271,8 +297,12 @@ function choose(s: GameState, b: Brain, team: Team, c: Crew): Task {
     if (who !== undefined && who !== b.crew && t.k !== "idle" && t.k !== "crack") return true;
     if (t.k === "helm" && s.stations.helm.user !== null && s.stations.helm.user !== c.id) return true;
     if (t.k === "gun" && s.stations.gun.user !== null && s.stations.gun.user !== c.id) return true;
-    // A person already working that damage / job.
-    if ("id" in t) return s.crew.some((o) => o.id !== c.id && o.control === "human" && o.job?.id === t.id && o.working);
+    // A person (not one of this team's bots) already working that damage / job: a two-hand job
+    // still wants a second pair.
+    if ("id" in t) {
+      const people = s.crew.filter((o) => o.id !== c.id && !team.brains.some((x) => x.crew === o.id) && o.job?.id === t.id && o.working).length;
+      return people >= ("slot" in t && t.slot !== undefined ? 2 : 1);
+    }
     return false;
   };
   const free = cands.filter(([t]) => !taken(t));
@@ -293,8 +323,27 @@ function wantsToLeave(s: GameState, b: Brain) {
   const over = s.jump.gauge / s.jump.target - 1, t = s.devourer.timeLeft;
   const hurt = s.ship.hull < s.ship.maxHull * 0.4 || s.damage.length >= 3;
   if (b.level === "toddler" || b.level === "easy") return true;
-  if (b.level === "normal") return hurt || over >= 0.2 || t < 25 || s.ship.hull < s.ship.maxHull * 0.5;
-  return hurt || over >= 0.3 || t < 20 || s.ship.hull < s.ship.maxHull * 0.6 || s.damage.length >= 2;
+  // Overcharge pays 1 scrap per 25% and waiting costs 1 per 10 s (and hull), so pull promptly;
+  // wait only on a healthy, quiet ship for power that's already coming and crosses the next
+  // 25% step: a surge on the line (Normal), or what's in the Core too (Hard, who surges it now).
+  const threats = s.enemies.some((e) => e.seen) || s.rocks.some((r) => r.seen && r.vy > 0) || s.shots.some((x) => x.from === "enemy");
+  if (hurt || threats || t < 20 || s.ship.hull < s.ship.maxHull * 0.7 || s.damage.length >= 1 || over >= 0.75) return true;
+  const coming = (s.surge ? s.surge.total : 0) + (b.level === "hard" && s.core.bank.length ? bankEstimate(s) : 0);
+  return Math.floor((s.jump.gauge + coming) / s.jump.target / 0.25) <= Math.floor(s.jump.gauge / s.jump.target / 0.25);
+}
+
+/** The next piece of floating scrap that can still be caught, and seconds until it's past. */
+function catchable(s: GameState): { kind: "scrap" | "salvage"; leaveIn: number; arriveIn: number } | null {
+  let best: { kind: "scrap" | "salvage"; leaveIn: number; arriveIn: number } | null = null;
+  for (const f of s.flotsam) {
+    if (!f.seen || Math.abs(f.x - HATCH.outside.x) > T.catchReach * 0.8) continue;
+    const vy = Math.max(1, f.vy);
+    const leaveIn = (HATCH.outside.y + T.catchReach * 0.7 - f.y) / vy;
+    if (leaveIn <= 0.3) continue;
+    const arriveIn = Math.max(0, (HATCH.outside.y - T.catchReach * 0.7 - f.y) / vy);
+    if (!best || leaveIn < best.leaveIn) best = { kind: f.kind, leaveIn, arriveIn };
+  }
+  return best;
 }
 
 /** Roughly what the Core's bank would add as a surge right now. */
@@ -330,10 +379,12 @@ function goalOf(s: GameState, t: Task, c: Crew): { x: number; y: number } | null
     case "helm": case "gun": case "crank": case "core": case "lever": case "hatch":
       return USE[t.k].spot;
     case "crack": return USE.crates.spot;
-    case "cutter": return USE.hatch.spot;
-    case "mind": return USE.core.spot;
+    case "heavy": return t.slot ? SECOND_SPOT.crates : USE.crates.spot;
+    case "catch": return USE.hatch.spot;
+    case "cutter": return t.slot ? SECOND_SPOT.hatch : USE.hatch.spot;
     case "reload": return c.carrying === "shells" ? USE.gun.spot : USE.ammo.spot;
-    case "repair": { const d = s.damage.find((x) => x.id === t.id); return d ? standNear(d.x, d.y, c) : null; }
+    case "repair": { const d = s.damage.find((x) => x.id === t.id); return d ? besideDamage(d, c) : null; }
+    case "prise": { const e = s.enemies.find((x) => x.id === t.id); return e ? { x: e.insideX, y: e.insideY } : null; }
     case "patch": {
       if (c.carrying !== "patch") return USE.patches.spot;
       const d = s.damage.find((x) => x.id === t.id);
@@ -374,8 +425,31 @@ function walkTo(b: Brain, c: Crew, g: { x: number; y: number }, dt: number, slow
 }
 
 /** Standing on a station's spot (or in reach of it and blocked from getting closer). */
-const at = (c: Crew, id: UseId, b?: Brain) =>
-  nearArea(c.x, c.y, USE[id]) && (Math.hypot(c.x - USE[id].spot.x, c.y - USE[id].spot.y) < 8 || (b?.stuckT ?? 1) > 0.25);
+const at = (c: Crew, id: UseId, b?: Brain, spot = USE[id].spot) =>
+  nearArea(c.x, c.y, USE[id]) && (Math.hypot(c.x - spot.x, c.y - spot.y) < 8 || (b?.stuckT ?? 1) > 0.25);
+
+/** Where the second pair of hands stands for a two-person job at a station (crew can't share a spot). */
+const SECOND_SPOT = { crates: { x: 956, y: 700 }, hatch: { x: 730, y: 704 } };
+
+/** Where to stand to work a damage: beside it on our side (a partner stands on the other side). */
+function besideDamage(d: { x: number; y: number }, c: Crew) {
+  const dx = c.x - d.x, dy = c.y - d.y, l = Math.hypot(dx, dy);
+  if (l < 1) return { x: d.x, y: d.y };
+  const k = Math.min(l, 20) / l, g = { x: d.x + dx * k, y: d.y + dy * k };
+  return walkable(g.x, g.y) ? g : { x: d.x, y: d.y };
+}
+/** Close enough to work a damage (the sim allows 50 px; others standing there can keep us a bit off). */
+const nearDamage = (d: { x: number; y: number }, c: Crew, b: Brain) => {
+  const l = Math.hypot(d.x - c.x, d.y - c.y);
+  return l <= 26 || (l <= 46 && b.stuckT > 0.2);
+};
+
+/** Out-of-the-way places to wait when there's nothing to do, one per crew member (so idle crew
+ *  don't pile up in the aisles or round the Core), each near something that may need doing. */
+const WAIT_AT = [
+  { x: 768, y: 612 }, { x: 930, y: 452 }, { x: 760, y: 744 }, { x: 1020, y: 712 },
+  { x: 846, y: 300 }, { x: 880, y: 700 }, { x: 770, y: 540 }, { x: 960, y: 540 },
+].map((p) => nearestWalkable(p.x, p.y));
 const press: Input = { sx: 0, sy: 0, btn: true, shout: false };
 
 /**
@@ -390,6 +464,8 @@ function tapIn(b: Brain, c: Crew, s?: GameState): Input {
   if (c.btnPrev) return IDLE;
   return press;
 }
+/** Holding the button on a fire, breach or short. */
+const onDamage = (c: Crew) => c.job !== null && (c.job.kind === "fire" || c.job.kind === "breach" || c.job.kind === "short");
 /** Hold the button and sweep the stick in a circle (puts out fires; harmless for other holds). */
 const sweep = (b: Brain): Input => ({ sx: Math.cos(b.t * 9) * 0.8, sy: Math.sin(b.t * 9) * 0.8, btn: true, shout: false });
 
@@ -398,9 +474,9 @@ function act(s: GameState, b: Brain, c: Crew, dt: number): Input {
   switch (t.k) {
     case "idle": {
       if (c.carrying) return dropHere(s, b, c, dt);
-      // Drift toward the middle of the hold, out of the way.
-      const home = { x: 930, y: 700 };
-      return Math.hypot(c.x - home.x, c.y - home.y) > 60 ? walkTo(b, c, home, dt, 0.6) : IDLE;
+      // Wait somewhere out of the way (each crew member has their own place).
+      const home = WAIT_AT[c.id % WAIT_AT.length];
+      return Math.hypot(c.x - home.x, c.y - home.y) > 12 ? walkTo(b, c, home, dt, 0.6) : IDLE;
     }
     case "helm": {
       if (c.station !== "helm") return at(c, "helm", b) ? tapIn(b, c, s) : walkTo(b, c, USE.helm.spot, dt);
@@ -410,12 +486,16 @@ function act(s: GameState, b: Brain, c: Crew, dt: number): Input {
       if (c.station !== "gun") return at(c, "gun", b) ? tapIn(b, c, s) : walkTo(b, c, USE.gun.spot, dt);
       return gunInput(s, b, dt);
     }
-    case "mind":
-      return at(c, "core", b) ? IDLE : walkTo(b, c, USE.core.spot, dt);
-    case "crank": case "core": case "lever": case "crack": case "hatch": case "cutter": {
-      const id: UseId = t.k === "cutter" ? "hatch" : t.k === "crack" ? "crates" : t.k;
+    case "crank": case "core": case "lever": case "crack": case "heavy": case "hatch": case "cutter": case "catch": {
+      const id: UseId = t.k === "cutter" || t.k === "catch" ? "hatch" : t.k === "crack" || t.k === "heavy" ? "crates" : t.k;
       if (c.carrying && t.k !== "cutter") return dropHere(s, b, c, dt);
-      if (!at(c, id, b)) return walkTo(b, c, USE[id].spot, dt);
+      const spot = (t.k === "heavy" || t.k === "cutter") && t.slot ? SECOND_SPOT[t.k === "heavy" ? "crates" : "hatch"] : USE[id].spot;
+      if (!at(c, id, b, spot)) return walkTo(b, c, spot, dt);
+      // The hatch only takes a press once there's something there: wait with the button up.
+      if (id === "hatch" && !hatchHasWork(s)) return IDLE;
+      // Still holding from something else (cranking when a short hit the crank, say): let go and press again.
+      const kind = id === "crates" ? "crack" : id;
+      if (c.btnPrev && c.job?.kind !== kind && !onDamage(c)) return IDLE;
       return sweep(b); // a hold (the sweep also clears a fire that happens to be on the spot)
     }
     case "reload": {
@@ -427,8 +507,19 @@ function act(s: GameState, b: Brain, c: Crew, dt: number): Input {
       const d = s.damage.find((x) => x.id === t.id);
       if (!d) return IDLE;
       if (c.carrying) return dropHere(s, b, c, dt);
-      if (Math.hypot(d.x - c.x, d.y - c.y) > 34) return walkTo(b, c, { x: d.x, y: d.y }, dt);
+      if (!nearDamage(d, c, b)) return walkTo(b, c, besideDamage(d, c), dt);
+      // Still holding from another job (the crank, say, when the short landed on it): let go first.
+      if (c.btnPrev && !onDamage(c)) return IDLE;
       // Fires need the stick swept while holding.
+      return sweep(b);
+    }
+    case "prise": {
+      const e = s.enemies.find((x) => x.id === t.id);
+      if (!e) return IDLE;
+      if (c.carrying) return dropHere(s, b, c, dt);
+      const g = { x: e.insideX, y: e.insideY }, l = Math.hypot(g.x - c.x, g.y - c.y);
+      if (!(l <= 20 || (l <= T.priseReach - 4 && b.stuckT > 0.25))) return walkTo(b, c, g, dt);
+      if (c.btnPrev && !(c.job?.prise && c.job.id === e.id)) return IDLE; // let go of whatever else first
       return sweep(b);
     }
     case "patch": {
@@ -438,7 +529,7 @@ function act(s: GameState, b: Brain, c: Crew, dt: number): Input {
         if (c.carrying) return dropHere(s, b, c, dt);
         return at(c, "patches", b) ? tapIn(b, c) : walkTo(b, c, USE.patches.spot, dt);
       }
-      if (Math.hypot(d.x - c.x, d.y - c.y) > 34) return walkTo(b, c, { x: d.x, y: d.y }, dt);
+      if (!nearDamage(d, c, b)) return walkTo(b, c, besideDamage(d, c), dt);
       if (!d.plated) return tapIn(b, c);
       return press;
     }
@@ -561,11 +652,12 @@ function gunInput(s: GameState, b: Brain, dt: number): Input {
   let best: [number, number, number, number, number] | null = null, bestV = -Infinity;
   const m = s.moth;
   for (const e of s.enemies) {
-    if (!e.seen) continue;
+    if (!e.seen || !gunCanAim(leadAngle(e.x, e.y, e.vx, e.vy))) continue; // behind the gun's arc
     const v = (e.mode === "latched" ? 50 : 0) + (e.aiming ? 20 : 0) + (e.kind === "raider" ? 10 : 15) - Math.hypot(e.x - GUN.x, e.y - GUN.y) / 50;
     if (v > bestV) { bestV = v; best = [e.x, e.y, e.mode === "latched" ? 0 : e.vx, e.mode === "latched" ? 0 : e.vy, 20]; }
   }
   if (!best) for (const [x, y, vx, vy, r] of gunTargets(s)) {
+    if (!gunCanAim(leadAngle(x, y, vx, vy))) continue;
     const isMoth = m && x === m.x && y === m.y;
     const v = isMoth ? (m.eyesOpen > 0 ? 30 : 5) : 10 - Math.hypot(x - SHIP_CENTER.x, y - SHIP_CENTER.y) / 100;
     if (v > bestV) { bestV = v; best = [x, y, vx, vy, r]; }

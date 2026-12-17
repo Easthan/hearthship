@@ -9,11 +9,11 @@
 // - Hold near a job to work it: crank, Core (surge now), lever (jump), crates (crack one), hatch,
 //   fire (hold and sweep the stick), welded breach, short. While working you stand still.
 
-import { CREW_R, CORE, SOCKETS, USE, distToRect, nearArea, walkable } from "./layout.ts";
+import { CORE, SOCKETS, USE, distToRect, nearArea, walkable } from "./layout.ts";
 import type { UseId } from "./layout.ts";
 import { finishRepair, holdFor, powered } from "./damage.ts";
-import { hatchHasWork, openHatch, serve } from "./ferry.ts";
-import { addBead, startSurge } from "./power.ts";
+import { hatchHasDockWork, hatchHasWork, openHatch, serve } from "./ferry.ts";
+import { addBead, clutch, startSurge } from "./power.ts";
 import { chance } from "./rng.ts";
 import { T } from "./tuning.ts";
 import { SOCKET_IDS } from "./types.ts";
@@ -34,7 +34,8 @@ export type Act =
   | { k: "grab"; item: "shells" | "patch" | "snack" }
   | { k: "job"; job: Job };
 
-const REPAIR_REACH = 42;
+
+const REPAIR_REACH = 50; // crew stand 48 px apart, so two can work one breach from either side
 const SERVE_REACH = 58;
 const near = (c: Crew, id: UseId) => nearArea(c.x, c.y, USE[id]);
 const SOCKET_REACH = 26;
@@ -76,6 +77,12 @@ export function contextOf(s: GameState, c: Crew): { icon: ButtonIcon; act: Act }
   const d = nearestDamage(s, c, (d) => d.kind !== "breach" || d.plated);
   if (d) return { icon: JOB_ICON[d.kind], act: { k: "job", job: { kind: d.kind, id: d.id } } };
 
+  // Something gnawing the hull right here: prise it off.
+  for (const e of s.enemies) {
+    if (e.mode === "latched" && e.hp > 0 && Math.hypot(e.insideX - c.x, e.insideY - c.y) <= T.priseReach)
+      return { icon: "wrench", act: { k: "job", job: { kind: "short", id: e.id, prise: true } } };
+  }
+
   // Otherwise the nearest thing in reach wins (stations sit close together in the hold).
   let best: { icon: ButtonIcon; act: Act } = { icon: "hand", act: { k: "none" } }, bestD = Infinity;
   const offer = (dist: number, reach: number, icon: ButtonIcon, act: Act) => {
@@ -96,7 +103,7 @@ export function contextOf(s: GameState, c: Crew): { icon: ButtonIcon; act: Act }
   for (const x of s.cells) if (x.socket === null && x.carriedBy === null) offer(Math.hypot(x.x - c.x, x.y - c.y), 34, "cell", { k: "pickCell", id: x.id });
   for (const x of s.items) offer(Math.hypot(x.x - c.x, x.y - c.y), 34, x.kind, { k: "pickItem", id: x.id });
   offer(area("ammo"), USE.ammo.reach, "shells", { k: "grab", item: "shells" });
-  if (s.ship.crates > 0) offer(area("crates"), USE.crates.reach, "crate", job("crack"));
+  if (s.ship.crates + s.ship.heavyCrates > 0) offer(area("crates"), USE.crates.reach, "crate", job("crack"));
   offer(area("patches"), USE.patches.reach, "patch", { k: "grab", item: "patch" });
   offer(area("snacks"), USE.snacks.reach, "snack", { k: "grab", item: "snack" });
   return best;
@@ -141,6 +148,9 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
   s.ship.steer = 0;
   s.ship.burning = false;
   s.ship.gun.trigger = false;
+  for (const d of s.damage) d.holders = 0;
+  // Two-person jobs: who's holding on which this tick (worked out after everyone has moved).
+  const pairs = new Map<number, Crew[]>();
 
   for (const c of s.crew) {
     const inp = inputs[c.id] ?? { sx: 0, sy: 0, btn: false, shout: false };
@@ -181,7 +191,7 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
         c.working = st.hot || inp.btn;
       }
     } else if (c.job && inp.btn) {
-      work(s, c, sx, sy, dt);
+      work(s, c, sx, sy, dt, pairs);
       c.walking = false;
     } else {
       c.job = null;
@@ -197,6 +207,7 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
       else { c.stats.idleNow += dt; c.stats.longestIdle = Math.max(c.stats.longestIdle, c.stats.idleNow); }
     }
   }
+  workPairs(s, pairs, dt);
   separate(s);
   // Pulls, openings and cracks reset when nobody is holding them.
   for (const id of ["lever", "hatch", "crates", "core"] as const) if (s.stations[id].user === null) s.stations[id].progress = 0;
@@ -226,17 +237,49 @@ function walk(s: GameState, c: Crew, sx: number, sy: number, dt: number) {
   void s;
 }
 
-/** Crew gently push each other apart (soft, so a crowd never jams for good). */
-function separate(s: GameState) {
-  const cs = s.crew;
-  for (let i = 0; i < cs.length; i++) for (let j = i + 1; j < cs.length; j++) {
-    const a = cs[i], b = cs[j];
-    const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-    if (d >= CREW_R * 2 || d === 0) continue;
-    const push = (CREW_R * 2 - d) * 0.25, ux = dx / d, uy = dy / d;
-    if (!a.station && !a.job && walkable(a.x - ux * push, a.y - uy * push)) { a.x -= ux * push; a.y -= uy * push; }
-    if (!b.station && !b.job && walkable(b.x + ux * push, b.y + uy * push)) { b.x += ux * push; b.y += uy * push; }
+/**
+ * Nobody overlaps (design §3.1 "you can always find yourself"; nothing clips): crew and walking
+ * passengers are kept T.crewSpacing apart, center to center, about the width they're drawn;
+ * while one of a pair is walking, T.passSpacing (they brush shoulders squeezing past: the wreck's
+ * aisles beside the sockets and crates are only about 54 px wide).
+ * Someone at a station or holding a job stands firm and the other one moves; seated passengers
+ * stand firm too. A push that would go into a wall slides along it, or waits for the next tick.
+ */
+export function separate(s: GameState) {
+  type Body = { x: number; y: number; firm: boolean; free: boolean; moving: boolean };
+  const bodies: Body[] = s.crew.map((c) => ({ x: c.x, y: c.y, firm: c.station !== null || c.job !== null, free: false, moving: c.walking }));
+  const pax = s.passengers.filter((p) => p.mode !== "gone");
+  // Passengers are pushed only while walking between seats and the hatch (and then off walls freely: their path follows the floor).
+  for (const p of pax) bodies.push({ x: p.x, y: p.y, firm: p.mode === "seated", free: true, moving: p.mode !== "seated" });
+  const move = (b: Body, dx: number, dy: number) => {
+    if (b.free || walkable(b.x + dx, b.y + dy)) { b.x += dx; b.y += dy; }
+    else if (walkable(b.x + dx, b.y)) b.x += dx;
+    else if (walkable(b.x, b.y + dy)) b.y += dy;
+  };
+  for (let pass = 0; pass < 3; pass++) {
+    for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
+      const a = bodies[i], b = bodies[j];
+      if (a.firm && b.firm) continue;
+      // Someone walking may squeeze past (the hold's aisles are barely two crew wide), and closer
+      // still past someone busy at a job, who can't step aside.
+      const gap = (a.moving && b.firm) || (b.moving && a.firm) ? T.squeezeSpacing
+        : a.moving || b.moving ? T.passSpacing : T.crewSpacing;
+      if (i >= s.crew.length && j >= s.crew.length && (a.firm || b.firm)) continue; // passengers mind their own seats
+      let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+      if (d >= gap) continue;
+      if (d < 0.01) { dx = (i + j) % 2 ? 1 : -1; dy = 0.3; d = Math.hypot(dx, dy); } // exactly on top: a fixed nudge (deterministic)
+      const over = gap - d;
+      let ux = dx / d, uy = dy / d;
+      // Two walking into each other: push them apart sideways as well (each keeps to its right),
+      // so they slide past instead of shoving head-on in an aisle.
+      if (a.moving && b.moving) { const rx = (ux - uy) * Math.SQRT1_2, ry = (uy + ux) * Math.SQRT1_2; ux = rx; uy = ry; }
+      if (a.firm) move(b, ux * over, uy * over);
+      else if (b.firm) move(a, -ux * over, -uy * over);
+      else { move(a, -ux * over / 2, -uy * over / 2); move(b, ux * over / 2, uy * over / 2); }
+    }
   }
+  s.crew.forEach((c, i) => { if (!c.station) { c.x = bodies[i].x; c.y = bodies[i].y; } });
+  pax.forEach((p, k) => { if (p.mode !== "seated") { const b = bodies[s.crew.length + k]; p.x = b.x; p.y = b.y; } });
 }
 
 function press(s: GameState, c: Crew) {
@@ -341,7 +384,7 @@ function workRate(s: GameState, c: Crew) {
 }
 
 /** One tick of holding the button on a job. */
-function work(s: GameState, c: Crew, sx: number, sy: number, dt: number) {
+function work(s: GameState, c: Crew, sx: number, sy: number, dt: number, pairs: Map<number, Crew[]>) {
   const job = c.job!;
   const rate = workRate(s, c) * dt;
   switch (job.kind) {
@@ -376,8 +419,11 @@ function work(s: GameState, c: Crew, sx: number, sy: number, dt: number) {
     }
     case "crack": {
       const st = s.stations.crates;
-      if (!near(c, "crates") || s.ship.crates <= 0) return;
+      if (!near(c, "crates") || s.ship.crates + s.ship.heavyCrates <= 0) return;
       st.user = c.id;
+      c.working = true;
+      // Only heavy crates left: a two-person job (workPairs below).
+      if (s.ship.crates <= 0) { join(pairs, HEAVY, c); return; }
       st.progress += rate / T.crackHold;
       c.working = true;
       if (st.progress >= 1) {
@@ -397,24 +443,82 @@ function work(s: GameState, c: Crew, sx: number, sy: number, dt: number) {
       st.user = c.id;
       if (s.moth?.grab) { c.working = true; return; } // holding the cutter at the airlock (boss.ts)
       if (!hatchHasWork(s)) return;
-      st.progress += rate / T.hatchHold;
+      // Pulling in floating scrap is quick; opening the whole door for a dock or passengers isn't.
+      st.progress += rate / (hatchHasDockWork(s) ? T.hatchHold : T.catchHold);
       c.working = true;
       if (st.progress >= 1) { st.progress = 0; openHatch(s, c.id); c.job = null; }
       return;
     }
     case "fire": case "breach": case "short": {
+      if (job.prise) { prise(s, c, job.id, rate); return; }
       const d = s.damage.find((x) => x.id === job.id);
       if (!d) { c.job = null; return; }
       if (Math.hypot(d.x - c.x, d.y - c.y) > REPAIR_REACH) return;
       if (d.kind === "fire" && Math.hypot(sx, sy) < T.sweepMin) return; // fires need the sweep
-      d.progress += rate / holdFor(d.kind);
       c.working = true;
       c.facing = Math.atan2(d.y - c.y, d.x - c.x);
+      d.holders++;
+      // A big breach takes two welders at once (workPairs below).
+      if (d.hands === 2) { join(pairs, d.id, c); return; }
+      d.progress += rate / holdFor(d.kind);
       if (d.progress >= 1) { finishRepair(s, d, c.id); c.job = null; }
       return;
     }
     case "ready":
       return;
+  }
+}
+
+/** Prising a latched leech or larva off the hull from inside: Repair power, and it's gone. */
+function prise(s: GameState, c: Crew, id: number, rate: number) {
+  const e = s.enemies.find((x) => x.id === id);
+  if (!e || e.mode !== "latched" || e.hp <= 0) { c.job = null; return; }
+  if (Math.hypot(e.insideX - c.x, e.insideY - c.y) > T.priseReach) return;
+  c.working = true;
+  c.facing = Math.atan2(e.y - c.y, e.x - c.x);
+  e.prise += rate / T.priseHold;
+  if (e.prise < 1) return;
+  e.hp = 0;
+  addBead(s, "repair", c.id, e.insideX, e.insideY);
+  s.log.kills++;
+  s.log.prised++;
+  c.stats.kills++;
+  s.events.push({ type: "kill", id: e.id, kind: e.kind, x: e.x, y: e.y, by: c.id });
+  c.job = null;
+}
+
+/** The pairs key for the heavy crate (damage ids are never negative). */
+const HEAVY = -1;
+function join(pairs: Map<number, Crew[]>, key: number, c: Crew) {
+  const list = pairs.get(key);
+  if (list) list.push(c); else pairs.set(key, [c]);
+}
+
+/** Two-person jobs move only while two crew hold on together; both get a Clutch heart. */
+function workPairs(s: GameState, pairs: Map<number, Crew[]>, dt: number) {
+  for (const [key, cs] of pairs) {
+    if (cs.length < 2) continue;
+    const [a, b] = cs;
+    const rate = Math.min(workRate(s, a), workRate(s, b)) * dt;
+    if (key === HEAVY) {
+      const st = s.stations.crates;
+      if (s.ship.heavyCrates <= 0) continue;
+      st.progress += rate / T.heavyCrackHold;
+      if (st.progress < 1) continue;
+      st.progress = 0;
+      s.ship.heavyCrates--;
+      addBead(s, "delivery", a.id, st.x, st.y);
+      addBead(s, "delivery", b.id, st.x, st.y);
+      s.ship.scrap += 1; s.log.scrapEarned += 1;
+      s.events.push({ type: "crateCracked", by: a.id, scrap: 1, heavy: true });
+      clutch(s, "crate", [a.id, b.id], st.x, st.y);
+      for (const m of cs) m.job = null;
+      continue;
+    }
+    const d = s.damage.find((x) => x.id === key);
+    if (!d) continue;
+    d.progress += rate / holdFor(d.kind);
+    if (d.progress >= 1) { finishRepair(s, d, a.id, b.id); for (const m of cs) m.job = null; }
   }
 }
 

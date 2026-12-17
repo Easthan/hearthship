@@ -180,10 +180,37 @@ export function walkable(x: number, y: number) {
 export type Room = "cockpit" | "hold";
 export const roomAt = (_x: number, y: number): Room => (y < 492 ? "cockpit" : "hold");
 
-/** Floor points where damage (fires, breaches) can appear: a coarse grid of walkable spots. */
+/** The floor crew can actually get to: a 4 px flood fill over walkable() from the middle of the
+ *  hold. (Pockets cut off by furniture, like the strip behind the helm dash, are left out.) */
+const REACH_X0 = 660, REACH_Y0 = 160, REACH_STEP = 4, REACH_W = 114, REACH_H = 192;
+const REACHABLE: Uint8Array = (() => {
+  const seen = new Uint8Array(REACH_W * REACH_H);
+  const ok = (i: number, j: number) => walkable(REACH_X0 + i * REACH_STEP, REACH_Y0 + j * REACH_STEP);
+  const start = [Math.round((930 - REACH_X0) / REACH_STEP), Math.round((700 - REACH_Y0) / REACH_STEP)];
+  const queue = [start[1] * REACH_W + start[0]];
+  seen[queue[0]] = 1;
+  while (queue.length) {
+    const c = queue.pop()!, i = c % REACH_W, j = Math.floor(c / REACH_W);
+    for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const ni = i + di, nj = j + dj, n = nj * REACH_W + ni;
+      if (ni < 0 || nj < 0 || ni >= REACH_W || nj >= REACH_H || seen[n] || !ok(ni, nj)) continue;
+      seen[n] = 1; queue.push(n);
+    }
+  }
+  return seen;
+})();
+
+/** Can a crew member walk from the hold to (x, y)? (Nearest flood-fill grid point.) */
+export function reachable(x: number, y: number) {
+  const i = Math.round((x - REACH_X0) / REACH_STEP), j = Math.round((y - REACH_Y0) / REACH_STEP);
+  if (i < 0 || j < 0 || i >= REACH_W || j >= REACH_H) return false;
+  return REACHABLE[j * REACH_W + i] === 1 && walkable(x, y);
+}
+
+/** Floor points where damage (fires, breaches) can appear: a coarse grid of spots crew can reach. */
 export const DAMAGE_SPOTS: Pt[] = (() => {
   const out: Pt[] = [];
-  for (let y = 230; y <= 860; y += 22) for (let x = 716; x <= 1046; x += 22) if (walkable(x, y)) out.push({ x, y });
+  for (let y = 230; y <= 860; y += 22) for (let x = 716; x <= 1046; x += 22) if (reachable(x, y)) out.push({ x, y });
   return out;
 })();
 

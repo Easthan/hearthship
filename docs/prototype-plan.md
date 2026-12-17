@@ -101,3 +101,16 @@ Each helper adds a dated line here when it finishes a chunk.
   player's pull shown; pirate-flag raider icon; mini map strip top-left; 8 distinct crew
   colors, robots wear accessories; 2-3 crew get a closer camera; phone shows no ms or
   instructions unless `?debug=1`; join address 28px, never broken mid-word.
+- 17 Dec 2026: Sector 1 re-balanced, and rules added for big crews (`sim/`, `bots.ts`,
+  `headless.ts`; numbers in `docs/sim-report.md`). Over 200 runs per config, 2 Normal bots
+  reach the boss 61% of the time and win 26%; 8 Normal are within 2 points of that; Hard beats
+  Normal at 2, 4 and 8 crew. New things the TV needs to draw:
+  - Catch power: scrap and salvage drift past the airlock, and crew hold at the hatch to catch them.
+  - Two-person jobs: big breaches, heavy crates, and the Moth's grab, which now needs two cutters at 6+ crew.
+  - Clutch hearts when a two-person job is finished.
+  - Passengers who want a second snack.
+  - Crew prising latched leeches off from inside.
+  - Crew keep 48 px apart and step aside to pass.
+  The nose gun covers only the forward half, and raiders patrol in front. Damage never starts in
+  the cut-off pocket behind the helm. The fork's nose springs back to straight ahead. Self-checks
+  run before every `npm run sim`. The design doc notes the prototype's boss HP (2,200) and its 3 slots.

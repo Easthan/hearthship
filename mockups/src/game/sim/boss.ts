@@ -10,7 +10,7 @@
 
 import { GUN, SHIP_CENTER, hullDistance, nearestHullPoint } from "./layout.ts";
 import { hullHit, hurt } from "./damage.ts";
-import { addBead } from "./power.ts";
+import { addBead, clutch } from "./power.ts";
 import { chance, pick, range } from "./rng.ts";
 import { spawnEnemy } from "./threats.ts";
 import { T } from "./tuning.ts";
@@ -185,12 +185,15 @@ function updateGrab(s: GameState, m: Moth, dt: number) {
   const helm = s.stations.helm;
   const burning = helm.user !== null && !helm.shorted && s.ship.burning;
   const cutters = s.crew.filter((c) => c.job?.kind === "hatch" && c.working);
-  if (burning && cutters.length) g.progress += dt / T.grabCut;
+  // A two-person job (three with a big crew): the pilot burns away while the cutters hold on at
+  // the airlock, and nothing gives until she has really got hold of the nose.
+  const holding = Math.hypot(m.x - GRAB_SPOT.x, m.y - GRAB_SPOT.y) < T.grabSettle;
+  if (holding && burning && cutters.length >= T.grabCutters(s.crew.length)) g.progress += dt / T.grabCut;
   if (g.progress >= 1 || g.t >= T.grabTime) {
     const free = g.progress >= 1;
     if (free) {
-      const by = [helm.user!, cutters[0].id];
-      for (const id of by) addBead(s, "clutch", id, SHIP_CENTER.x, SHIP_CENTER.y);
+      const by = [helm.user!, ...cutters.slice(0, T.grabCutters(s.crew.length)).map((c) => c.id)];
+      clutch(s, "grab", by, SHIP_CENTER.x, SHIP_CENTER.y);
       s.events.push({ type: "grabFree", by });
     } else hullHit(s, SHIP_CENTER.x, SHIP_CENTER.y, T.lungeDamage, "moth", { breach: 0.5 });
     m.grab = null;

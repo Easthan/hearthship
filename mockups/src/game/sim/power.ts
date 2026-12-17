@@ -28,12 +28,17 @@ export function updatePower(s: GameState, dt: number) {
   // The Core: auto-surge every 15 s, or 25 s while someone minds it (stands at it).
   const core = s.core;
   const minded = s.crew.some((c) => Math.hypot(c.x - CORE.x, c.y - CORE.y) < CORE.r + 60 && !c.station);
-  core.autoAt = hasPart(s, "bigBattery") ? T.bigBatteryAuto : minded ? T.bankMax : T.autoSurge;
+  // (Once the jump gauge is full there's nothing to bank for: it goes on the usual 15 s.)
+  const banking = minded && !(s.jump.full && s.stop?.kind !== "boss");
+  core.autoAt = hasPart(s, "bigBattery") ? T.bigBatteryAuto : banking ? T.bankMax : T.autoSurge;
+  core.cap = T.coreCap * (hasPart(s, "bigBattery") ? 2 : 1);
   core.sinceSurge += dt;
   if (core.sinceSurge >= core.autoAt && !s.surge) {
     if (core.bank.length) startSurge(s, true);
     else core.sinceSurge = 0;
   }
+  // Full: it can't hold more, so it surges by itself.
+  if (!s.surge && core.bank.length && core.bank.reduce((a, b) => a + b.value, 0) >= core.cap) startSurge(s, true);
 
   // A surge on its way up the line.
   const sg = s.surge;
@@ -60,8 +65,11 @@ export function startSurge(s: GameState, auto: boolean): boolean {
   for (const k of POWER_KINDS) { counts[k] = 0; pw[k] = 0; }
   const makers = new Set<number>();
   for (const b of s.core.bank) { counts[b.kind]++; pw[b.kind] += b.value; if (b.maker >= 0) makers.add(b.maker); }
-  const kinds = POWER_KINDS.filter((k) => counts[k] > 0);
   let basePower = POWER_KINDS.reduce((a, k) => a + pw[k], 0);
+  // A kind counts toward the mix only if it's a real strand of the braid: at least T.kindShare of
+  // the surge's power. (A stray bead doesn't make a surge "mixed"; this keeps 3+ kinds a feat
+  // for small and big crews alike instead of automatic with 8 people.)
+  const kinds = POWER_KINDS.filter((k) => counts[k] > 0 && pw[k] >= T.kindShare * basePower);
   // Overcharge Furnace: last stop's leftover joins the first surge here.
   if (s.ship.furnace > 0) { basePower += s.ship.furnace; s.ship.furnace = 0; }
   const baseBoost = T.kindBoost[kinds.length];
@@ -173,4 +181,15 @@ export function resetPower(s: GameState, target: number) {
   s.core.sinceSurge = 0;
   s.surge = null;
   s.jump = { gauge: 0, target, full: false };
+}
+
+/** A two-person job done together: a Clutch heart for each partner (design §6.1). */
+export function clutch(s: GameState, job: "breach" | "crate" | "grab", by: number[], x: number, y: number) {
+  for (const id of by) {
+    addBead(s, "clutch", id, x, y);
+    const c = s.crew[id];
+    if (c) c.stats.clutches++;
+  }
+  s.log.clutches++;
+  s.events.push({ type: "clutch", job, by, x, y });
 }

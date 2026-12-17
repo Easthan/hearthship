@@ -73,7 +73,14 @@ export const NO_INPUT: Input = { sx: 0, sy: 0, btn: false, shout: false };
 
 /** A hold job a crew member is working (button held, standing still). */
 export type JobKind = "crank" | "core" | "lever" | "crack" | "hatch" | "fire" | "breach" | "short" | "ready";
-export interface Job { kind: JobKind; /** Damage id for fire/breach/short. */ id: number }
+export interface Job {
+  kind: JobKind;
+  /** Damage id for fire/breach/short (or the enemy's id when prising). */
+  id: number;
+  /** Prising a latched leech or larva off the hull from inside: then `kind` is "short" (a
+   *  wrench job, so code that maps job kinds needs no new case) and `id` is the enemy's id. */
+  prise?: true;
+}
 
 export interface CrewStats {
   /** Power made, by kind (base values of beads this crew member made). */
@@ -88,6 +95,10 @@ export interface CrewStats {
   kills: number;
   repairs: number;
   served: number;
+  /** Floating scrap caught at the hatch. */
+  catches: number;
+  /** Two-person jobs finished (each partner counts one). */
+  clutches: number;
 }
 
 export interface Crew {
@@ -187,6 +198,9 @@ export interface Core {
   /** It surges by itself when sinceSurge reaches this (15 s, 25 s if someone is minding it, or
    *  with Big Dumb Battery). */
   autoAt: number;
+  /** How much base power the Core holds. When the bank's power (sum of `bank[].value`) reaches
+   *  this, the Core is full and surges by itself. Draw fullness as bank power / cap. */
+  cap: number;
 }
 
 /** One part's moment as a surge passes it. */
@@ -266,6 +280,10 @@ export interface Ship {
   burning: boolean;
   /** Salvage crates in the pile, ready to crack open (each makes Delivery power). */
   crates: number;
+  /** Heavy crates in the pile (bigger crews; brought by pods): a two-person job. Two crew must
+   *  hold at the crates together to crack one; both make Delivery and Clutch power. They're
+   *  cracked after the ordinary crates. Draw them as bigger, banded crates beside the pile. */
+  heavyCrates: number;
   gun: Gun;
   /** The reactor needle: 0 = calm, 1 = pinned. Green below `T.needleGreen`. */
   needle: number;
@@ -305,6 +323,10 @@ export interface Enemy {
   seen: boolean;
   /** Seconds since it was last hit (for a flash). */
   hurt: number;
+  /** Where crew stand inside the ship to prise it off once it's latched (most of the hull is
+   *  outside the nose gun's arc), and how far that's got, 0..1 (draw it wobbling loose). */
+  insideX: number; insideY: number;
+  prise: number;
 }
 
 export interface Shot {
@@ -329,6 +351,26 @@ export interface Rock {
   spin: number;
   seen: boolean;
   closest: number;
+}
+
+/**
+ * Floating scrap drifting past the hatch side of the ship (design §3.5 Hatch, §6.1 Catch). It
+ * streams down the screen like rocks (and slides with the helm). While a piece is within
+ * `T.catchReach` of the hatch's outside point, holding the hatch button pulls it in: Catch power
+ * (a white shard), sometimes a scrap; a "salvage" piece also lands a crate on the pile.
+ * Pieces nobody catches drift away harmlessly.
+ */
+export interface Flotsam {
+  id: number;
+  /** scrap: a twist of metal; salvage: a small crate with a tag (adds a crate when caught). */
+  kind: "scrap" | "salvage";
+  x: number; y: number;
+  vx: number; vy: number;
+  /** Tumble angle (radians) for drawing. */
+  spin: number;
+  /** Within reach of the hatch right now (the hatch glows a little; catchable). */
+  inReach: boolean;
+  seen: boolean;
 }
 
 /** Something docked or docking at the hatch. */
@@ -359,6 +401,12 @@ export interface Damage {
   /** Fires: seconds until it spreads. */
   spreadIn: number;
   age: number;
+  /** Hands it takes: 1, or 2 for a big breach (bigger crews): after the patch plate goes on,
+   *  two crew must hold the weld at the same time; both make Clutch power. Draw it bigger, with
+   *  two weld marks. */
+  hands: 1 | 2;
+  /** Crew holding the button on it this tick (so a two-hand job can show "one more!"). */
+  holders: number;
 }
 
 export interface Passenger {
@@ -377,6 +425,8 @@ export interface Passenger {
   happy: boolean;
   /** Seconds of riding left before they want to be dropped off. */
   rideLeft: number;
+  /** Seconds until they get peckish again and want another snack (-1: they won't). */
+  hungryIn: number;
 }
 
 // ------------------------------------------------------------------ the boss
@@ -474,6 +524,10 @@ export interface Director {
   passengersLeft: number;
   /** Hazard: seconds until the next rock. */
   rockIn: number;
+  /** Seconds until the next piece of floating scrap drifts past the hatch. */
+  flotsamIn: number;
+  /** Seconds to the next spare-hands chore check (a short at an unused station) for big crews. */
+  choreIn?: number;
 }
 
 // ------------------------------------------------------------------ events (one tick's worth)
@@ -505,7 +559,11 @@ export type GameEvent =
   | { type: "docked"; kind: "pod" | "shuttle" }
   | { type: "hatchOpened"; by: number }
   | { type: "board" | "served" | "dropoff" | "grumpy"; passenger: number; tip?: number }
-  | { type: "crateCracked"; by: number; scrap: number }
+  | { type: "crateCracked"; by: number; scrap: number; heavy?: boolean }
+  /** Floating scrap pulled in at the hatch (it flies from (x, y) into the hatch). */
+  | { type: "caught"; id: number; kind: Flotsam["kind"]; by: number; x: number; y: number; scrap: number }
+  /** A two-person job finished together (both get a Clutch heart). */
+  | { type: "clutch"; job: "breach" | "crate" | "grab"; by: number[]; x: number; y: number }
   | { type: "shout"; crew: number }
   | { type: "tell"; attack: MothAttack }
   | { type: "mothAttack"; attack: MothAttack; countered: boolean }
@@ -545,6 +603,11 @@ export interface Logbook {
   breachesWelded: number;
   shortsFixed: number;
   passengersServed: number;
+  /** Floating scrap caught, and two-person jobs finished. */
+  catches: number;
+  clutches: number;
+  /** Leeches and larvae prised off the hull from inside. */
+  prised: number;
   scrapEarned: number;
   /** Per jump from a normal stop: gauge / target - 1. */
   overcharges: number[];
@@ -598,6 +661,8 @@ export interface GameState {
   shots: Shot[];
   rocks: Rock[];
   dock: Dock | null;
+  /** Floating scrap outside, drifting past the hatch. */
+  flotsam: Flotsam[];
   damage: Damage[];
   passengers: Passenger[];
   moth: Moth | null;
