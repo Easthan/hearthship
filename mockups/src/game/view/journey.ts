@@ -157,7 +157,9 @@ class Beacon {
 
 // ------------------------------------------------------------------ scenery
 
-interface SceneryView { s: Scenery; root: THREE.Group; planet: Planet | null; spin: number; scale: number; big: boolean; vis: number }
+interface SceneryView { s: Scenery; root: THREE.Group; planet: Planet | null; spin: number; scale: number; big: boolean; vis: number;
+  /** Its drawn disc reaches the hull on screen (last frame): held back until the ship has passed. */
+  under?: boolean }
 
 function stationModel(r: () => number, size: number, col: number) {
   const g = new THREE.Group();
@@ -228,6 +230,8 @@ function beltModel(r: () => number, half: number, look: BiomeLook) {
 // ------------------------------------------------------------------ the condition's mood
 
 const MOOD_W = 2600, MOOD_H = 1700;
+/** About how far the hull reaches from the ship's middle (px), for keeping big scenery off it. */
+const HULL_SPAN = 520;
 interface MoodProp { o: THREE.Object3D; x: number; y: number; depth: number; vx: number; vy: number; ph: number; col: number; t: number }
 const MOOD: Record<ConditionKind, { tint: number; k: number; dust?: number[] }> = {
   clear: { tint: 0, k: 0 },
@@ -401,6 +405,8 @@ export class JourneyView {
     for (const b of this.buoys) (b.s.material as THREE.SpriteMaterial).opacity = 0.35 + Math.sin(t * 2 + b.ph) * 0.15;
     const ready = sys.goalFor === "jump" || sys.leverOpen;
     this.beacon?.update(t, ready, sys.atBeacon);
+    // (No beacon tower in the Moth's fight: she's the only goal, and its light was clutter.)
+    if (this.beacon) this.beacon.root.visible = !s.moth;
     for (const h of this.haze) {
       const x = ship.x + (h.x - ship.x) * (1 - h.depth), y = ship.y + (h.y - ship.y) * (1 - h.depth);
       h.s.position.copy(sunk(x, y, 200 + h.depth * 60));
@@ -411,23 +417,37 @@ export class JourneyView {
     this.group.updateMatrixWorld();
     const cam = this.group.worldToLocal(camPos.clone());
     const base = new THREE.Vector3(), dir = new THREE.Vector3();
-    // Only the two nearest big bodies show (others fade out until they're among the nearest).
-    const bigs = this.scenery.filter((v) => v.big).map((v) => {
+    // Only the two nearest big bodies show (others fade out until they're among the nearest). The
+    // Moth's fight is kept bare (critic v4 #13): one far body at most, no belts, wrecks or stations.
+    const boss = !!s.moth;
+    // Never a body right under the hull (critic v4 #6: a hull lying across a planet reads as
+    // "landed" or "clipping"): a big body whose drawn disc would reach the hull is held back.
+    const bigs = this.scenery.filter((v) => v.big && !v.under).map((v) => {
       const k = 1 - v.s.depth * 0.4;
       return { v, d: Math.hypot((v.s.x - ship.x) * k, (v.s.y - ship.y) * k * 1.3) };
-    }).filter((b) => b.d < 3400).sort((a, b) => a.d - b.d).slice(0, 2).map((b) => b.v);
+    }).filter((b) => b.d < 3400).sort((a, b) => a.d - b.d).slice(0, boss ? 1 : 2).map((b) => b.v);
     for (const v of this.scenery) {
       const d = v.s.depth, k = 1 - d * 0.4;
-      if (v.big) {
-        v.vis = damp(v.vis, bigs.includes(v) ? 1 : 0, 1.5, dt);
-        v.root.visible = v.vis > 0.02;
-        v.root.scale.setScalar(0.4 + 0.6 * smooth(v.vis));
-        if (!v.root.visible) continue;
-      }
       base.copy(P(ship.x + (v.s.x - ship.x) * k, ship.y + (v.s.y - ship.y) * k));
       dir.subVectors(base, cam).normalize();
       const h = 26 + v.scale * 1.2 + d * 190 + (v.big ? 40 : 0);
       v.root.position.copy(base).addScaledVector(dir, h / Math.max(0.2, -dir.y));
+      if (v.big) {
+        // Its disc on screen, measured on the play plane (it's pushed straight away from the
+        // camera, so it shrinks by the distance): does it reach the hull? (Next frame's pick.)
+        const shrink = base.distanceTo(cam) / Math.max(1, v.root.position.distanceTo(cam));
+        const rx = (v.s.x - ship.x) * k, ry = (v.s.y - ship.y) * k;
+        const disc = v.scale * 50 * shrink * (v.s.kind === "star" ? 2.6 : 1);
+        v.under = Math.hypot(rx, ry) < HULL_SPAN + disc + (v.under ? 120 : 0);
+        v.vis = damp(v.vis, bigs.includes(v) ? 1 : 0, v.under ? 3 : 1.5, dt);
+        v.root.visible = v.vis > 0.02;
+        v.root.scale.setScalar(0.4 + 0.6 * smooth(v.vis));
+      } else {
+        v.vis = damp(v.vis, boss ? 0 : 1, 1.5, dt);
+        v.root.visible = v.vis > 0.02;
+        v.root.scale.setScalar(smooth(v.vis));
+      }
+      if (!v.root.visible) continue;
       v.planet?.update(t);
       if (v.s.kind === "belt" || v.s.kind === "wreck" || v.s.kind === "station") v.root.children[0].rotation.y = t * v.spin;
     }
@@ -525,6 +545,8 @@ export class JourneyView {
       if (m.x > MOOD_W) m.x -= MOOD_W * 2; else if (m.x < -MOOD_W) m.x += MOOD_W * 2;
       if (m.y > MOOD_H) m.y -= MOOD_H * 2; else if (m.y < -MOOD_H) m.y += MOOD_H * 2;
       m.o.position.copy(sunk(ship.x + m.x, ship.y + m.y, 45 + m.depth * 60));
+      // (The Moth's fight keeps only the haze: no far hulks or blinking lights behind her.)
+      m.o.visible = !s.moth;
       const sp = m.o as THREE.Sprite;
       const mat = (sp.isSprite ? sp.material : null) as THREE.SpriteMaterial | null;
       if (kind === "meteors") m.o.rotation.y = Math.atan2(m.vx, m.vy);

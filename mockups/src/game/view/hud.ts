@@ -179,7 +179,7 @@ export class Hud {
     this.markers.innerHTML = stop ? this.drawMarkers(s, ctx, time) : "";
     // ---- the journey bar
     this.jbar.classList.toggle("on", stop && s.stop?.system !== "boss");
-    if (stop && s.stop?.system !== "boss") this.drawJourney(s, time);
+    if (stop && s.stop?.system !== "boss") this.drawJourney(s, time, dt);
 
     // ---- join corner (between stops, while there's room aboard)
     const between = ph === "build" || ph === "fork";
@@ -293,7 +293,10 @@ export class Hud {
    * A slim rail up the left edge: the beacon at the top, the ship's marker at how far along the
    * route it is, and the Devourer's dark rising from the bottom to where the front is now.
    */
-  private drawJourney(s: GameState, time: number) {
+  /** The ship's marker as drawn (critic v4 #7: route progress can jump back when the ship strays
+   *  sideways): it eases forward, and only ever creeps back a tiny amount, slowly. */
+  private jMe = { sys: null as object | null, k: 0, floor: 0 };
+  private drawJourney(s: GameState, time: number, dt: number) {
     const sys = s.system!;
     const pts = sys.route.pts, f = sys.front;
     // How much of the route the front has eaten (by arc length).
@@ -305,7 +308,14 @@ export class Hud {
       else if (da < 0 !== db < 0) eaten = run + l * (da < 0 ? da / (da - db) : 0);
       run += l;
     }
-    const dark = clamp(eaten / Math.max(1, run)), me = clamp(sys.progress);
+    const dark = clamp(eaten / Math.max(1, run));
+    const jm = this.jMe, real = clamp(sys.progress);
+    if (jm.sys !== sys) { jm.sys = sys; jm.k = real; jm.floor = real; }
+    // The best it's shown so far, less at most 2% of the route; forward it eases quickly, back slowly.
+    jm.floor = Math.max(jm.floor, jm.k);
+    const goal = Math.max(real, jm.floor - 0.02);
+    jm.k += (goal - jm.k) * (1 - Math.exp(-(goal > jm.k ? 4 : 0.5) * Math.max(0, dt)));
+    const me = clamp(jm.k);
     const y0 = 760, y1 = 60, Y = (k: number) => y0 + (y1 - y0) * k;
     const warn = s.devourer.warning, pulse = 0.5 + Math.sin(time * 9) * 0.5;
     const ready = sys.leverOpen || sys.goalFor === "jump";

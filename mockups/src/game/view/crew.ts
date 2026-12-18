@@ -25,8 +25,9 @@ export const ACC_COLORS = [0xf6ecd2, 0xffd27a, 0xf6ecd2, 0xe2483c, 0, 0xff6f9a, 
 export const BEAN_SCALE = 1.4;
 /** A suit colour lifted toward white: each crew member's bright floor ring (so families find themselves). */
 const bright = (c: number) => { const k = new THREE.Color(c); const hsl = { h: 0, s: 0, l: 0 }; k.getHSL(hsl); return new THREE.Color().setHSL(hsl.h, Math.max(0.55, hsl.s), Math.max(0.62, Math.min(0.72, hsl.l + 0.3))).getHex(); };
-/** The bot marker: a small pale disc with a microchip on it (a dark die, pins, one lit dot). */
-const CHIP = `<svg viewBox="-50 -50 100 100"><circle r="44" fill="#c9ced8" stroke="#16120e" stroke-width="6"/><g stroke="#2c3038" stroke-width="5" stroke-linecap="round">${[-11, 0, 11].map((v) => `<path d="M${v} -30 V-20 M${v} 20 V30 M-30 ${v} H-20 M20 ${v} H30"/>`).join("")}</g><rect x="-20" y="-20" width="40" height="40" rx="6" fill="#3d424b"/><circle cx="0" cy="0" r="7" fill="#86f4ff"/></svg>`;
+/** The bot marker: a small white disc in a thick dark rim with a microchip on it (a dark die,
+ *  pins, one lit dot): high contrast so it reads at TV distance on any deck colour. */
+const CHIP = `<svg viewBox="-50 -50 100 100"><circle r="47" fill="#16120e"/><circle r="40" fill="#ffffff"/><g stroke="#2c3038" stroke-width="5" stroke-linecap="round">${[-11, 0, 11].map((v) => `<path d="M${v} -30 V-20 M${v} 20 V30 M-30 ${v} H-20 M20 ${v} H30"/>`).join("")}</g><rect x="-20" y="-20" width="40" height="40" rx="6" fill="#2a2e36"/><circle cx="0" cy="0" r="9" fill="#7ff4ff"/></svg>`;
 const ZZZ = `<svg viewBox="-60 -60 120 120"><g fill="none" stroke="#f6ecd2" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M-40 10 H-12 L-40 38 H-12"/><path d="M0 -18 H22 L0 4 H22"/><path d="M30 -46 H46 L30 -30 H46"/></g></svg>`;
 /** Actions worth a bubble (the button does something here that isn't obvious already). */
 const BUBBLE: Partial<Record<ButtonAction, true>> = {
@@ -172,8 +173,9 @@ export class CrewView {
       const badge = picture(svgTexture(`<svg viewBox="-50 -50 100 100">${MISC.bot}</svg>`, 128), 0.55, 0);
       badge.position.set(-0.6, 2.45, 0);
       root.add(badge);
-      const chip = picture(svgTexture(CHIP, 96), 0.46, 0);
-      chip.position.set(-0.58, 2.25, 0);
+      // (Big enough to read from the couch: critic v4 asked for a clearer chip.)
+      const chip = picture(svgTexture(CHIP, 128), 0.6, 0);
+      chip.position.set(-0.66, 2.25, 0);
       chip.renderOrder = 7;
       root.add(chip);
       const act = picture(actionTexture("hand"), 0.62, 0);
@@ -260,7 +262,7 @@ export class CrewView {
       // Bot-driven (a seat a person can take): the chip badge, quiet; brighter at a station.
       const cm = m.chip.material as THREE.SpriteMaterial;
       const chipOn = c.byBot && !mind && s.phase !== "lobby" && s.phase !== "won" && s.phase !== "lost" && m.sleep < 0.3;
-      cm.opacity = damp(cm.opacity, chipOn ? (c.station ? 0.95 : 0.7) : 0, 6, dt);
+      cm.opacity = damp(cm.opacity, chipOn ? 1 : 0, 6, dt);
       m.chip.position.y = c.carryBox !== null ? 2.95 : 2.25;
       b.ring.visible = s.phase !== "won" && s.phase !== "lost";
       for (const e of m.edges) e.visible = b.ring.visible;

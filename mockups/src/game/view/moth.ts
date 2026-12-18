@@ -81,8 +81,20 @@ function wingGeo(len: number, width: number, hind: boolean) {
   return geo;
 }
 
+/** How much bigger she's drawn than her rules size (`moth.r`, which keeps her clear of the hull):
+ *  the overview's Moth is bigger than the screen. */
+const MOTH_LOOK = 3.0;
+/** ...and while she holds the ship (her wings wrap round the hull at deck level). */
+const MOTH_GRAB_LOOK = 1.2;
+/** How far below the world's plane she flies (m). (The whole world sits below the hull, so her
+ *  wings always pass UNDER the ship; she stays above the sunk planets, so nothing hides her face.) */
+const MOTH_DEEP = 0.6;
+/** How far back (model m, before scaling) her body is set so her face sits at her rules middle. */
+const FACE_BACK = 1.7;
+
 export class MothView {
   root = new THREE.Group();
+  private lift = 0;
   private body = new THREE.Group();
   private wings: { pivot: THREE.Group; side: number; hind: boolean }[] = [];
   private lids: THREE.Mesh[] = [];
@@ -187,7 +199,8 @@ export class MothView {
     for (const hindWing of [false, true]) for (const side of [-1, 1]) {
       const pivot = new THREE.Group();
       pivot.position.set(side * 0.6, 0.1, hindWing ? -0.6 : 0.5);
-      const mat = new THREE.MeshToonMaterial({ map: hindWing ? hind : fore, gradientMap: toonGradient(), side: THREE.DoubleSide });
+      // (A cool shade over the pattern: she flies deep below in the dark, so the lit ship reads on top.)
+      const mat = new THREE.MeshToonMaterial({ map: hindWing ? hind : fore, color: 0xb4aec0, gradientMap: toonGradient(), side: THREE.DoubleSide });
       const w = mesh(wingGeo(hindWing ? 5.0 : 6.6, hindWing ? 4.2 : 4.4, hindWing), mat);
       w.castShadow = false;
       if (side < 0) w.scale.x = -1;
@@ -195,6 +208,10 @@ export class MothView {
       b.add(pivot);
       this.wings.push({ pivot, side, hind: hindWing });
     }
+    // Drawn so huge, her FACE sits where the rules put her (her middle), and the rest of her (the
+    // thorax, the wings, the long abdomen) reaches back away from the ship and off the screen: her
+    // eyes (the weak point) always show, never hidden under the hull.
+    b.position.z = -FACE_BACK;
     this.root.add(b);
     onLayer1(this.lantern);
   }
@@ -222,13 +239,18 @@ export class MothView {
     // Where she is. In open flight she flies a little below the ship's floor (so a wingtip that
     // strays over the hull passes under it); holding on, she's level with the deck. Either way the
     // camera looks down at an angle, so she's shifted to sit where the rules put her on screen.
-    const h = m.grab ? 1.8 : -0.6; // (the world group already sits below the hull)
+    // She's drawn far bigger than her reach in the rules (MOTH_LOOK): her great wings sweep UNDER
+    // the hull and run off the screen's edges, and her face sits where the rules put her.
+    // Holding on, she rises to the deck.
+    this.lift = damp(this.lift, m.grab && dead < 0 ? 1 : 0, 2.5, dt);
+    const h = -MOTH_DEEP + (1.8 + MOTH_DEEP) * this.lift; // (the world group already sits below the hull)
     const park = h / Math.tan(THREE.MathUtils.degToRad(56));
     this.root.position.copy(P(m.x, m.y, h));
     this.root.position.z += park;
     this.root.rotation.set(0, Math.atan2(Math.cos(m.facing), Math.sin(m.facing)), 0);
-    // Her size from the rules (wingtips at about 360 px at scale 1).
-    const size = (m.r || 360) / 360;
+    // Her size from the rules (wingtips at about 360 px at scale 1), drawn MOTH_LOOK times over
+    // (a little less while she holds on, so her wrapped wings stay round the hull, not over the deck).
+    const size = ((m.r || 360) / 360) * (MOTH_LOOK + (MOTH_GRAB_LOOK - MOTH_LOOK) * this.lift);
     this.root.scale.setScalar(size);
 
     // Beaten: her lantern gutters out and she spirals away into the dark.
@@ -259,6 +281,7 @@ export class MothView {
     // to the light; open eyes lift her face toward the camera.
     this.body.rotation.x = this.rear * 0.35 - this.eyes * 0.28;
     this.body.position.y = Math.sin(t * 1.1) * 0.25;
+    this.body.position.z = -FACE_BACK * (1 - this.lift); // (holding on: her middle on the rules' spot, as before)
     this.antennae.forEach((an, i) => {
       const sd = i ? 1 : -1;
       an.rotation.x = -0.5 + Math.sin(t * 2.3 + i) * 0.1 - this.eyes * 0.25;

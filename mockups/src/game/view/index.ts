@@ -86,7 +86,11 @@ export class GameView {
    *  hungry passenger, the Core wanting its surge) or a threat closes in, and eases back out for
    *  open flight. `k` 0..1 (smoothed), `focus` (scene) is what it leans toward, `hold` keeps it in
    *  a moment after the trouble ends so it doesn't pump in and out. */
-  private attn = { k: 0, aboard: 0, threat: 0, hold: 0, focus: new THREE.Vector3(), want: new THREE.Vector3() };
+  private attn = { k: 0, aboard: 0, threat: 0, trouble: 0, calm: 99, on: false, focus: new THREE.Vector3(), want: new THREE.Vector3() };
+  /** The boss fight's framing: where the camera leans toward the Moth (smoothed, ship px offset). */
+  private mothLean = new THREE.Vector2();
+  /** Seconds flying in this system (the camera's speed limit only applies once settled). */
+  private flyT = 0;
   private shakeAmt = 0;
   private swell = 0;
   private time = 0;
@@ -595,45 +599,33 @@ export class GameView {
     return { x: (v.x + 1) / 2 * 1920, y: (1 - v.y) / 2 * 1080 };
   }
 
-  /** What needs a hand aboard, or what's closing in (see `attn`). */
+  /** Real trouble aboard (see `attn`). Calm framing (critic v4 #8: the camera "breathed" 56..96
+   *  every 10-15 s): only live damage aboard (a fire, a breach, a short) pushes in, and only once
+   *  it has lasted a moment; then the camera HOLDS in until the deck has been clear for a good
+   *  while, and eases back out slowly. Raiders, meteors, a hungry passenger or the Core wanting its
+   *  surge never move the camera: you need to see what's coming, and they come and go too often. */
   private attend(s: GameState, dt: number) {
     const a = this.attn;
-    let aboard = 0, threat = 0, n = 0;
+    let n = 0;
     const fx = { x: 0, y: 0 };
-    if (s.phase === "system" && !s.moth) {
-      // Aboard (ship frame): live damage, a hungry passenger, the Core wanting its surge.
-      for (const d of s.damage) { fx.x += d.x; fx.y += d.y; n++; aboard = 1; }
-      for (const p of s.passengers) if (p.want === "snack" && p.mode === "seated") { fx.x += p.x; fx.y += p.y; n++; aboard = 1; }
-      const core = s.things.find((t) => t.kind === "core");
-      if (core?.needsYou) { fx.x += core.x; fx.y += core.y; n++; aboard = Math.max(aboard, 0.8); }
-      // Closing in (world frame -> ship frame): raiders near the hull, a meteor on its way.
-      const sp = s.ship.pos, B = SHIP_BOX;
-      const reach = Math.max(B.w, B.h) * 0.5 + 520;
-      for (const e of s.enemies) {
-        if (e.kind !== "raider" || e.mode === "home") continue;
-        const dx = e.x - sp.x, dy = e.y - sp.y, d = Math.hypot(dx, dy);
-        if (d < reach) { threat = Math.max(threat, clamp(1 - (d - reach * 0.6) / (reach * 0.4))); fx.x += SHIP_CENTER.x + dx * 0.5; fx.y += SHIP_CENTER.y + dy * 0.5; n++; }
-      }
-      for (const h of s.system?.hazards ?? []) {
-        if (h.kind !== "meteor" || h.gone) continue;
-        const dx = h.x - sp.x, dy = h.y - sp.y, d = Math.hypot(dx, dy);
-        const closing = dx * (h.vx - s.ship.vel.x) + dy * (h.vy - s.ship.vel.y) < 0;
-        if (closing && d < reach + 300) { threat = Math.max(threat, 0.7); fx.x += SHIP_CENTER.x + dx * 0.35; fx.y += SHIP_CENTER.y + dy * 0.35; n++; }
-      }
-    }
-    const want = Math.max(aboard, threat * 0.85);
-    if (want > 0.05) a.hold = 2.5; else a.hold = Math.max(0, a.hold - dt);
-    const goal = want > 0.05 ? want : a.hold > 0 ? a.k : 0;
-    // In over about a second, back out slowly.
-    a.k = damp(a.k, goal, goal > a.k ? 1.6 : 0.6, dt);
-    a.aboard = aboard; a.threat = threat;
+    if (s.phase === "system" && !s.moth) for (const d of s.damage) { fx.x += d.x; fx.y += d.y; n++; }
+    const trouble = n > 0;
+    a.trouble = trouble ? a.trouble + dt : 0;
+    a.calm = trouble ? 0 : a.calm + dt;
+    // Hysteresis: in after 2.5 s of trouble (a blip fixed at once never moves it), out only after 12 s without any.
+    if (!a.on && a.trouble > 2.5) a.on = true;
+    else if (a.on && a.calm > 12) a.on = false;
+    if (s.phase !== "system" || s.moth) a.on = false;
+    // In over a couple of seconds, out over several more.
+    a.k = damp(a.k, a.on ? 1 : 0, a.on ? 0.9 : 0.22, dt);
+    a.aboard = a.on ? 1 : 0; a.threat = 0;
     if (n) {
       // Lean toward the trouble, but never so far the ship slides off: mostly the ship's middle.
       const B = SHIP_BOX;
       const tx = clamp(fx.x / n, B.x0, B.x1), ty = clamp(fx.y / n, B.y0, B.y1);
-      a.want.copy(P(B.cx + (tx - B.cx) * 0.15, B.cy + (ty - B.cy) * 0.15));
-    } else if (a.hold <= 0) a.want.copy(P(SHIP_BOX.cx, SHIP_BOX.cy));
-    a.focus.lerp(a.want, 1 - Math.exp(-dt * 2));
+      a.want.copy(P(B.cx + (tx - B.cx) * 0.12, B.cy + (ty - B.cy) * 0.12));
+    } else if (!a.on) a.want.copy(P(SHIP_BOX.cx, SHIP_BOX.cy));
+    a.focus.lerp(a.want, 1 - Math.exp(-dt * 0.8));
   }
 
   private placeCamera(dt: number, snap = false, s?: GameState) {
@@ -654,12 +646,21 @@ export class GameView {
     const ak = smooth(this.attn.k);
     let target = P(B.cx + this.lead.x + ahead.x * H * 0.38, B.cy + this.lead.y + ahead.y * H * 0.5);
     if (flying && !s?.moth) target.lerp(this.attn.focus, ak);
-    // Busy: push in so the deck reads from the couch. Trouble aboard: the ship about two thirds of
-    // the screen tall; a threat outside: a little less (you need to see it coming).
+    // Trouble aboard: a calm push in (about a quarter closer), so the deck reads from the couch.
     // Always framed whole (a wide ship's wings and the stern never leave the screen).
-    const busy = Math.min(fly, this.attn.aboard > 0 || this.attn.threat < 0.05 ? Math.max(B.h * 0.056, B.w * 0.034) : Math.max(B.h * 0.066, B.w * 0.036));
+    const busy = Math.min(fly, Math.max(B.h * 0.056, B.w * 0.034, fly * 0.74));
     let dist = fly + (busy - fly) * ak;
     const ph = s?.phase;
+    // The boss fight: framed tight on the ship (crew read from the couch), leaning a little toward
+    // the Moth so her body is in the picture while her huge wings run off the screen's edges.
+    const m = s?.moth;
+    if (m && ph === "system") {
+      const sp = s!.ship.pos;
+      const lx = m.x - sp.x, ly = m.y - sp.y, ll = Math.hypot(lx, ly) || 1;
+      const reachK = Math.min(H * 0.32, ll * 0.3) / ll;
+      this.mothLean.x = snap ? lx * reachK : damp(this.mothLean.x, lx * reachK, 0.7, dt);
+      this.mothLean.y = snap ? ly * reachK : damp(this.mothLean.y, ly * reachK, 0.7, dt);
+    } else if (!snap) { this.mothLean.x = damp(this.mothLean.x, 0, 1, dt); this.mothLean.y = damp(this.mothLean.y, 0, 1, dt); }
     if (!s || ph === "build" || ph === "launch") {
       // The whole ship framed, refitting as it grows (a module bolts on: SHIP_BOX grows with it),
       // and any room ghost being held out at an attach point (a stern engine, a pair of side rooms).
@@ -668,7 +669,10 @@ export class GameView {
     }
     else if (ph === "lobby") { target = P(B.cx, B.cy - H * 0.22); dist = clamp(H * 0.062, 36, 60); } // the dream planet above
     else if (ph === "fork") { target = P(B.cx, B.y0 - H * 0.3); dist = fly * 1.15; } // lanes ahead and the ship below
-    else if (s.moth && (ph === "system" || ph === "won")) dist = Math.min(fly * 1.25, B.h * 0.125);
+    else if (s.moth && (ph === "system" || ph === "won")) {
+      target = P(B.cx + this.lead.x * 0.5 + this.mothLean.x, B.cy + this.lead.y * 0.5 + this.mothLean.y);
+      dist = fly * 0.68;
+    }
     else if (ph === "lost") { target = P(B.cx, B.cy); dist = fly * 0.85; }
     else if (ph === "jump") dist = fly * 1.05;
     else if (ph === "won") { target = P(B.cx, B.cy - H * 0.3); dist = fly; }
@@ -677,10 +681,19 @@ export class GameView {
     const wantPush = this.push.until > this.time && !tell ? 1 : 0;
     this.push.k = snap ? wantPush : damp(this.push.k, wantPush, wantPush ? 3 : 1.5, dt);
     const pk = smooth(this.push.k) * this.push.amount;
-    target.lerp(this.push.focus, pk * 0.22);
-    dist -= pk * dist * 0.1;
-    this.camTarget.lerp(target, snap ? 1 : 1 - Math.exp(-dt * 3));
-    this.camDist = snap ? dist : damp(this.camDist, dist, 1.6, dt);
+    // (A beat leans the view a touch and barely moves the distance: no pumping.)
+    target.lerp(this.push.focus, pk * 0.15);
+    dist -= pk * dist * 0.035;
+    this.camTarget.lerp(target, snap ? 1 : 1 - Math.exp(-dt * 2.2));
+    if (snap) this.camDist = dist;
+    else {
+      // Heavy smoothing, and a speed limit: in at most 6 m/s, out at most 4 m/s.
+      // (Only once settled into flight: arriving, or a review jumping in, refits at its own pace.)
+      this.flyT = flying ? this.flyT + dt : 0;
+      const calm = this.flyT > 3;
+      const next = damp(this.camDist, dist, calm ? 0.9 : 1.6, dt);
+      this.camDist = calm ? clamp(next, this.camDist - 6 * dt, this.camDist + 4 * dt) : next;
+    }
     const pitch = THREE.MathUtils.degToRad(56);
     const c = this.camera, tg = this.camTarget;
     c.position.set(tg.x + Math.sin(this.time * 0.21) * 0.2, tg.y + Math.sin(pitch) * this.camDist, tg.z + Math.cos(pitch) * this.camDist);
