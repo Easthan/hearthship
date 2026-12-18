@@ -60,21 +60,46 @@
 //            `system` and `stop` are null here (the ship sits in the dark between systems).
 //   system   `system` (places, star, the front), `ship.pos`/`vel` (camera), `enemies`, `shots`,
 //            `flotsam`, `moth`, `passengers`, `damage`, `beads`/`core`/`surge`/`jump` (power),
-//            `devourer.dist` (how far the front is from the ship, px and seconds).
+//            `devourer.dist` (how far the front is from the ship, px and seconds), and the
+//            journey's own things (EACH ADVENTURE IS UNIQUE, below): `system.setpiece` (the
+//            derelict is drawn from it, not from places), `system.giants`, `system.storms`,
+//            `system.fields` (hazard gaps), hazards of kind "meteor", `cargo` crates on the
+//            floor (ship frame) and `crew.carryCargo`, grapple lines (`flotsam.reel` = the
+//            hatch thing id reeling it in), `ship.fuel` (the burn's tank) and `ship.inStorm`.
 //   jump     the jump flash (phaseTime 0..T.jumpTime).
 //   fork     `fork` (lanes and the nose, as v1) and `map`.
 //   won/lost `log` for the logbook card.
 //
 // EXCITEMENT: `events` (one tick's worth) include "bigSurge", "jump", "bigHaul", "placeDone",
 // "pirateDown", "whaleSong", "placed", "frontNear", "frontWarn", "beacon", "moduleOn",
-// "salvage", "stray": celebrate them (camera push,
-// sound, buzz). "frontWarn" is the bite's wind-up (>= 2 s before it can land: `devourer.warn`).
+// "salvage", "stray", "setpiece", "derelictDone", "meteor", "patrol", "storm", "drift", "reel",
+// "cargoAboard", "fed", "hungry": celebrate them (camera push, sound, buzz). "frontWarn" is the bite's wind-up (>= 2 s before it can land: `devourer.warn`).
 //
 // CLARITY: ONE GOAL AT A TIME: `system.goal` / `goalFor` (and `Place.goal`, `Place.needsYou`)
 // say where the crew should head now; the rules pick it (the bots' pilot follows it too), so
 // the TV and the phones never guess. Every thing and damage has `needsYou` (pulse it); every
 // crew member has `helper`, the most useful job for them right now (an optional arrow to it).
 // Build breaks last at least `build.minLeft` more seconds and wait for every person's Ready.
+//
+// EACH ADVENTURE IS UNIQUE (variety.ts, map.ts, places.ts, conditions.ts):
+//   RUN      `run.flavour` {kind, biomes (order), common/rare place kinds, conditions it draws
+//            from, gear (starting gear: an extra in the starter kit), look}: frontier, boneyard,
+//            wilds, tradelanes, raiderreach, squalls. Show it at launch ("The Boneyard run").
+//   MAP      each `map.nodes[i]` has `condition`, `setpiece`, `shape` (route) and `biome`, so the
+//            fork can show what each lane holds before you pick it.
+//   SYSTEM   `system.condition` (one rule over the whole stretch: clear, meteors, ionStorm,
+//            graveyard, whales, convoy, pirates; see ConditionKind), `system.setpiece` (its one
+//            signature moment: derelict, canyon, island, leviathan, or the Moth; see Setpiece),
+//            `system.route.shape` (winding, straight, sbend, zigzag) and `route.narrow` (lane
+//            pinches, the canyon), `system.giants` (giant rocks the canyon/island are made of:
+//            solid, fly round them), `system.storms` (ion storm cells drifting across).
+//   WORK FROM OUTSIDE (the idle fix: real jobs, each visible on the TV, one person each):
+//            drifts of loose pieces cross the route ahead (event "drift"); a hatch with nothing
+//            in reach fires its grapple at a piece further out and reels it in while held
+//            (`flotsam.reel`, event "reel"); ore, salvage and loot come aboard as CARGO crates
+//            (`state.cargo`, ship frame, on the floor inside the hatch; event "cargoAboard"):
+//            carry one to the Core and tap to feed it in (Delivery power + fuel for the burn,
+//            event "fed"); seated passengers get hungry again (`passenger.hungryIn`, "hungry").
 //
 // DEPRECATED fields (marked @deprecated) are kept only so the v1 renderer still compiles; the
 // sim keeps them roughly in sync but nothing new should read them.
@@ -132,7 +157,9 @@ export type ButtonIcon =
 export type ButtonAction =
   | "none" | "take-helm" | "take-gun" | "steer" | "aim" | "load" | "serve" | "return" | "drop" | "pick-item" | "grab"
   | "crank" | "surge" | "lever" | "hatch" | "fire" | "weld" | "fix" | "prise"
-  | "pick-box" | "buy" | "place" | "drop-box" | "pick-up-thing";
+  | "pick-box" | "buy" | "place" | "drop-box" | "pick-up-thing"
+  /** Carrying cargo at the Core: feed it in. */
+  | "feed";
 
 export type BotLevel = "toddler" | "easy" | "normal" | "hard";
 
@@ -383,7 +410,9 @@ export interface Job {
 
 /** The most useful job for a crew member right now (an optional helper arrow from them to it). */
 export type HelperKind = "helm" | "gun" | "hatch" | "crank" | "ammo" | "load" | "snack" | "serve" | "repair" | "patch"
-  | "lever" | "core" | "prise" | "box" | "place" | "buy" | "ready";
+  | "lever" | "core" | "prise" | "box" | "place" | "buy" | "ready"
+  /** Cargo lying inside a hatch: pick it up (or, carrying it, take it to the Core). */
+  | "cargo";
 export interface Helper {
   kind: HelperKind;
   /** Where to go (SHIP FRAME): the thing, damage, box, passenger or tile. */
@@ -425,8 +454,10 @@ export interface Crew {
   walking: boolean;
   /** Small thing in hand (shells, patch, snack). */
   carrying: ItemKind | null;
-  /** A box in hand (Box id), or null. Hands hold one thing: a box or an item. */
+  /** A box in hand (Box id), or null. Hands hold one thing: a box, an item or a cargo crate. */
   carryBox: number | null;
+  /** A cargo crate in hand (Cargo id in `GameState.cargo`), or null. */
+  carryCargo: number | null;
   /** @deprecated v1 power cells. Always null. */
   carryCell: number | null;
   /** The kind of stick station taken, and which thing it is. */
@@ -482,11 +513,16 @@ export interface Ship {
   sight: number;
   /** Inside a nebula place right now (dim lamps, power x1.4). */
   inNebula: boolean;
+  /** Inside an ion storm cell right now (crackle on the hull; reactor heats faster, power further). */
+  inStorm: boolean;
   streak: number;
   furnace: number;
   /** @deprecated v1: use `things` (guns' `gun`). Copy of the first gun's state. */
   gun: Gun;
-  /** @deprecated v1 */ fuel: number;
+  /** Engine fuel: seconds of full-power burn stored (0..T.fuelMax). Cargo fed into the Core tops
+   *  it up; the Helm's burn (button held) uses it up. With an empty tank the burn is weaker
+   *  (T.burnDry). Show it as a little tank/flame gauge by the engines. */
+  fuel: number;
   /** @deprecated v1: vel.x */ vx: number;
   /** @deprecated v1 */ drift: number;
   /** @deprecated v1: speed */ cruise: number;
@@ -513,6 +549,15 @@ export interface Cell { id: number; socket: SocketId | null; carriedBy: number |
 
 /** Something small lying on the floor (dropped shells, patch, snack). SHIP FRAME. */
 export interface FloorItem { id: number; kind: Exclude<ItemKind, "cell">; x: number; y: number }
+
+/**
+ * A cargo crate (SHIP FRAME) that came in through a hatch: ore (off a rock or a meteor), salvage
+ * (wreckage, a derelict, a convoy's spill) or loot (a downed raider's). It lands on the floor just
+ * inside the hatch. Tap it to pick it up (`Crew.carryCargo`; hands hold one thing), carry it to
+ * the Core and tap there to feed it in: Delivery power, and engine fuel (`ship.fuel`). Draw it on
+ * the floor at x, y, or over its carrier's head while `carriedBy` is set.
+ */
+export interface Cargo { id: number; kind: "ore" | "salvage" | "loot"; x: number; y: number; carriedBy: number | null; look: number }
 
 // ------------------------------------------------------------------ power (as v1, SHIP FRAME)
 
@@ -587,6 +632,9 @@ export const PLACE_KINDS: readonly PlaceKind[] = ["cloud", "rock", "pod", "trade
  * - nebula (radius `r`): inside, lamps dim and power goes further (x1.4) but the reactor heats
  *   faster. Stay inside to soak it up (`progress`); done when full (a burst of power).
  * - planet: a landmark and a drop-off point for passengers. Never done.
+ * A place can be a system's SET-PIECE (`StarSystem.setpiece.place`): the leviathan is a whale with
+ * a much bigger `r` (pace it further out: `paceRange` in places.ts). (The derelict set-piece is
+ * not a Place: it lives on `StarSystem.setpiece` itself.)
  */
 export interface Place {
   id: number;
@@ -672,7 +720,16 @@ export interface StarSystem {
    * line); `length` is the middle line's length (px). Places sit to the left and right of it as
    * detours; scenery slides past further out.
    */
-  route: { pts: Vec[]; width: number; length: number };
+  route: {
+    pts: Vec[]; width: number; length: number;
+    /** Its shape (from the seed): "winding" gentle wander, "straight" nearly straight, "sbend" two
+     *  big sweeping curves, "zigzag" sharp doglegs. */
+    shape: RouteShape;
+    /** Stretches where the lane is narrower than `width` (route distances, px): a canyon between
+     *  giant rocks. The ship is kept within `width / 2` of the middle line there. Use laneHalf()
+     *  in route.ts for the half-width at a distance. */
+    narrow: { from: number; to: number; width: number }[];
+  };
   /** The jump beacon at the far end (pull the lever within `r` of it once the gauge is full). */
   beacon: { x: number; y: number; r: number };
   /** How far along the route the ship is, 0 (entry) .. 1 (the beacon): the corner map's progress bar. */
@@ -692,12 +749,118 @@ export interface StarSystem {
   scenery: Scenery[];
   /** Hazards laid across the route ahead (systems 1-2): see Hazard. */
   hazards: Hazard[];
+  /** Each hazard field's intended way through (one per field still around): see HazardField. */
+  fields: HazardField[];
   /** Route distance (px) where the next hazard field goes (sim bookkeeping). */
   hazardNext: number;
+
+  // ---- RUN VARIETY (each system is different: see RunFlavour, ConditionKind, Setpiece)
+  /** This system's condition (one rule that colors the whole stretch; the fork shows it too):
+   *  see ConditionKind. */
+  condition: ConditionKind;
+  /** The system's one signature set-piece (see Setpiece). */
+  setpiece: Setpiece;
+  /** Giant rocks (WORLD FRAME, hard bodies: the ship bounces off, nothing else happens): the walls
+   *  of a canyon, the island a split lane goes round. Much bigger than the ship. Draw them as
+   *  landmarks (seeded by `look`). */
+  giants: Giant[];
+  /** Ion storm cells drifting across the route (condition "ionStorm"): see Storm. */
+  storms: Storm[];
+  /** Seconds to the condition's next event (meteor, salvage drift, patrol...; sim bookkeeping). */
+  condIn: number;
+  /** Seconds to the next drift of loose pieces across the route, and the side the last came from (sim bookkeeping). */
+  driftIn: number;
+  driftSide: number;
 }
 
+/** A giant rock (WORLD FRAME). */
+export interface Giant { id: number; x: number; y: number; r: number; look: number }
+
+/**
+ * An ion storm cell (WORLD FRAME): a crackling cloud of radius `r` drifting at (vx, vy). While the
+ * ship is inside one (`ship.inStorm`) the reactor heats T.stormNeedle x faster (crank work),
+ * power goes T.stormPower x further and sight drops; it sheds charged sparks (flotsam "spark")
+ * near the ship to catch at a hatch.
+ */
+export interface Storm { id: number; x: number; y: number; r: number; vx: number; vy: number; look: number }
+
+/**
+ * A system's CONDITION (chosen per map node from the run's flavour; shown at the fork):
+ * - "clear": nothing special.
+ * - "meteors": a meteor shower: meteors (hazards of kind "meteor") streak across the route ahead
+ *   every few seconds, both ways: shoot them (they break into ore chunks to catch) or dodge.
+ * - "ionStorm": storm cells drift across the route (`system.storms`).
+ * - "graveyard": a derelict graveyard: wreck scenery close by the lane, salvage drifting off it
+ *   (pieces "salvage": cargo), scrap clouds hold salvage.
+ * - "whales": a migrating whale pod: two or three whales swim up the route together.
+ * - "convoy": a trade convoy: traders sail up the route in a line, cargo floating behind them.
+ * - "pirates": pirate territory: an extra pirate patch, and a raider on patrol comes after you
+ *   now and then (never in system 1).
+ */
+export type ConditionKind = "clear" | "meteors" | "ionStorm" | "graveyard" | "whales" | "convoy" | "pirates";
+export const CONDITION_KINDS: readonly ConditionKind[] = ["clear", "meteors", "ionStorm", "graveyard", "whales", "convoy", "pirates"];
+
+/**
+ * A system's SET-PIECE: its one signature moment, somewhere along the route (`from`..`to`, route
+ * distances; `x, y` its middle, WORLD FRAME). Event "setpiece" fires when the ship reaches it.
+ * - "derelict": a huge dead ship beside the route (radius `r`, bigger than yours, a hard body you
+ *   bump off). Pull alongside, slow, with a hatch's outside within T.salvageReach of its hull, and
+ *   hold the hatch: a cargo crate comes aboard every T.salvageHold s (`GameState.cargo`, inside
+ *   that hatch: carry it to the Core). `count` crates, `caught` so far, `progress` = caught /
+ *   count; `state` "done" when emptied (a module box as salvage), "eaten" if the dark gets it.
+ *   When it's the crew's goal, `goal` is true (system.goal is -1 then and goalFor "visit"):
+ *   draw the goal pin and edge marker on it; `needsYou` pulses it until you're alongside.
+ * - "canyon": the lane narrows between walls of giant rocks (`route.narrow`, `giants`), with
+ *   junk caught between them.
+ * - "island": a giant rock sits in the middle of the route; the lane splits round it (left or
+ *   right: one side has a scrap cloud tucked in behind it).
+ * - "leviathan": a whale bigger than any other (place kind "whale" with a big `r`: `place`);
+ *   pacing it sings a long song for a lot of power and scrap.
+ * - "moth": the Lantern Moth's system (she is the set-piece).
+ * - "none".
+ */
+export type SetpieceKind = "derelict" | "canyon" | "island" | "leviathan" | "moth" | "none";
+export interface Setpiece {
+  kind: SetpieceKind;
+  /** The place that is the set-piece (the leviathan), or -1. */
+  place: number;
+  from: number; to: number;
+  /** Its middle (WORLD FRAME); the derelict's center. */
+  x: number; y: number;
+  /** The ship has reached it (event "setpiece" fired). */
+  reached: boolean;
+  /** The derelict only (else 0 / "waiting" / false): its size (px), crates in it and cut loose so
+   *  far, progress 0..1, state, whether it's the goal and wants you, and its art seed. */
+  r: number;
+  count: number;
+  caught: number;
+  progress: number;
+  state: "waiting" | "active" | "done" | "eaten";
+  goal: boolean;
+  needsYou: boolean;
+  look: number;
+  /** The derelict only: what it was (sets its silhouette and size: freighter long and boxy,
+   *  liner rounded with rows of windows, miner squat with drill arms, warship sharp with dead gun
+   *  turrets), its heading (rad, world), what its crates hold (the Cargo kind each comes aboard
+   *  as: a freighter's salvage, a liner's or warship's loot, a miner's ore), and the ship's room
+   *  you take whole when it's emptied (offered at the next build break). Else "none"/0/"salvage"/"deck". */
+  wreck: WreckKind;
+  angle: number;
+  crate: Cargo["kind"];
+  module: ModuleKind;
+}
+
+/** What a derelict was (see Setpiece.wreck). */
+export type WreckKind = "none" | "freighter" | "liner" | "miner" | "warship";
+
+/** Route shapes (see StarSystem.route.shape). */
+export type RouteShape = "winding" | "straight" | "sbend" | "zigzag";
+
 /** What a hazard field is made of. */
-export type HazardKind = "rocks" | "debris" | "mines" | "ice";
+export type HazardKind = "rocks" | "debris" | "mines" | "ice"
+  /** A meteor (condition "meteors"): a big rock streaking across the route fast (`vx, vy`), with a
+   *  glowing tail behind it. Shot: it breaks into ore chunks (flotsam) to catch. */
+  | "meteor";
 
 /**
  * One hazard piece across the route (WORLD FRAME). Fields are laid ahead of the ship as it goes:
@@ -724,6 +887,22 @@ export interface Hazard {
   /** Closest gap to the hull so far (px; -1 once a dodge was scored). */
   closest: number;
   gone: boolean;
+}
+
+/**
+ * A hazard field's intended way through (WORLD FRAME), for the view to mark the path: the gap
+ * centre (gx, gy), its width across the route, and the across-the-route direction (nx, ny) so
+ * the gap runs from (gx - nx*width/2, gy - ny*width/2) to (gx + nx*width/2, gy + ny*width/2).
+ * A debris line's gap slides with the line (vx, vy); other fields' gaps stay put (the widest
+ * space between their pieces when laid). Dropped once all its pieces are gone.
+ */
+export interface HazardField {
+  id: number;
+  kind: HazardKind;
+  gx: number; gy: number;
+  width: number;
+  nx: number; ny: number;
+  vx: number; vy: number;
 }
 
 /** Sector 1's biomes. */
@@ -808,6 +987,9 @@ export interface Flotsam {
   place: number;
   /** Seconds left before it fades (sparks, loot); Infinity-like 9999 for cloud scrap. */
   life: number;
+  /** Being reeled in on a hatch's grapple line: that hatch thing's id (draw a line from the
+   *  hatch's outside point to the piece), or -1. */
+  reel: number;
 }
 
 /** @deprecated v1 docking shuttles/pods. Always null. */
@@ -862,7 +1044,9 @@ export interface Passenger {
   /** Seconds since boarding. */
   aboard: number;
   /** @deprecated v1 */ rideLeft: number;
-  /** @deprecated v1 */ hungryIn: number;
+  /** Seconds until they're hungry again (want "snack" again) while aboard; -1 = not counting
+   *  (no snack shelf, or they already want one). A passenger fed recently tips more. */
+  hungryIn: number;
 }
 
 // ------------------------------------------------------------------ the boss (WORLD FRAME)
@@ -904,6 +1088,12 @@ export interface MapNode {
   target: number;
   /** @deprecated v1 */ time: number;
   next: number[];
+  /** What this system will be like (decided with the map, so the fork can show it): its
+   *  condition, set-piece, route shape and biome. The port's are "clear" / "none". */
+  condition: ConditionKind;
+  setpiece: SetpieceKind;
+  shape: RouteShape;
+  biome: Biome;
 }
 export interface SectorMap { nodes: MapNode[]; current: number; visited: number[] }
 
@@ -1058,7 +1248,7 @@ export type GameEvent =
   /** A stray larva shed by the Devourer, coming up from behind (WORLD FRAME). */
   | { type: "stray"; x: number; y: number }
   /** A hazard field laid across the route ahead (WORLD FRAME middle). */
-  | { type: "hazardField"; kind: HazardKind; x: number; y: number }
+  | { type: "hazardField"; kind: HazardKind; x: number; y: number; field?: number; gx?: number; gy?: number }
   | { type: "hazardHit"; id: number; kind: HazardKind; x: number; y: number }
   | { type: "hazardDown"; id: number; kind: HazardKind; x: number; y: number; by: number }
   | { type: "mineArmed"; id: number; x: number; y: number }
@@ -1070,7 +1260,28 @@ export type GameEvent =
   | { type: "pickedUp"; crew: number; thing: number; kind: ThingKind }
   | { type: "boxTaken"; crew: number; box: number; item: Box["item"]; price: number; free: boolean }
   | { type: "repairBought"; amount: number }
-  | { type: "buildDone" };
+  | { type: "buildDone" }
+  // ---- v2, run variety and work
+  /** A cargo crate came in through a hatch (x, y SHIP FRAME, where it landed inside). */
+  | { type: "cargoAboard"; cargo: number; kind: Cargo["kind"]; x: number; y: number }
+  /** The derelict is emptied (x, y WORLD FRAME). Cheer. */
+  | { type: "derelictDone"; x: number; y: number; scrap: number }
+  /** Cargo fed into the Core (power, engine fuel). x, y SHIP FRAME. */
+  | { type: "fed"; crew: number; x: number; y: number }
+  /** A passenger is hungry again (a snack icon pops up over them). */
+  | { type: "hungry"; passenger: number }
+  /** A hatch's grapple line shot out at a piece (WORLD FRAME piece position). */
+  | { type: "reel"; hatch: number; piece: number; x: number; y: number }
+  /** A meteor streaks in across the route (WORLD FRAME). */
+  | { type: "meteor"; id: number; x: number; y: number }
+  /** A drift of loose pieces starts across the route (WORLD FRAME, where it comes from). */
+  | { type: "drift"; kind: Flotsam["kind"]; x: number; y: number; count: number }
+  /** A raider on patrol (condition "pirates") comes after the ship (WORLD FRAME). */
+  | { type: "patrol"; id: number; x: number; y: number }
+  /** The ship reached the system's set-piece (see Setpiece). */
+  | { type: "setpiece"; kind: SetpieceKind; x: number; y: number }
+  /** The ship entered an ion storm cell. */
+  | { type: "storm"; id: number };
 
 // ------------------------------------------------------------------ the logbook
 
@@ -1097,6 +1308,13 @@ export interface SystemLog {
   fullAt: number;
   hullLost: number;
   scrap: number;
+  /** Its condition and set-piece, and whether the set-piece was done (derelict emptied,
+   *  leviathan's song sung; canyon/island: flown through). */
+  condition: ConditionKind;
+  setpiece: SetpieceKind;
+  setpieceDone: boolean;
+  /** Cargo crates fed to the Core, pieces reeled in on the grapple. */
+  fed: number;
 }
 
 export interface Logbook {
@@ -1160,6 +1378,8 @@ export interface GameState {
   /** Per grid tile (index ty * GRID_W + tx): 1 if a thing blocks it. Kept by build.ts. */
   blocked: number[];
   items: FloorItem[];
+  /** Cargo crates aboard (on the floor or carried): see Cargo. */
+  cargo: Cargo[];
   /** Parts on the power line by slot (0 = nearest the Core), derived from `things`. */
   parts: (PartId | null)[];
 
@@ -1190,6 +1410,8 @@ export interface GameState {
 
   startHold: number;
   opts: GameOptions;
+  /** The run's character, decided from the seed at the start: see Run. */
+  run: Run;
 
   /** @deprecated v1 */ stations: Record<StationId, Station>;
   /** @deprecated v1 */ sockets: Record<SocketId, Socket>;
@@ -1198,6 +1420,38 @@ export interface GameState {
   /** @deprecated v1 */ dock: Dock | null;
   /** @deprecated v1 */ shop: Shop | null;
 }
+
+// ------------------------------------------------------------------ the run's character (variety)
+
+/** The run's flavour: what kind of stretch of the galaxy this run crosses (see RunFlavour). */
+export type FlavourKind = "frontier" | "boneyard" | "wilds" | "tradelanes" | "raiderreach" | "squalls";
+/** Starting gear (what the starter kit has extra; see RunFlavour.gear). */
+export type GearKind = "gunner" | "hauler" | "trader" | "tinker" | "cozy" | "scout";
+
+/**
+ * EACH ADVENTURE IS UNIQUE (Ethan 17 Dec). Decided from the seed when the game is made, shown on
+ * the sector map and the lobby/loading card:
+ * - kind: the flavour. frontier (a bit of everything), boneyard (wrecks and salvage: derelicts,
+ *   scrap, rocks), wilds (whales, comets, nebulas, ion storms), tradelanes (traders, convoys,
+ *   pods), raiderreach (pirates, meteors, mines), squalls (storms, ice, comets).
+ * - biomes: which biome each system has, in order (index = system number - 1).
+ * - common / rare: place kinds this run has more / fewer of than usual.
+ * - conditions: the conditions its systems draw from (MapNode.condition says which system has which).
+ * - gear: the starting gear: gunner (a quick gun and a spare ammo crate), hauler (a spare hatch),
+ *   trader (4 scrap to start), tinker (a part in the kit), cozy (a bunk and a snack shelf),
+ *   scout (a lamp and a power socket).
+ * - look: an art seed for the run's map/backdrop.
+ */
+export interface RunFlavour {
+  kind: FlavourKind;
+  biomes: Biome[];
+  common: PlaceKind[];
+  rare: PlaceKind[];
+  conditions: ConditionKind[];
+  gear: GearKind;
+  look: number;
+}
+export interface Run { flavour: RunFlavour }
 
 export interface GameOptions {
   legendaries: boolean;

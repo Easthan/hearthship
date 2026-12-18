@@ -10,7 +10,7 @@
 import { refreshPowered } from "./build.ts";
 import { HULL_REACH, clearOfHull, toShip } from "./grid.ts";
 import { engineBoost } from "./hull.ts";
-import { onRoute } from "./route.ts";
+import { laneHalf, onRoute } from "./route.ts";
 import { T } from "./tuning.ts";
 import type { GameState, StarSystem } from "./types.ts";
 
@@ -22,7 +22,10 @@ export function updateFlight(s: GameState, dt: number) {
   const stick = Math.min(1, Math.hypot(ship.stick.x, ship.stick.y));
   const hot = ship.needle >= T.needleRed;
   const eng = engineBoost(s);
-  const top = T.shipSpeed * eng * (ship.burning ? T.burnMult : 1) * (helm?.powered ? T.engineBoost : 1) * (hot ? T.sputter : 1);
+  // The burn runs on fuel (cargo fed to the Core); dry, it's weaker.
+  const fuelled = ship.fuel > 0;
+  if (ship.burning && manned) ship.fuel = Math.max(0, ship.fuel - dt);
+  const top = T.shipSpeed * eng * (ship.burning ? (fuelled ? T.burnMult : T.burnDry) : 1) * (helm?.powered ? T.engineBoost : 1) * (hot ? T.sputter : 1);
   // Where along the route: the cruise follows it (and stops at the beacon at its end).
   const at = onRoute(sys, ship.pos.x, ship.pos.y);
   const endLeft = sys.route.length - at.d;
@@ -55,7 +58,7 @@ export function updateFlight(s: GameState, dt: number) {
   // The route's lane: a soft wall either side, and no further back than the entry or on past the beacon.
   {
     const r = onRoute(sys, ship.pos.x, ship.pos.y);
-    const half = sys.route.width / 2;
+    const half = laneHalf(sys, r.d);
     const nx = -r.ty, ny = r.tx; // right of travel
     if (Math.abs(r.lat) > half) {
       const sgn = Math.sign(r.lat), over = Math.abs(r.lat) - half;
@@ -88,6 +91,8 @@ export function updateFlight(s: GameState, dt: number) {
     if (p.kind === "planet" || p.kind === "rock") bodies.push({ x: p.x, y: p.y, r: p.r, hard: true });
     else if (p.kind === "pod" || p.kind === "trader") bodies.push({ x: p.x, y: p.y, r: p.r, hard: false });
   }
+  for (const g of sys.giants) bodies.push({ x: g.x, y: g.y, r: g.r, hard: true });
+  if (sys.setpiece.kind === "derelict" && sys.setpiece.state !== "eaten") bodies.push({ x: sys.setpiece.x, y: sys.setpiece.y, r: sys.setpiece.r, hard: true });
   for (const b of bodies) {
     if (Math.hypot(ship.pos.x - b.x, ship.pos.y - b.y) > b.r + HULL_REACH + T.hullClear) continue;
     const q = toShip(s, b.x, b.y);
@@ -107,7 +112,7 @@ export function updateFlight(s: GameState, dt: number) {
 
   // The reactor heats with effort (and faster in a nebula); the crank brings it back.
   if ((s.stop?.t ?? 0) >= T.arrival) {
-    const heat = (T.needleDrift + T.needleThrust * ship.thrust) * (ship.inNebula ? T.nebulaNeedle : 1);
+    const heat = (T.needleDrift + T.needleThrust * ship.thrust) * (ship.inNebula ? T.nebulaNeedle : 1) * (ship.inStorm ? T.stormNeedle : 1);
     ship.needle = Math.min(1, ship.needle + heat * dt);
   }
   if (ship.needle >= T.needleGreen) {

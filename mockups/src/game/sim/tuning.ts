@@ -183,7 +183,7 @@ export const T = {
   /** A scrap cloud is done once this share of its pieces is caught. */
   cloudDone: 0.75,
   /** Strays (crews of 4+): one larva per this many seconds per crew member over 3, from this long after arriving. */
-  strayEvery: 20,
+  strayEvery: 45,
   /** Hazard fields across the route (systems 1-2): route distance between fields by system, the
    *  first one's distance, laid this far ahead of the ship, none in the last stretch. */
   hazardGap: { 1: [650, 950], 2: [550, 800] } as Record<1 | 2, [number, number]>,
@@ -193,6 +193,8 @@ export const T = {
   hazardAhead: 2200,
   hazardEnd: 900,
   hazardBehind: 1600,
+  /** Bigger crews meet hazard fields more often (more guns to shoot them): the gap / this. */
+  hazardCrew: (crew: number) => 1 + 0.13 * Math.max(0, crew - 2),
   /** Hull lost to a hazard hit (mines +1). */
   hazardHit: 1,
   /** Hazards alone never take the hull below this share of max. */
@@ -301,8 +303,8 @@ export const T = {
   startScrap: 0,
   /** Jump targets by system number (before the crew factor). */
   targets: { 1: 400, 2: 560, 3: 800 } as Record<number, number>,
-  targetScale: 1,
-  bossHp: 1500,
+  targetScale: 1.35,
+  bossHp: 1950,
   /** The Moth arrives this long after you reach the last system. */
   bossArrive: 12,
   /** Her HP: the node's target x (1 + (crew factor - 1) x this): gentle growth with the crew. */
@@ -371,6 +373,80 @@ export const T = {
   /** Full: make for the beacon once the front would reach it less than this many seconds after you could. */
   beaconSpare: 25,
 
+  // ---- work that comes from outside and from the ship's own parts (idle fix, 17 Dec)
+  /** The hatch's grapple: holding a hatch with nothing in catch reach fires a line at the nearest
+   *  piece within this (px, in front of the hatch) and reels it in at this speed (px/s, relative). */
+  reelReach: 1000,
+  reelSpeed: 150,
+  /** Loose pieces drift across the route in short streams: one stream every this many seconds
+   *  (divided by driftScale), of driftCount pieces, crossing at driftSpeed px/s. */
+  driftEvery: 6.5,
+  driftCount: [3, 5] as [number, number],
+  driftSpeed: [30, 55] as [number, number],
+  /** Streams come more often with more hatches and more crew: every driftEvery / this. */
+  driftScale: (crew: number, hatches: number) => 0.55 + 0.3 * Math.min(3, hatches) + 0.22 * Math.max(0, crew - 2),
+  /** Share of drifting pieces that are salvage (cargo), by condition (default `driftSalvage`). */
+  driftSalvage: 0.4,
+  /** Drifts in the Moth's fight, × the usual rate. */
+  driftMoth: 0.6,
+  /** Catch power for a loose piece (scrap cloud pieces and comet sparks keep T.value.catch). */
+  looseCatch: 7,
+  /** Pieces that come aboard as cargo (ore, salvage, loot) make this much Catch power when caught
+   *  (the rest comes when the cargo is fed to the Core). */
+  cargoCatch: 4,
+  /** Feeding a cargo crate into the Core: Delivery power, and seconds of engine fuel. */
+  cargoPower: 7,
+  cargoFuel: 6,
+  /** Most cargo crates lying inside at once (more catches just make power). */
+  cargoCap: (crew: number) => crew + 1,
+  /** Engine fuel: the tank (seconds of full burn), what it starts at, and the burn without fuel. */
+  fuelMax: 30,
+  fuelStart: 12,
+  burnDry: 1.25,
+  /** Passengers get hungry again this long after a snack (while aboard, if there's a shelf). */
+  hungerEvery: 32,
+
+  // ---- run variety: conditions and set-pieces (variety.ts, conditions.ts)
+  /** Meteor shower: one meteor every this many seconds (x 1 / (1 + 0.08 x (crew - 2))), this fast (px/s), this big. */
+  meteorEvery: [5, 8] as [number, number],
+  meteorSpeed: [150, 210] as [number, number],
+  meteorR: [42, 60] as [number, number],
+  /** Ion storms: cells of this radius drifting across at this speed; inside: reactor heat x, power x, sight x; a spark every this often. */
+  stormR: [650, 850] as [number, number],
+  stormSpeed: [25, 45] as [number, number],
+  stormNeedle: 2.2,
+  stormPower: 1.25,
+  stormSight: 0.6,
+  stormSpark: 1.3,
+  /** Graveyard and convoy: drifting salvage share; convoy traders drop a crate behind every this often. */
+  graveSalvage: 0.7,
+  convoySalvage: 0.55,
+  convoyDrop: 6,
+  /** Pirate territory: a raider on patrol every this many seconds (systems 2+, while the hull is above 40%;
+   *  less often, and a weaker raider, for small crews: fewer hands for the gun and the fires). */
+  patrolEvery: 55,
+  /** ...× this where there's a pirate nest in the system already. */
+  patrolNest: 1.6,
+  patrolSmall: (crew: number) => (crew <= 2 ? 2.4 : crew <= 3 ? 1.5 : 1),
+  /** Derelict set-piece: size, how close a hatch must be to its hull to cut crates loose, how long each takes, how many (+ crew). */
+  derelictR: 430,
+  salvageReach: 260,
+  salvageHold: 1.4,
+  derelictCrates: 5,
+  /** The derelict as a goal (like T.goalWorth), and the scrap for emptying it. */
+  derelictWorth: 7,
+  derelictScrap: 2,
+  /** Leviathan set-piece: its size and song length (x the whale's). */
+  leviathanR: 680,
+  leviathanSong: 1.5,
+  leviathanScrap: 3,
+  /** Canyon set-piece: its length (px of route), the lane's width inside, the giant rocks' sizes. */
+  canyonLen: 2000,
+  canyonWidth: 1500,
+  giantR: [420, 640] as [number, number],
+  /** Island set-piece: the giant rock in the middle of the route. */
+  islandR: [560, 700] as [number, number],
+
   // ---- director (§3.6, §3.7, redesign §3)
   hotTarget: (crew: number) => crew,
 
@@ -393,9 +469,9 @@ export const T = {
   grabBite: 2,
   darkTime: 14,
   grabCutters: (crew: number) => (crew >= 6 ? 2 : 1),
-  bossCrewTrim: (crew: number) => (crew >= 6 ? T.bossTrim8 : crew >= 4 ? T.bossTrim4 : 1),
+  bossCrewTrim: (crew: number) => (crew >= 7 ? T.bossTrim8 : crew >= 6 ? (1 + T.bossTrim8) / 2 : crew >= 4 ? T.bossTrim4 : 1),
   bossTrim4: 1,
-  bossTrim8: 1,
+  bossTrim8: 1.2,
 };
 
 /**
@@ -403,7 +479,7 @@ export const T = {
  * counts as half a person), interpolated. Many hands make more power, but one helm limits
  * how many places you can visit, so it grows slower than crew size.
  */
-export const CREW_FACTOR = [0.8, 0.8, 1.0, 1.45, 2.0, 2.3, 2.65, 3.0, 3.3];
+export const CREW_FACTOR = [0.8, 0.8, 0.85, 1.6, 2.3, 2.8, 3.25, 4.0, 4.7];
 export function crewFactor(humans: number, bots: number) {
   const n = Math.max(1, Math.min(8, humans + 0.5 * bots));
   const i = Math.floor(n), k = n - i;

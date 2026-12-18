@@ -6,17 +6,40 @@
 //             └─ system 2 (c) ─┘   (c only sometimes)
 //
 // System 1 is always calm (no pirates). The port is a build break with more on offer and a repair.
+// Each system node also carries what it will be like (variety.ts): its condition, set-piece, route
+// shape and biome, so the fork can show the choice ("an ion storm with a derelict" or "a whale
+// pod in a canyon"). Lanes at the fork never share a condition.
 
-import { int, shuffle } from "./rng.ts";
+import { int, pick, shuffle } from "./rng.ts";
+import { SHAPES, dealSetpieces, pickCondition } from "./variety.ts";
 import { STOP_OF_SYSTEM, T } from "./tuning.ts";
-import type { GameState, MapNode, SectorMap, SystemKind } from "./types.ts";
+import type { ConditionKind, GameState, MapNode, SectorMap, SystemKind } from "./types.ts";
 
 export function makeMap(s: GameState): SectorMap {
   const choices = shuffle(s, ["pirate", "nebula", "calm"] as SystemKind[]);
   const n1 = int(s, 2, 3);
   const c1 = choices.slice(0, n1);
   if (!c1.includes("pirate")) c1[c1.length - 1] = "pirate";
-  return build([["calm"], c1, ["port"], ["boss"]]);
+  const map = build([["calm"], c1, ["port"], ["boss"]]);
+  // What each system will be like.
+  const fl = s.run.flavour;
+  const deal = dealSetpieces(s.seed, fl);
+  let k = 0;
+  const used: ConditionKind[] = [];
+  for (const n of map.nodes) {
+    const index = stopIndexOf(map, n.id);
+    if (n.system === "port") { n.condition = "clear"; n.setpiece = "none"; n.shape = "straight"; n.biome = fl.biomes[1]; continue; }
+    if (n.system === "boss") { n.condition = pickCondition(s, fl, true, ["ionStorm"]); n.setpiece = "moth"; n.shape = pick(s, SHAPES); n.biome = fl.biomes[2]; continue; }
+    // System 1 gentle; the fork's lanes each different (a pirate system leans to pirate territory).
+    const gentle = index === 1;
+    n.condition = !gentle && n.system === "pirate" && fl.conditions.includes("pirates") && !used.includes("pirates") ? "pirates"
+      : pickCondition(s, fl, gentle, gentle ? [] : used);
+    if (!gentle) used.push(n.condition);
+    n.setpiece = deal[k++ % deal.length];
+    n.shape = pick(s, SHAPES);
+    n.biome = fl.biomes[(index - 1) % fl.biomes.length];
+  }
+  return map;
 }
 
 function build(cols: SystemKind[][]): SectorMap {
@@ -28,7 +51,7 @@ function build(cols: SystemKind[][]): SectorMap {
       nodes.push({
         id: nodes.length, col: c, lane, system, kind: STOP_OF_SYSTEM[system],
         target: system === "boss" ? T.bossHp : system === "port" ? 0 : Math.round(T.targets[index] * T.targetScale),
-        time: 0, next: [],
+        time: 0, next: [], condition: "clear", setpiece: "none", shape: "winding", biome: "dustbelt",
       });
     });
   });

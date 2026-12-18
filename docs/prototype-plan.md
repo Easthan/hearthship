@@ -171,3 +171,13 @@ Each helper adds a dated line here when it finishes a chunk.
   huge; the Devourer's edge swells on its wind-up. HUD: a slim journey bar, a countdown dial, no
   words. The dream planet hangs over the lobby (the crew fall asleep), grows each fork and is on
   the win card. Checked at 1600x900 on seeds 3, 7 and 21 with crews of 2, 4 and 8.
+- 18 Dec 2026: Rules v2, third pass: idle fix and run variety (`sim/`, `bots.ts`, `headless.ts`).
+  Idle hands get real work from outside: drifts of loose pieces cross the ship's path, hatches
+  grapple pieces further out and reel them in, ore/salvage/loot come aboard as cargo crates to
+  carry to the Core (power, and fuel for the burn), passengers get hungry again, and bigger crews
+  start with a hatch and a gun on each side. Busy is 88-94% at 2/4/6/8 Normal, longest idle
+  median 2-6 s. Each run deals a flavour (biome order, common/rare places, conditions, set-pieces,
+  starting gear); each system a condition (meteors, ion storm, graveyard, whale pod, convoy,
+  pirate territory), a set-piece (derelict, canyon between giant rocks, island, leviathan) and a
+  route shape. Hulls get tapered noses, sponsons, wings and stepped sterns; hazard fields expose
+  their gap. 2 Normal wins 47%, 2 Easy 23%, 8 Normal 58% (`docs/sim-report.md`).

@@ -6,24 +6,51 @@
 
 import { range } from "./rng.ts";
 import { T } from "./tuning.ts";
-import type { GameState, StarSystem, Vec } from "./types.ts";
+import type { GameState, RouteShape, StarSystem, Vec } from "./types.ts";
 
-/** Make a route: from `start` going up (y decreasing) for about `length` px, winding gently. */
-export function makeRoute(s: GameState, start: Vec, length: number, cx: number): { pts: Vec[]; width: number; length: number } {
+/**
+ * Make a route: from `start` going up (y decreasing) for about `length` px, in a shape:
+ *   winding   a gentle wander (pulled back toward the middle)
+ *   straight  nearly straight, a slight lean
+ *   sbend     two big sweeping curves, one each way
+ *   zigzag    sharp doglegs left and right every couple of bends
+ * Straighter near both ends (the entry and the beacon).
+ */
+export function makeRoute(s: GameState, start: Vec, length: number, cx: number, shape: RouteShape = "winding"): StarSystem["route"] {
   const n = Math.max(4, Math.ceil(length / T.routeStep));
   const pts: Vec[] = [{ ...start }];
   let x = start.x, drift = 0;
+  const flip = range(s, 0, 1) < 0.5 ? 1 : -1;
+  const lean = range(s, -1, 1) * T.routeWind * 0.25;
   for (let i = 1; i <= n; i++) {
-    // A gentle wander, pulled back toward the middle, straighter near both ends.
-    drift = drift * 0.6 + range(s, -1, 1) * T.routeWind;
     const ends = i <= 1 || i >= n - 1 ? 0.3 : 1;
-    x = x + drift * ends;
+    const f = i / n;
+    switch (shape) {
+      case "straight": x = start.x + lean * i * ends + range(s, -1, 1) * 60; break;
+      case "sbend": x = cx + flip * Math.sin(f * Math.PI * 2) * T.routeSway * 0.95 * (i >= n - 1 ? 0.4 : 1) + range(s, -1, 1) * 80; break;
+      case "zigzag": x = cx + flip * (Math.floor((i + 1) / 2) % 2 ? 1 : -1) * T.routeSway * 0.75 * ends + range(s, -1, 1) * 100; break;
+      default:
+        // A gentle wander, pulled back toward the middle.
+        drift = drift * 0.6 + range(s, -1, 1) * T.routeWind;
+        x = x + drift * ends;
+    }
     x = cx + Math.max(-T.routeSway, Math.min(T.routeSway, x - cx));
     pts.push({ x, y: start.y - (length * i) / n });
   }
   let len = 0;
   for (let i = 1; i < pts.length; i++) len += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
-  return { pts, width: T.routeWidth, length: len };
+  return { pts, width: T.routeWidth, length: len, shape, narrow: [] };
+}
+
+/** Half the lane's width at route distance `d` (narrower in a canyon). */
+export function laneHalf(sys: Pick<StarSystem, "route">, d: number): number {
+  let w = sys.route.width;
+  for (const n of sys.route.narrow ?? []) {
+    // Easing in and out over 400 px either end.
+    const k = Math.max(0, Math.min(1, Math.min(d - (n.from - 400), (n.to + 400) - d) / 400));
+    if (k > 0) w = Math.min(w, sys.route.width + (n.width - sys.route.width) * k);
+  }
+  return w / 2;
 }
 
 /** The point and forward direction at distance `d` along the route (clamped to its ends). */

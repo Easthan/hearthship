@@ -11,12 +11,13 @@
 //   sweep), breach (weld), short.
 // - Boxes: tap to take one (a free pick or yours), hold to buy one, tap facing a free tile to
 //   place it. In a build break, tap facing a placed thing to pick it up and move it.
+// - Cargo crates (in through a hatch): tap one to pick it up, tap at the Core to feed it in.
 
 import { attachFor, attachModule } from "./hull.ts";
 import { canPlace, dropBox, isWallKind, nearThing, pickUpThing, placeBoxAt, placeTileFor, takeBox } from "./build.ts";
 import { finishRepair, holdFor } from "./damage.ts";
 import { hatchWork, doHatch, serve } from "./ferry.ts";
-import { HELM_SEAT, NEIGHBORS4, tileAt, tileCenter, walkable } from "./grid.ts";
+import { HELM_SEAT, NEIGHBORS4, nearestWalkable, tileAt, tileCenter, walkable } from "./grid.ts";
 import { addBead, startSurge } from "./power.ts";
 import { T } from "./tuning.ts";
 import type { Box, ButtonAction, ButtonIcon, Crew, GameState, Input, ItemKind, Job, Thing } from "./types.ts";
@@ -36,12 +37,15 @@ export type Act =
   | { k: "buy"; box: number }
   | { k: "place" }
   | { k: "dropBox" }
-  | { k: "pickThing"; thing: number };
+  | { k: "pickThing"; thing: number }
+  | { k: "pickCargo"; id: number }
+  | { k: "feed" }
+  | { k: "dropCargo" };
 
 const BOX_REACH = 42;
 
 /** Which thing a carried item comes from (tapping there puts it back). */
-const SOURCE: Record<Exclude<ItemKind, "cell">, Thing["kind"]> = { shells: "ammo", patch: "patches", snack: "snacks" };
+const SOURCE: Partial<Record<ItemKind, Thing["kind"]>> = { shells: "ammo", patch: "patches", snack: "snacks" };
 
 const JOB_ICON: Record<Job["kind"], ButtonIcon> = {
   crank: "crank", core: "bolt", lever: "lever", crack: "crate", hatch: "hatch", fire: "fire", breach: "weld", short: "wrench", ready: "ready",
@@ -60,6 +64,12 @@ export function contextOf(s: GameState, c: Crew): { icon: ButtonIcon; act: Act; 
   if (c.station) return { icon: c.station === "gun" ? "gun" : "wheel", act: { k: "none" }, action: c.station === "gun" ? "aim" : "steer" };
   // (A person can take a station from a filler bot: the bot steps off for them.)
   const free = (t: Thing) => t.user === null || (c.control === "human" && t.user !== c.id && s.crew[t.user]?.control === "bot");
+
+  if (c.carryCargo !== null) {
+    const core = s.things.find((t) => t.kind === "core" && !t.shorted && nearThing(c, t));
+    if (core && inSystem(s)) return { icon: "crate", act: { k: "feed" }, action: "feed" };
+    return { icon: "crate", act: { k: "dropCargo" }, action: "drop" };
+  }
 
   if (c.carryBox !== null) {
     if (c.placeTile?.ok) return { icon: "hand", act: { k: "place" }, action: "place" };
@@ -146,6 +156,12 @@ export function contextOf(s: GameState, c: Crew): { icon: ButtonIcon; act: Act; 
   for (const x of s.items) {
     const d = Math.hypot(x.x - c.x, x.y - c.y);
     if (d <= 34 && d < bestD) { bestD = d; best = { icon: x.kind, act: { k: "pickItem", id: x.id }, action: "pick-item" }; }
+  }
+  for (const x of s.cargo) {
+    if (x.carriedBy !== null) continue;
+    // (A station you're at wins over a crate at your feet.)
+    const d = Math.hypot(x.x - c.x, x.y - c.y);
+    if (d <= 36 && d + 24 < bestD) { bestD = d; best = { icon: "crate", act: { k: "pickCargo", id: x.id }, action: "pick-item" }; }
   }
   return best;
 }
@@ -236,7 +252,7 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
         st.gun.trigger = inp.btn;
         c.working = st.hot || inp.btn;
       }
-    } else if (c.buying !== null && inp.btn) {
+    } else if (c.buying !== null && inp.btn && c.carryCargo === null) {
       buyTick(s, c, dt);
       c.walking = false;
     } else if (c.job && inp.btn) {
@@ -249,6 +265,11 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
     }
     c.btnPrev = inp.btn;
 
+    // Carrying cargo: it goes where you go.
+    if (c.carryCargo !== null) {
+      const cg = s.cargo.find((x) => x.id === c.carryCargo);
+      if (cg) { cg.x = c.x; cg.y = c.y; } else c.carryCargo = null;
+    }
     // Carrying a box: where would it go?
     c.placeAttach = null;
     if (c.carryBox !== null) {
@@ -264,7 +285,7 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
     } else c.placeTile = null;
 
     if (action) {
-      const doing = c.working || c.carrying !== null || c.carryBox !== null || c.job !== null || (st !== null && (st.hot || st.kind === "helm"));
+      const doing = c.working || c.carrying !== null || c.carryBox !== null || c.carryCargo !== null || c.job !== null || (st !== null && (st.hot || st.kind === "helm"));
       c.stats.lull = doing ? 0 : c.stats.lull + dt;
       const busy = doing || c.walking;
       c.stats.activeTime += dt;
@@ -428,6 +449,19 @@ function press(s: GameState, c: Crew, sx: number, sy: number) {
       return;
     }
     case "dropBox": dropBox(s, c); return;
+    case "pickCargo": {
+      const x = s.cargo.find((y) => y.id === act.id);
+      if (!x || x.carriedBy !== null) return;
+      x.carriedBy = c.id; c.carryCargo = x.id;
+      return;
+    }
+    case "feed": feedCore(s, c); return;
+    case "dropCargo": {
+      const x = s.cargo.find((y) => y.id === c.carryCargo);
+      c.carryCargo = null;
+      if (x) { x.carriedBy = null; const p = nearestWalkable(s, c.x, c.y); x.x = p.x; x.y = p.y; }
+      return;
+    }
     case "pickThing": {
       const t = s.things.find((x) => x.id === act.thing);
       if (t && s.phase === "build") pickUpThing(s, c, t);
@@ -435,6 +469,20 @@ function press(s: GameState, c: Crew, sx: number, sy: number) {
     }
     case "none": return;
   }
+}
+
+/** Feed a carried cargo crate into the Core: Delivery power, and fuel for the engines. */
+export function feedCore(s: GameState, c: Crew) {
+  const x = s.cargo.find((y) => y.id === c.carryCargo);
+  c.carryCargo = null;
+  if (!x) return;
+  s.cargo = s.cargo.filter((y) => y !== x);
+  const core = s.things.find((t) => t.kind === "core");
+  addBead(s, "delivery", c.id, core?.x ?? x.x, core?.y ?? x.y, T.cargoPower);
+  s.ship.fuel = Math.min(T.fuelMax, s.ship.fuel + T.cargoFuel);
+  const sl = s.log.systems[s.log.systems.length - 1];
+  if (sl && s.phase === "system") sl.fed++;
+  s.events.push({ type: "fed", crew: c.id, x: core?.x ?? x.x, y: core?.y ?? x.y });
 }
 
 function leave(s: GameState, c: Crew) {
@@ -500,6 +548,16 @@ function work(s: GameState, c: Crew, sx: number, sy: number, dt: number) {
       if (w === null) return;
       c.working = true;
       if (w.kind === "cut") return; // holding the cutter in the Moth's grab (boss.ts)
+      if (w.kind === "reel") {
+        // The grapple line: reel that piece in (ferry.ts moves it) while the button's held.
+        const f = s.flotsam.find((x) => x.id === w.piece);
+        if (f && f.reel !== t.id) {
+          for (const o of s.flotsam) if (o.reel === t.id) o.reel = -1;
+          f.reel = t.id;
+          s.events.push({ type: "reel", hatch: t.id, piece: f.id, x: f.x, y: f.y });
+        }
+        return;
+      }
       t.progress += rate / w.hold;
       if (t.progress >= 1) { t.progress = 0; doHatch(s, t, c.id, w); }
       return;

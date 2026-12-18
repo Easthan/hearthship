@@ -1,8 +1,9 @@
 // The ship's floor plan (redesign §1, Ethan 17 Dec: "the ship and add-ons are procedural and part
 // of your run"). Each run starts with a SMALL ship generated from its seed (a hull style x width x
-// length, bigger for big crews), always with a nose (the cockpit: the Helm), the power line down
-// the middle to the Core and its lever, a hold at the stern with the delivery pad, and straight
-// side walls where guns and hatches go.
+// length, bigger for big crews; each style with its own silhouette: tapered noses, angled
+// shoulders, sponsons, wings, stepped sterns), always with a nose (the cockpit: the Helm), the
+// power line down the middle to the Core and its lever, a hold at the stern with the delivery pad,
+// and runs of side wall where guns and hatches go.
 //
 // During the run the crew find MODULES (bolt-on rooms: salvaged from pirates, offered in build
 // breaks) and carry them to an ATTACH POINT on the hull, like a box: a ghost shows where it bolts
@@ -46,10 +47,15 @@ function keyOf(rows: readonly string[]) {
 
 /**
  * The starting ship for a seed and crew size. Interior width 5 / 7 / 9 tiles and 10-14 rows by
- * crew size (1-3, 4-5, 6-8), shaped by the style:
- *   dart    pointed nose, full-width body          barge   boxy, cut corners
- *   round   rounded nose and stern                  hauler  narrow cockpit, wide hold
- *   winged  slim body with a bulge (wings) amidships
+ * crew size (1-3, 4-5, 6-8), shaped by the style (and the seed within the style), so each ship has
+ * its own silhouette from the floor plan itself:
+ *   dart    a long tapered nose, swept shoulders, a stepped stern with an engine stub
+ *   barge   boxy with cut corners, one or two side sponsons (bulges), a stepped stern
+ *   round   an egg: rounded nose and stern, widest a little behind the middle
+ *   hauler  a narrow cockpit, angled shoulders, a wide hold, cargo pods at the stern
+ *   winged  a slim body with swept wings amidships (and tail fins on some)
+ * Always symmetric about the power line, so the floor stays one piece; every row at least 3
+ * tiles wide, so the helm, the Core and its lever, and the pad always fit.
  */
 export function makeHull(seed: number, crew: number): Hull {
   const r = rngOf(seed);
@@ -59,23 +65,7 @@ export function makeHull(seed: number, crew: number): Hull {
   const R = (big ? 13 : mid ? 12 : 10) + (r() < 0.5 ? 1 : 0);
   const L = mid ? 4 : 3; // part slots on the main line
   const max = (iw - 1) / 2;
-  const hw: number[] = [];
-  for (let i = 0; i < R; i++) {
-    const last = R - 1;
-    let w = max;
-    switch (style) {
-      case "dart": w = i === 0 ? 1 : i === 1 ? Math.max(1, max - 2) : i === 2 ? max - 1 : i === last ? max - 1 : max; break;
-      case "barge": w = i === 0 || i === last ? max - 1 : max; break;
-      case "round": w = i === 0 || i === last ? max - 2 : i === 1 || i === last - 1 ? max - 1 : max; break;
-      case "hauler": w = i === 0 ? max - 2 : i < R / 2 ? max - 1 : max; break;
-      case "winged": {
-        const body = max >= 3 ? max - 1 : max;
-        w = i === 0 ? body - 1 : i >= Math.floor(R * 0.35) && i <= Math.floor(R * 0.6) ? max + 1 : body;
-        break;
-      }
-    }
-    hw.push(Math.max(1, w));
-  }
+  const hw = profile(style, R, max, r);
   const cx = Math.floor(GRID_W / 2);
   const ty0 = Math.floor((GRID_H - (R + 2)) / 2) - 1; // the nose's wall row (stern room below for modules)
   const g: string[][] = Array.from({ length: GRID_H }, () => new Array(GRID_W).fill(" "));
@@ -97,6 +87,55 @@ export function makeHull(seed: number, crew: number): Hull {
   const rows = g.map((x) => x.join(""));
   const hull: Hull = { seed, style, width: iw, length: R, rows, key: keyOf(rows), modules: [], attach: [] };
   return hull;
+}
+
+/** Half-widths (floor tiles either side of the middle) row by row, nose first. */
+function profile(style: HullStyle, R: number, max: number, r: () => number): number[] {
+  const last = R - 1;
+  const w = new Array<number>(R).fill(max);
+  const span = (from: number, n: number, v: number) => { for (let i = from; i < from + n && i < R; i++) if (i >= 0) w[i] = v; };
+  // A nose tapering from `tip` at row 0 to full width at row `rows`.
+  const taper = (rows: number, tip: number) => { for (let i = 0; i < rows; i++) w[i] = Math.min(w[i], Math.round(tip + ((max - tip) * i) / rows)); };
+  switch (style) {
+    case "dart": {
+      taper(3 + (r() < 0.5 ? 1 : 0) + (max >= 4 ? 1 : 0), 1);
+      if (r() < 0.6) { w[last] = max - 2; w[last - 1] = max - 1; } else w[last] = max - 1;
+      break;
+    }
+    case "barge": {
+      w[0] = max - 1;
+      w[last] = max - 1;
+      if (r() < 0.5) w[last - 1] = max - 1;
+      // Sponsons: one long bulge or two short ones, a tile out either side.
+      if (r() < 0.5) span(3 + Math.floor(r() * 2), 3 + Math.floor(r() * 2), max + 1);
+      else { span(3, 2, max + 1); span(R - 5, 2, max + 1); }
+      break;
+    }
+    case "round": {
+      const mid = R * (0.5 + r() * 0.1) - 0.5, half = R / 2 + 0.4;
+      for (let i = 0; i < R; i++) w[i] = Math.round(max * Math.sqrt(Math.max(0, 1 - ((i - mid) / half) ** 2)) + 0.35);
+      break;
+    }
+    case "hauler": {
+      const c = 2 + (r() < 0.5 ? 1 : 0);
+      span(0, c, max - 2);
+      w[c] = max - 1; // the angled shoulder
+      if (r() < 0.6) span(last - 3, 3, max + 1); // cargo pods
+      w[last] = max - 1;
+      break;
+    }
+    case "winged": {
+      const body = max >= 3 ? max - 1 : max;
+      w.fill(body);
+      w[0] = body - 1;
+      const a = Math.floor(R * (0.3 + r() * 0.1)), n = 3 + (r() < 0.5 ? 1 : 0);
+      w[a] = body + 1; span(a + 1, n - 1, body + 2); w[a + n] = body + 1; // swept wings
+      if (r() < 0.5) w[last] = body + 1; // tail fins
+      break;
+    }
+  }
+  // (Row 0 at least 3 wide too: a one-tile tip would only be reached through the helm.)
+  return w.map((x) => Math.max(1, x));
 }
 
 // ------------------------------------------------------------------ attach points

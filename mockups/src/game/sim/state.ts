@@ -9,6 +9,7 @@ import { T } from "./tuning.ts";
 import { POWER_KINDS, SOCKET_IDS, STATION_IDS } from "./types.ts";
 import type { Crew, CrewSpec, CrewStats, GameOptions, GameState, PowerKind, Socket, SocketId, Station, StationId } from "./types.ts";
 import { makeMap } from "./map.ts";
+import { makeFlavour } from "./variety.ts";
 
 /** Crew palette (kept clear of the power colors and the Devourer's purple). */
 export const CREW_COLORS = [0xd8343c, 0x2f55e0, 0xc08a10, 0x2f7d34, 0xb0308a, 0x3a3c46, 0x7a4a28, 0x8c1d4a];
@@ -28,7 +29,7 @@ export function makeCrew(s: GameState, id: number, spec: CrewSpec): Crew {
   const at = nearestWalkable(s, c.x, c.y);
   return {
     id, name: spec.name, color: spec.color, control: spec.control, botLevel: spec.botLevel ?? null,
-    x: at.x, y: at.y, facing: -Math.PI / 2, walking: false, carrying: null, carryBox: null, carryCell: null, buying: null,
+    x: at.x, y: at.y, facing: -Math.PI / 2, walking: false, carrying: null, carryBox: null, carryCargo: null, carryCell: null, buying: null,
     station: null, stationThing: null, job: null, working: false, hop: 0, hopV: 0, sinceShout: 99,
     btnPrev: false, btnHeld: 0, tookThisPress: false, pointer: { x: 0.5, y: 0.5 },
     placeTile: null, placeAttach: null, action: "none", leave: false, helper: null, stats: emptyStats(),
@@ -48,12 +49,12 @@ export function newGame(o: NewGameOptions): GameState {
   for (const id of SOCKET_IDS) sockets[id] = { id, x: -999, y: -999, cell: null };
   const s: GameState = {
     version: 2, seed: o.seed, rng: seedRng(o.seed), tick: 0, time: 0, phase: "lobby", phaseTime: 0, nextId: 10,
-    crew: [], hull: makeHull(seedRng(o.seed ^ 0x5eed5), Math.max(1, o.crew.length)), things: [], boxes: [], blocked: [], items: [], parts: [],
+    crew: [], hull: makeHull(seedRng(o.seed ^ 0x5eed5), Math.max(1, o.crew.length)), things: [], boxes: [], blocked: [], items: [], cargo: [], parts: [],
     ship: {
       hull: T.startHull, maxHull: T.startHull, scrap: T.startScrap, pos: { x: T.startX, y: T.sysH / 2 }, vel: { x: 0, y: 0 },
-      stick: { x: 0, y: 0 }, burning: false, thrust: 0, needle: 0.1, needleHot: 0, sight: T.sight, inNebula: false, streak: 0, furnace: 0,
+      stick: { x: 0, y: 0 }, burning: false, thrust: 0, needle: 0.1, needleHot: 0, sight: T.sight, inNebula: false, inStorm: false, streak: 0, furnace: 0,
       gun: { yaw: -Math.PI / 2, ammo: 0, maxAmmo: T.ammoPerBox, cooldown: 0, fired: false, want: -Math.PI / 2, trigger: false },
-      fuel: 0, vx: 0, drift: 0, cruise: 0, steer: 0, crates: 0, heavyCrates: 0, shield: 0,
+      fuel: T.fuelStart, vx: 0, drift: 0, cruise: 0, steer: 0, crates: 0, heavyCrates: 0, shield: 0,
     },
     core: { bank: [], sinceSurge: 0, autoAt: T.autoSurge, cap: T.coreCap },
     beads: [], surge: null, jump: { gauge: 0, target: 1, full: false }, devourer: { dist: 0, timeLeft: 0, total: 0, warning: false, warn: 0, clock: 0, clockTotal: 0 },
@@ -70,6 +71,7 @@ export function newGame(o: NewGameOptions): GameState {
     },
     startHold: 0,
     opts: { legendaries: o.legendaries ?? false, cozy: o.cozy ?? false },
+    run: { flavour: makeFlavour(o.seed) },
     stations, sockets, cells: [], rocks: [], dock: null, shop: null,
   };
   useHull(s);

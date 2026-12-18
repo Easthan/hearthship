@@ -17,7 +17,7 @@ import {
 import { MODULE_KINDS, attachModule, holdRow, moduleBox, refreshAttach, suggestAttach } from "./hull.ts";
 import { chance, int, pickWeighted } from "./rng.ts";
 import { T } from "./tuning.ts";
-import type { Box, Crew, GameState, Input, ModuleKind, Thing, ThingKind, ThingTrait } from "./types.ts";
+import type { Box, Crew, GameState, GearKind, Input, ModuleKind, Thing, ThingKind, ThingTrait } from "./types.ts";
 
 export const WALL_KINDS: readonly ThingKind[] = ["gun", "hatch"];
 export const FLOOR_KINDS: readonly ThingKind[] = ["crank", "ammo", "snacks", "patches", "socket", "lamp", "bunk"];
@@ -246,12 +246,24 @@ function drawPart(s: GameState, avoid: PartId[]): PartId {
   return p;
 }
 
-/** What the starter kit holds, by crew size: enough stations for every pair of hands. */
-export function starterKit(crew: number): ThingKind[] {
+/**
+ * What the starter kit holds, by crew size (enough stations for every pair of hands: bigger crews
+ * start with a hatch and a gun on each side) and the run's starting gear (variety.ts).
+ */
+export function starterKit(crew: number, gear: GearKind | null = null): ThingKind[] {
   const kit: ThingKind[] = ["gun", "hatch", "crank", "ammo"];
   if (crew >= 3) kit.push("snacks");
-  if (crew >= 5) kit.push("hatch");
+  if (crew >= 3) kit.push("hatch");
+  if (crew >= 4) kit.push("gun");
+  if (crew >= 6) kit.push("hatch", "ammo");
   if (crew >= 7) kit.push("gun");
+  switch (gear) {
+    case "gunner": kit.push("ammo"); break;
+    case "hauler": kit.push("hatch"); break;
+    case "cozy": kit.push("bunk"); if (!kit.includes("snacks")) kit.push("snacks"); break;
+    case "scout": kit.push("lamp", "socket"); break;
+    default: break;
+  }
   return kit;
 }
 
@@ -294,15 +306,20 @@ export function makeOffers(s: GameState, n: number, from: "offer" | "trader"): B
 export function startBuild(s: GameState, kind: "kit" | "break" | "port") {
   // Anything in hand is put down; boxes carried stay owned.
   for (const c of s.crew) {
-    c.station = null; c.stationThing = null; c.job = null; c.carrying = null;
+    c.station = null; c.stationThing = null; c.job = null; c.carrying = null; c.carryCargo = null;
     if (c.carryBox !== null) dropBox(s, c);
   }
   s.items = [];
   s.boxes = s.boxes.filter((b) => b.state === "owned");
   const fresh: Box[] = [];
   let free = 0;
-  if (kind === "kit") for (const k of starterKit(s.crew.length)) fresh.push(newBox(s, k, "kit"));
-  else {
+  if (kind === "kit") {
+    const gear = s.run.flavour.gear;
+    for (const k of starterKit(s.crew.length, gear)) fresh.push(newBox(s, k, "kit"));
+    if (gear === "gunner") { const g = fresh.find((b) => b.item === "gun"); if (g) g.trait = "quick"; }
+    if (gear === "tinker") { const p = drawPart(s, []); fresh.push(newBox(s, "part", "kit", p)); }
+    if (gear === "trader") { s.ship.scrap += 4; s.log.scrapEarned += 4; }
+  } else {
     fresh.push(...makeOffers(s, kind === "port" ? T.portOffers : T.offers(s.crew.length), "offer"));
     free = T.freePicks(s.crew.length) + (kind === "port" ? 1 : 0);
     if (kind === "port") fresh.push(newBox(s, "repair", "offer", null, T.repairBoxPrice));

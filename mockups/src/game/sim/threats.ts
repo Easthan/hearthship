@@ -15,7 +15,7 @@ import { shootHazard } from "./hazards.ts";
 import { addBead } from "./power.ts";
 import { chance, pick, range } from "./rng.ts";
 import { T } from "./tuning.ts";
-import type { Enemy, EnemyKind, GameState, Place, Thing, Vec } from "./types.ts";
+import type { Enemy, EnemyKind, GameState, Place, StarSystem, Thing, Vec } from "./types.ts";
 
 const ENEMY_R: Record<EnemyKind, number> = { raider: 28, leech: 20, larva: 16 };
 /** Shots hit her body: this far from her middle (px). */
@@ -191,6 +191,19 @@ export function spawnRaider(s: GameState, p: Place, i: number) {
   s.enemies.push(e);
 }
 
+/** A raider on patrol (condition "pirates"): comes up from behind, off to a side, and chases the
+ *  ship until it's shot down or the dark gets it (no patch to go home to). */
+export function spawnPatrol(s: GameState, sys: StarSystem): Enemy {
+  const side = chance(s, 0.5) ? 1 : -1;
+  const back = range(s, 900, 1300), off = range(s, 600, 1000) * side;
+  const x = s.ship.pos.x - sys.ahead.x * back - sys.ahead.y * off, y = s.ship.pos.y - sys.ahead.y * back + sys.ahead.x * off;
+  const e = baseEnemy(s, "raider", x, y);
+  e.mode = "chase"; e.place = -1; e.hp = e.maxHp = s.crew.length <= 2 ? 3 : T.raiderHp - 1;
+  e.fireIn = range(s, 3, T.raiderFire + 1);
+  s.enemies.push(e);
+  return e;
+}
+
 function baseEnemy(s: GameState, kind: EnemyKind, x: number, y: number): Enemy {
   return {
     id: s.nextId++, kind, x, y, vx: 0, vy: 0, facing: 0, hp: 1, maxHp: 1, mode: "approach", latchX: 0, latchY: 0,
@@ -220,7 +233,7 @@ export function spawnLarva(s: GameState, x: number, y: number) {
 function updateStrays(s: GameState, dt: number) {
   const sys = s.system, extra = s.crew.length - 3;
   if (!sys || extra <= 0 || s.moth || !s.stop || s.stop.t < T.arrival + T.strayAfter) return;
-  if (s.enemies.filter((e) => e.kind === "larva").length >= extra) return;
+  if (s.enemies.filter((e) => e.kind === "larva").length >= Math.ceil(extra / 2)) return;
   if (!chance(s, (dt * extra) / T.strayEvery)) return;
   const ahead = sys.ahead, side = chance(s, 0.5) ? 1 : -1;
   const back = range(s, 900, 1300), off = range(s, 500, 900) * side;
@@ -245,7 +258,7 @@ export function updateEnemies(s: GameState, dt: number) {
         e.mode = "chase";
         if (p && p.state === "waiting") markActive(s, p);
       }
-      if (e.mode === "chase" && Math.hypot(ship.x - home.x, ship.y - home.y) > T.raiderLeash) e.mode = "home";
+      if (e.mode === "chase" && e.place >= 0 && Math.hypot(ship.x - home.x, ship.y - home.y) > T.raiderLeash) e.mode = "home";
       let tx: number, ty: number, sp = T.raiderSpeed;
       if (e.mode === "chase") {
         // Circle the ship at a shooting distance.

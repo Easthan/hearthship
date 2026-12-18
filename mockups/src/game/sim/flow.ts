@@ -83,6 +83,7 @@ export function enterNode(s: GameState, node: number) {
   s.ship.vel = { x: 0, y: -T.cruiseSpeed };
   s.ship.needle = Math.min(s.ship.needle, 0.2);
   s.ship.needleHot = 0;
+  s.ship.fuel = Math.max(s.ship.fuel, T.fuelStart);
   const boss = n.system === "boss";
   const proj = sys.start.x * sys.front.nx + sys.start.y * sys.front.ny;
   sys.front.speed = boss ? T.bossFrontSpeed : T.frontSpeed[index];
@@ -93,7 +94,7 @@ export function enterNode(s: GameState, node: number) {
   const factor = targetFactor(s);
   if (boss) {
     // Her HP grows gently with the crew (a big crew makes more power, but she shouldn't be a slog).
-    const hp = Math.round(n.target * (1 + (factor - 1) * T.bossCrewScale));
+    const hp = Math.round(n.target * (1 + (factor - 1) * T.bossCrewScale) * T.bossCrewTrim(s.crew.length));
     resetPower(s, hp);
     startBoss(s, hp);
   } else {
@@ -103,7 +104,8 @@ export function enterNode(s: GameState, node: number) {
   startDirector(s);
   s.log.systems.push({
     node, system: n.system, index, seconds: 0, flying: 0, exploring: 0, still: 0, done: {},
-    places: sys.places.filter((p) => p.kind !== "planet").length, bitten: false, gaugeFull: false, fullAt: -1, hullLost: 0, scrap: 0,
+    places: sys.places.filter((p) => p.kind !== "planet").length, bitten: false,
+    condition: sys.condition, setpiece: sys.setpiece.kind, setpieceDone: false, fed: 0, gaugeFull: false, fullAt: -1, hullLost: 0, scrap: 0,
     present: sys.places.reduce<Partial<Record<PlaceKind, number>>>((o, p) => { if (p.kind !== "planet") o[p.kind] = (o[p.kind] ?? 0) + 1; return o; }, {}),
   });
   setPhase(s, "system");
@@ -195,6 +197,12 @@ function leaveSystem(s: GameState) {
   clearFerry(s);
   s.damage = [];
   s.items = [];
+  // Cargo nobody fed in goes in the hold: a scrap for every three crates.
+  const left = s.cargo.length;
+  if (left >= 3) { const sc = Math.floor(left / 3); s.ship.scrap += sc; s.log.scrapEarned += sc; }
+  s.cargo = [];
+  for (const c of s.crew) c.carryCargo = null;
+  s.ship.inStorm = false;
   s.ship.vel = { x: 0, y: 0 };
   s.ship.stick = { x: 0, y: 0 };
   s.ship.burning = false;

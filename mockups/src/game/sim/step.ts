@@ -16,6 +16,7 @@ import { updateGoal, updatePlaces } from "./places.ts";
 import { updatePower } from "./power.ts";
 import { updateEnemies, updateGuns, updateShots } from "./threats.ts";
 import { updateHazards } from "./hazards.ts";
+import { updateConditions } from "./conditions.ts";
 import { T } from "./tuning.ts";
 import type { GameState, Input } from "./types.ts";
 
@@ -50,6 +51,7 @@ export function step(s: GameState, inputs: readonly Input[], dt: number = T.dt) 
       updateFlight(s, dt);
       updateFront(s, dt);
       updatePlaces(s, dt);
+      updateConditions(s, dt);
       updateGoal(s);
       updateGuns(s, dt);
       updateShots(s, dt);

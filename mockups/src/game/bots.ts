@@ -16,12 +16,13 @@ import { canPlace, isWallKind, nearThing, suggestTile } from "./sim/build.ts";
 import { contextOf } from "./sim/crew.ts";
 import type { Act } from "./sim/crew.ts";
 import { gunWork } from "./sim/director.ts";
-import { hatchPoint, hatchReach, hatchWork } from "./sim/ferry.ts";
+import { hatchPoint, hatchWork } from "./sim/ferry.ts";
 import { HULL_REACH, NEIGHBORS4, SHIP_CENTER, hullGap, tileAt, tileCenter, tileOpen, toShip, wallSpot } from "./sim/grid.ts";
 import { cruiseVel } from "./sim/flight.ts";
 import { suggestAttach } from "./sim/hull.ts";
 import { navStep, pathLength } from "./sim/nav.ts";
 import { besideRoute, onRoute } from "./sim/route.ts";
+import { paceRange } from "./sim/places.ts";
 import { gauss, rand, seedRng } from "./sim/rng.ts";
 import { step } from "./sim/step.ts";
 import { gunCanAim, gunMuzzle, gunTargets, leadAngle } from "./sim/threats.ts";
@@ -63,12 +64,14 @@ export const PROFILES: Record<BotLevel, BotProfile> = {
 type Task =
   | { k: "helm" } | { k: "gun"; id: number } | { k: "hatch"; id: number } | { k: "crank" } | { k: "core" } | { k: "lever" }
   | { k: "ammo"; id: number } | { k: "snack"; id: number } | { k: "patch"; id: number } | { k: "repair"; id: number }
-  | { k: "prise"; id: number } | { k: "buy"; id: number } | { k: "place" } | { k: "idle" };
+  | { k: "prise"; id: number } | { k: "buy"; id: number } | { k: "place" } | { k: "idle" }
+  /** Cargo: fetch crate `id` (or, -1, feed the one in hand to the Core). */
+  | { k: "cargo"; id: number };
 
 const keyOf = (t: Task) => ("id" in t ? `${t.k}:${t.id}` : t.k);
 
 /** The pilot's current goal, shared with the team. */
-export interface Plan { kind: Place["kind"] | "dropoff" | "flee" | "none"; place: number; hatch: number; near: boolean }
+export interface Plan { kind: Place["kind"] | "dropoff" | "derelict" | "flee" | "none"; place: number; hatch: number; near: boolean }
 
 export interface Brain {
   crew: number;
@@ -194,6 +197,7 @@ function valid(s: GameState, t: Task, c: Crew): boolean {
     case "helm": { const h = s.things.find((x) => x.kind === "helm"); return !!h && !h.shorted && (h.user === null || h.user === c.id); }
     case "gun": { const g = thing(s, t.id); return !!g && !g.shorted && (g.user === null || g.user === c.id); }
     case "hatch": { const h = thing(s, t.id); return !!h && !h.shorted; }
+    case "cargo": return t.id < 0 ? c.carryCargo !== null : s.cargo.some((x) => x.id === t.id && (x.carriedBy === null || x.carriedBy === c.id));
     default: return true;
   }
 }
@@ -203,6 +207,8 @@ function candidates(s: GameState, c: Crew, b: Brain, team: Team): [Task, number]
   const out: [Task, number][] = [];
   const m = s.moth, ship = s.ship;
   if (c.carryBox !== null) return [[{ k: "place" }, 100]];
+  if (c.carryCargo !== null) out.push([{ k: "cargo", id: -1 }, 70]);
+  else if (!c.carrying) for (const x of s.cargo) if (x.carriedBy === null) out.push([{ k: "cargo", id: x.id }, 44]);
 
   // The jump: be at the lever as the ship reaches the beacon (or right away if it's open).
   const sysJ = s.system;
@@ -225,7 +231,7 @@ function candidates(s: GameState, c: Crew, b: Brain, team: Team): [Task, number]
     let v = 0;
     if (w) v = w.kind === "cut" ? 85 : 66;
     else if (team.plan.near && team.plan.hatch === h.id && HATCH_PLANS.includes(team.plan.kind)) v = 52;
-    else if (s.flotsam.some((f) => Math.hypot(f.x - hatchPoint(s, h).x, f.y - hatchPoint(s, h).y) < hatchReach(h) * 2.5)) v = 42;
+    else if (s.flotsam.some((f) => Math.hypot(f.x - hatchPoint(s, h).x, f.y - hatchPoint(s, h).y) < T.reelReach * 1.6)) v = 42;
     if (v) out.push([{ k: "hatch", id: h.id }, v]);
   }
   if (s.things.some((t) => t.kind === "crank" && !t.shorted) && ship.needle > 0.3) out.push([{ k: "crank" }, 18 + ship.needle * 55]);
@@ -268,7 +274,7 @@ function choose(s: GameState, b: Brain, team: Team, c: Crew): Task {
 }
 
 /** Plans the hatch is needed for. */
-const HATCH_PLANS: Plan["kind"][] = ["pod", "cloud", "comet", "dropoff", "trader"];
+const HATCH_PLANS: Plan["kind"][] = ["pod", "cloud", "comet", "dropoff", "trader", "derelict"];
 
 function gunHasTarget(s: GameState, g: Thing) {
   const from = gunMuzzle(s, g);
@@ -293,6 +299,7 @@ function goalOf(s: GameState, t: Task, c: Crew): Vec | null {
     case "repair": { const d = s.damage.find((x) => x.id === t.id); return d ? { x: d.x, y: d.y } : null; }
     case "prise": { const e = s.enemies.find((x) => x.id === t.id); return e ? { x: e.insideX, y: e.insideY } : null; }
     case "buy": { const x = s.boxes.find((y) => y.id === t.id); return x ? { x: x.x, y: x.y } : null; }
+    case "cargo": { if (t.id < 0) return spot(k("core")); const x = s.cargo.find((y) => y.id === t.id); return x ? { x: x.x, y: x.y } : null; }
     case "place": case "idle": return null;
   }
 }
@@ -354,7 +361,22 @@ function holdAt(s: GameState, b: Brain, c: Crew, t: Thing | null, dt: number, ok
 
 function act(s: GameState, b: Brain, team: Team, c: Crew, dt: number): Input {
   const t = b.task;
+  // Cargo in hand but off to do something else: feed it if we're at the Core, else put it down.
+  if (c.carryCargo !== null && t.k !== "cargo") return c.btnPrev ? IDLE : press;
   switch (t.k) {
+    case "cargo": {
+      if (c.carrying) return dropHere(s, b, c, dt);
+      if (c.carryCargo !== null) {
+        const core = s.things.find((x) => x.kind === "core");
+        if (!core) return IDLE;
+        if (nearThing(c, core)) return tapIn(s, b, c, (a) => a.k === "feed", { x: core.x, y: core.y }, dt);
+        return walkTo(s, b, c, useSpot(s, core, c), dt);
+      }
+      const x = s.cargo.find((y) => y.id === t.id);
+      if (!x) return IDLE;
+      if (Math.hypot(x.x - c.x, x.y - c.y) > 22) return walkTo(s, b, c, { x: x.x, y: x.y }, dt);
+      return tapIn(s, b, c, (a) => a.k === "pickCargo" && a.id === x.id, { x: x.x, y: x.y }, dt);
+    }
     case "idle": {
       if (c.carrying) return dropHere(s, b, c, dt);
       const home = waitSpot(s, c);
@@ -532,8 +554,8 @@ function boxValue(s: GameState, b: Brain, box: Box): number {
     return free ? partValue(s, box.part) : 0;
   }
   switch (box.item) {
-    case "gun": return n("gun") < (crew >= 4 ? 2 : 1) ? 9 : n("gun") < 2 ? 4 : 0;
-    case "hatch": return n("hatch") < 2 ? 7 : 0;
+    case "gun": return n("gun") < (crew >= 7 ? 3 : crew >= 4 ? 2 : 1) ? 9 : n("gun") < 2 ? 4 : 0;
+    case "hatch": return n("hatch") < (crew >= 6 ? 3 : 2) ? 7 : 0;
     case "socket": return n("socket") < 2 ? 6 : 2;
     case "snacks": return n("snacks") ? 0 : 5;
     case "patches": return n("patches") ? 0 : 5;
@@ -669,6 +691,20 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
   else if ((b.goalT -= T.dt) <= 0 || !sys.places.some((p) => p.id === b.goal)) { b.goal = sys.goal; b.goalT = b.p.reaction; }
   const p = sys.places.find((x) => x.id === b.goal && x.state !== "eaten" && (x.state !== "done" || x.kind === "planet"));
   const h = serviceHatch(s);
+  // The derelict set-piece: pull up with the hatch's side to its hull, and hold still there.
+  const sp = sys.setpiece;
+  if (sp.goal && !p) {
+    // The hatch on the side facing it (the derelict's off the lane's edge: come at it from inside).
+    const tx = sp.x - ship.pos.x, ty = sp.y - ship.pos.y;
+    let h: Thing | undefined, hv = -Infinity;
+    for (const x of s.things) if (x.kind === "hatch" && !x.shorted) { const v = Math.cos(x.facing) * tx + Math.sin(x.facing) * ty; if (v > hv) { hv = v; h = x; } }
+    const hp = h ? hatchPoint(s, h) : ship.pos;
+    const ho = { x: hp.x - ship.pos.x, y: hp.y - ship.pos.y };
+    const fx = h ? Math.cos(h.facing) : 1, fy = h ? Math.sin(h.facing) : 0;
+    const d = Math.hypot(sp.x - ship.pos.x, sp.y - ship.pos.y);
+    team.plan = { kind: "derelict", place: -1, hatch: h?.id ?? -1, near: d < sp.r + 900 };
+    return fly(s, b, { x: sp.x - fx * (sp.r + 130) - ho.x, y: sp.y - fy * (sp.r + 130) - ho.y }, { x: 0, y: 0 }, d > 2000, 0.8);
+  }
   if (!p) {
     team.plan = { kind: "none", place: -1, hatch: -1, near: false };
     // Nothing to visit: on up the route, sweeping up loose scrap on the way.
@@ -729,7 +765,8 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
       const sp = Math.hypot(p.vel.x, p.vel.y) || 1;
       const nx = -p.vel.y / sp, ny = p.vel.x / sp;
       const side = (ship.pos.x - p.x) * nx + (ship.pos.y - p.y) * ny >= 0 ? 1 : -1;
-      const off = (T.whalePace[0] + T.whalePace[1]) / 2;
+      const pr = paceRange(p);
+      const off = (pr[0] + pr[1]) / 2;
       const tgt = { x: p.x + nx * off * side, y: p.y + ny * off * side };
       return fly(s, b, add(tgt, { x: wob.x * 0.5, y: wob.y * 0.5 }), d < 1200 ? p.vel : { x: 0, y: 0 }, d > 1500, 1);
     }
@@ -759,18 +796,21 @@ function fly(s: GameState, b: Brain, tgt: Vec, match: Vec, burn: boolean, slow =
   // Steer round planets, the star, rocks, pods and traders (bumps don't hurt, but they waste time).
   const live = (p: Place) => p.state !== "done" && p.state !== "eaten";
   const bodies: { x: number; y: number; r: number }[] = [...sys.places.filter((p) => p.kind === "planet"
-    || ((p.kind === "rock" || p.kind === "pod" || p.kind === "trader") && live(p)))];
+    || ((p.kind === "rock" || p.kind === "pod" || p.kind === "trader") && live(p))), ...sys.giants];
+  if (sys.setpiece.kind === "derelict" && sys.setpiece.state !== "eaten") bodies.push(sys.setpiece);
   let ax = 0, ay = 0;
   for (const bo of bodies) {
     const ox = ship.pos.x - bo.x, oy = ship.pos.y - bo.y, od = Math.hypot(ox, oy) || 1;
-    if (od > bo.r + HULL_REACH + 260) continue;
+    // (Big bodies, like giant rocks, are seen coming from further off.)
+    const look = Math.max(250, bo.r * 0.8);
+    if (od > bo.r + HULL_REACH + look + 10) continue;
     const q = toShip(s, bo.x, bo.y);
     const clear = hullGap(q.x, q.y).d - bo.r;
     // (The body we're pulling up to: steer round it on the way, not once we're nearly there.)
-    if (clear > 250 || (Math.hypot(tgt.x - bo.x, tgt.y - bo.y) < bo.r + HULL_REACH && d < 350)) continue;
+    if (clear > look || (Math.hypot(tgt.x - bo.x, tgt.y - bo.y) < bo.r + HULL_REACH && d < 350)) continue;
     // Only if it's roughly in the way.
     if ((dx * -ox + dy * -oy) / ((d || 1) * od) < 0.3) continue;
-    const k = (250 - Math.max(0, clear)) / 250;
+    const k = (look - Math.max(0, clear)) / look;
     // Sideways, the way that's closer to the target.
     const tx = -oy / od, ty = ox / od, sgn = tx * dx + ty * dy >= 0 ? 1 : -1;
     ax += (tx * sgn + ox / od * 0.5) * k * 300; ay += (ty * sgn + oy / od * 0.5) * k * 300;
@@ -834,7 +874,7 @@ function gunInput(s: GameState, b: Brain, g: Thing, dt: number): Input {
       // Mines that woke up first, then whatever's in the way ahead.
       const hz = s.system?.hazards.find((x) => x.id === t.id);
       const ahead = s.system ? (t.x - s.ship.pos.x) * s.system.ahead.x + (t.y - s.ship.pos.y) * s.system.ahead.y : 0;
-      v += hz?.armed ? 22 : ahead > 0 ? 6 : -4;
+      v += hz?.armed ? 22 : hz?.kind === "meteor" ? 14 : ahead > 0 ? 6 : -4;
     }
     if (v > bv) { bv = v; best = t; }
   }

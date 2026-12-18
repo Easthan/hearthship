@@ -13,6 +13,8 @@ import type { GameState, PowerKind, Surge, SurgeStep } from "./types.ts";
 export function addBead(s: GameState, kind: PowerKind, maker: number, x: number, y: number, value = T.value[kind]) {
   // In a nebula power goes further.
   if (s.ship.inNebula) value = Math.round(value * T.nebulaPower);
+  // ...and in an ion storm.
+  if (s.ship.inStorm) value = Math.round(value * T.stormPower);
   s.beads.push({ id: s.nextId++, kind, value, maker, fromX: x, fromY: y, t: 0 });
   const c = s.crew[maker];
   if (c) { c.stats.power[kind] += value; c.stats.beads++; }

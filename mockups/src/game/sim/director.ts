@@ -32,7 +32,7 @@ export function updateHeat(s: GameState) {
       case "gun": h = guns || (m?.here && m.eyesOpen > 0) ? 1 : 0; break;
       case "hatch": h = hatchWork(s, t) !== null ? 1 : s.flotsam.some((f) => f.inReach) ? 0.4 : 0; break;
       case "crank": h = ship.needle >= T.needleGreen ? 1 : ship.needle * 0.8; break;
-      case "core": h = m?.here && m.eyesOpen > 0 && s.core.bank.length > 0 ? 1 : 0; break;
+      case "core": h = m?.here && m.eyesOpen > 0 && s.core.bank.length > 0 ? 1 : s.crew.some((c) => c.carryCargo !== null) ? 0.6 : 0; break;
       case "lever": h = s.jump.full && s.stop?.system !== "boss" ? 1 : 0; break;
       case "ammo": h = shellsLow && guns ? 1 : 0; break;
       case "snacks": h = snack ? 1 : 0; break;
@@ -105,6 +105,7 @@ export function openJobs(s: GameState): JobSpot[] {
     }
   }
   for (const b of s.boxes) if (b.carriedBy === null && b.from === "trader" && s.ship.scrap >= b.price) add("buy", b.x, b.y, b.id, 3);
+  for (const x of s.cargo) if (x.carriedBy === null) add("cargo", x.x, x.y, x.id, 5);
   for (const b of s.boxes) if (b.carriedBy === null && b.state === "owned") add("box", b.x, b.y, b.id, 3);
   return out;
 }
@@ -122,6 +123,10 @@ function ongoing(s: GameState, c: Crew): Helper | null {
     if (!tile) return null;
     const p = tileCenter(tile.tx, tile.ty);
     return { kind: "place", x: p.x, y: p.y, thing: null };
+  }
+  if (c.carryCargo !== null) {
+    const core = s.things.find((t) => t.kind === "core");
+    if (core) return { kind: "cargo", x: core.x, y: core.y, thing: core.id };
   }
   if (c.carrying === "shells") {
     const g = s.things.filter((t) => t.gun).sort((a, b) => a.gun!.ammo - b.gun!.ammo)[0];

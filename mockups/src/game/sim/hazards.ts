@@ -7,7 +7,8 @@
 import { addBead } from "./power.ts";
 import { hullHit } from "./damage.ts";
 import { HULL_REACH, hullDistance, toShip } from "./grid.ts";
-import { onRoute, routeAt } from "./route.ts";
+import { laneHalf, onRoute, routeAt } from "./route.ts";
+import { spawnPiece } from "./ferry.ts";
 import { chance, int, range } from "./rng.ts";
 import { T } from "./tuning.ts";
 import type { Biome, GameState, Hazard, HazardKind, StarSystem } from "./types.ts";
@@ -39,10 +40,14 @@ function layField(s: GameState, sys: StarSystem, d: number, shipLat: number) {
   if (sys.kind === "pirate") mix.push(["mines", 3]);
   const kind = weighted(s, mix);
   const field = s.nextId++;
-  const lat0 = Math.max(-sys.route.width / 2 + 600, Math.min(sys.route.width / 2 - 600, shipLat + range(s, -250, 250)));
+  const half = laneHalf(sys, d);
+  const lat0 = Math.max(-half + Math.min(600, half * 0.4), Math.min(half - Math.min(600, half * 0.4), shipLat + range(s, -250, 250)));
   const put = (lat: number, along: number) => ({ x: at.x + nx * lat + tx * along, y: at.y + ny * lat + ty * along });
-  const clearOfPlaces = (x: number, y: number, r: number) => sys.places.every((p) => Math.hypot(p.x - x, p.y - y) > p.r + r + 260);
+  const clearOfPlaces = (x: number, y: number, r: number) => sys.places.every((p) => Math.hypot(p.x - x, p.y - y) > p.r + r + 260)
+    && sys.giants.every((g) => Math.hypot(g.x - x, g.y - y) > g.r + r + 120)
+    && (sys.setpiece.kind !== "derelict" || Math.hypot(sys.setpiece.x - x, sys.setpiece.y - y) > sys.setpiece.r + r + 200);
   const out: Hazard[] = [];
+  let gapLat = NaN, gapW = 0, gv = { x: 0, y: 0 };
   switch (kind) {
     case "rocks": {
       // A loose cluster with room to weave through.
@@ -57,6 +62,7 @@ function layField(s: GameState, sys: StarSystem, d: number, shipLat: number) {
     case "debris": {
       // A line across the path with one gap wide enough for the ship, sliding sideways.
       const gap = range(s, -350, 350), drift = (chance(s, 0.5) ? 1 : -1) * range(s, 18, 34);
+      gapLat = lat0 + gap; gapW = T.debrisGap; gv = { x: nx * drift, y: ny * drift };
       for (let lat = -900; lat <= 900; lat += 130) {
         if (Math.abs(lat - gap) < T.debrisGap / 2) continue;
         const p = put(lat0 + lat, range(s, -40, 40));
@@ -85,8 +91,27 @@ function layField(s: GameState, sys: StarSystem, d: number, shipLat: number) {
   }
   // Small crews get thinner fields (fewer hands for the guns and the fires).
   const keep = Math.min(1, T.hazardKeep[0] + T.hazardKeep[1] * s.crew.length);
-  for (const h of out) if (clearOfPlaces(h.x, h.y, h.r) && (keep >= 1 || chance(s, keep))) sys.hazards.push(h);
-  s.events.push({ type: "hazardField", kind, x: at.x + nx * lat0, y: at.y + ny * lat0 });
+  const kept = out.filter((h) => clearOfPlaces(h.x, h.y, h.r) && (keep >= 1 || chance(s, keep)));
+  sys.hazards.push(...kept);
+  if (!kept.length) return;
+  if (Number.isNaN(gapLat)) {
+    // The way through: the widest space between the pieces across the lane near the ship's line.
+    const edges = kept.map((h) => ({ lat: (h.x - at.x) * nx + (h.y - at.y) * ny, r: h.r })).sort((a, b) => a.lat - b.lat);
+    const lo = Math.max(-half, lat0 - 1100), hi = Math.min(half, lat0 + 1100);
+    let prev = lo, best = -1;
+    for (const e of [...edges, { lat: hi, r: 0 }]) {
+      const a = prev, b = Math.min(hi, e.lat - e.r);
+      const w = b - a;
+      // (Prefer the gap nearest the ship's line when two are close in width.)
+      const score = w - Math.abs((a + b) / 2 - shipLat) * 0.3;
+      if (w > 0 && score > best) { best = score; gapLat = (a + b) / 2; gapW = Math.min(w, 900); }
+      prev = Math.max(prev, e.lat + e.r);
+    }
+    if (Number.isNaN(gapLat)) { gapLat = lat0; gapW = 300; }
+  }
+  const g = put(gapLat, 0);
+  sys.fields.push({ id: field, kind, gx: g.x, gy: g.y, width: gapW, nx, ny, vx: gv.x, vy: gv.y });
+  s.events.push({ type: "hazardField", kind, x: at.x + nx * lat0, y: at.y + ny * lat0, field, gx: g.x, gy: g.y });
 }
 
 /** Each tick in a system: lay fields ahead, move pieces, hits, near misses, clean-up. */
@@ -99,7 +124,7 @@ export function updateHazards(s: GameState, dt: number) {
   if (sys.hazardNext <= 0) sys.hazardNext = T.hazardFirst;
   while (sys.hazardNext < me.d + T.hazardAhead && sys.hazardNext < sys.route.length - T.hazardEnd) {
     if (sys.hazardNext > me.d + 700) layField(s, sys, sys.hazardNext, me.lat);
-    sys.hazardNext += range(s, gaps[0], gaps[1]);
+    sys.hazardNext += range(s, gaps[0], gaps[1]) / T.hazardCrew(s.crew.length);
   }
   const helm = s.things.find((t) => t.kind === "helm");
   for (const h of sys.hazards) {
@@ -146,14 +171,24 @@ export function updateHazards(s: GameState, dt: number) {
       h.gone = true;
       // (Never brutal: hazards alone can't dent the hull below a floor.)
       const dmg = Math.max(0, Math.min(h.kind === "mines" ? T.hazardHit + 1 : T.hazardHit, s.ship.hull - s.ship.maxHull * T.hazardFloor));
-      hullHit(s, q.x, q.y, dmg, "rock", h.kind === "mines" ? { fire: 1, short: 0.6, breach: 0.4 } : h.kind === "ice" ? { breach: 1, short: 0.3 } : { breach: 0.6, fire: 0.4, short: 0.4 });
+      hullHit(s, q.x, q.y, dmg, "rock", h.kind === "mines" ? { fire: 1, short: 0.6, breach: 0.4 } : h.kind === "ice" ? { breach: 1, short: 0.3 }
+        : h.kind === "meteor" ? { fire: 0.7, breach: 0.6 } : { breach: 0.6, fire: 0.4, short: 0.4 });
       s.events.push({ type: "hazardHit", id: h.id, kind: h.kind, x: h.x, y: h.y });
     }
+  }
+  // Fields' gaps move with their lines.
+  for (const f of sys.fields) { f.gx += f.vx * dt; f.gy += f.vy * dt; }
+  // Meteors that have crossed the route and gone off the other side.
+  for (const h of sys.hazards) {
+    if (h.kind !== "meteor" || h.gone) continue;
+    const r = onRoute(sys, h.x, h.y);
+    if (Math.abs(r.lat) > laneHalf(sys, r.d) + 900 && (h.vx * -r.ty + h.vy * r.tx) * r.lat > 0) h.gone = true;
   }
   // Clean up: shot, hit, far behind, or eaten by the front.
   sys.hazards = sys.hazards.filter((h) => !h.gone && h.hp > 0
     && ((h.x - ship.x) * sys.ahead.x + (h.y - ship.y) * sys.ahead.y) > -T.hazardBehind
     && h.x * sys.front.nx + h.y * sys.front.ny >= sys.front.edge);
+  if (sys.fields.length) sys.fields = sys.fields.filter((f) => sys.hazards.some((h) => h.field === f.id));
 }
 
 /** A ship's shot hit a hazard piece. */
@@ -163,7 +198,13 @@ export function shootHazard(s: GameState, h: Hazard, by: number, x: number, y: n
   if (h.hp > 0) return;
   h.gone = true;
   const g = s.things.find((t) => t.user === by && t.kind === "gun");
-  addBead(s, "hit", by, g?.ax ?? 880, g?.ay ?? 300, T.value.hit * (h.kind === "mines" ? 2 : 1));
+  addBead(s, "hit", by, g?.ax ?? 880, g?.ay ?? 300, T.value.hit * (h.kind === "mines" || h.kind === "meteor" ? 2 : 1));
+  // Meteors (and some rocks) break into ore chunks to catch: cargo.
+  const chunks = h.kind === "meteor" ? 2 : h.kind === "rocks" && chance(s, 0.4) ? 1 : 0;
+  for (let i = 0; i < chunks; i++) {
+    const a = range(s, 0, Math.PI * 2);
+    spawnPiece(s, "ore", h.x + Math.cos(a) * h.r * 0.5, h.y + Math.sin(a) * h.r * 0.5, h.vx * 0.15 + Math.cos(a) * 25, h.vy * 0.15 + Math.sin(a) * 25, -1, T.junkLife);
+  }
   s.events.push({ type: "hazardDown", id: h.id, kind: h.kind, x: h.x, y: h.y, by });
 }
 

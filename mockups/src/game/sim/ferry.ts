@@ -2,19 +2,24 @@
 // - catch floating pieces in reach outside it (Catch power, some scrap),
 // - take a distress pod's passenger aboard (pull alongside first),
 // - dock with a trader (its wares appear on the pad),
-// - drop a passenger off at the planet they point to (Delivery power, a tip).
+// - drop a passenger off at the planet they point to (Delivery power, a tip),
+// - cut a crate loose from a derelict alongside (it comes aboard as cargo),
+// - and with nothing in reach, fire the grapple at a piece further out and reel it in.
+// Ore, salvage and loot come aboard as CARGO crates (GameState.cargo) just inside the hatch: carry
+// them to the Core and feed them in (crew.ts). Passengers get hungry again now and then.
 // Passengers sit on a bunk (or stand near the hatch), want a snack if there's a shelf, then want
 // to go to their planet. Nothing here can fail: grumpy passengers just tip less.
 // Flotsam is WORLD FRAME; hatches, passengers and beads are SHIP FRAME.
 
 import { makeOffers, putOnPad, thingsOf } from "./build.ts";
-import { GRID_H, GRID_W, HULL_REACH, SHIP_CENTER, TILE, clearOfHull, idx, tileAt, tileCenter, tileKind, tileOpen, toShip, toWorld } from "./grid.ts";
+import { GRID_H, GRID_W, HULL_REACH, SHIP_CENTER, TILE, clearOfHull, idx, nearestWalkable, tileAt, tileCenter, tileKind, tileOpen, toShip, toWorld } from "./grid.ts";
+import { salvageModule } from "./hull.ts";
 import { navStep } from "./nav.ts";
 import { finishPlace, markActive } from "./places.ts";
 import { addBead, clutch } from "./power.ts";
-import { chance, int, range } from "./rng.ts";
+import { chance, int } from "./rng.ts";
 import { T } from "./tuning.ts";
-import type { Flotsam, GameState, Passenger, Place, Thing, Vec } from "./types.ts";
+import type { Cargo, Flotsam, GameState, Passenger, Place, Thing, Vec } from "./types.ts";
 
 export const SPECIES = ["Plobbit", "Zirra", "Mmkt", "Oolo", "Fennik", "Quib"];
 const WALK = 85;
@@ -31,7 +36,9 @@ export type HatchWork =
   | { kind: "drop"; hold: number; passenger: number }
   | { kind: "board"; hold: number; place: number }
   | { kind: "dock"; hold: number; place: number }
-  | { kind: "catch"; hold: number; piece: number };
+  | { kind: "catch"; hold: number; piece: number }
+  | { kind: "salvage"; hold: number }
+  | { kind: "reel"; hold: number; piece: number };
 
 const shipSpeed = (s: GameState) => Math.hypot(s.ship.vel.x, s.ship.vel.y);
 
@@ -44,7 +51,7 @@ export function hatchWork(s: GameState, h: Thing): HatchWork | null {
   const p = hatchPoint(s, h);
   const slow = shipSpeed(s) < 160;
   for (const ps of s.passengers) {
-    if (ps.want !== "dropoff" || ps.mode !== "seated") continue;
+    if (ps.want === null || ps.mode !== "seated") continue;
     const dest = sys.places.find((x) => x.id === ps.dest);
     if (dest && Math.hypot(dest.x - p.x, dest.y - p.y) <= dest.r + T.dropReach && slow) return { kind: "drop", hold: T.hatchHold, passenger: ps.id };
   }
@@ -53,6 +60,9 @@ export function hatchWork(s: GameState, h: Thing): HatchWork | null {
     if (pl.kind === "pod" && Math.hypot(pl.x - p.x, pl.y - p.y) <= T.boardReach) return { kind: "board", hold: T.hatchHold, place: pl.id };
     if (pl.kind === "trader" && Math.hypot(pl.x - p.x, pl.y - p.y) <= pl.r + T.dockReach) return { kind: "dock", hold: T.hatchHold, place: pl.id };
   }
+  const sp = sys.setpiece;
+  if (sp.kind === "derelict" && (sp.state === "waiting" || sp.state === "active") && sp.caught < sp.count && slow
+    && Math.hypot(sp.x - p.x, sp.y - p.y) <= sp.r + T.salvageReach) return { kind: "salvage", hold: T.salvageHold };
   const reach = hatchReach(h);
   let best: Flotsam | null = null, bd = reach;
   for (const f of s.flotsam) {
@@ -61,7 +71,36 @@ export function hatchWork(s: GameState, h: Thing): HatchWork | null {
     if (Math.hypot(f.vx - s.ship.vel.x, f.vy - s.ship.vel.y) > T.catchSpeed) continue;
     bd = d; best = f;
   }
-  return best ? { kind: "catch", hold: T.catchHold, piece: best.id } : null;
+  if (best) return { kind: "catch", hold: T.catchHold, piece: best.id };
+  // The grapple: the nearest piece further out, in front of the hatch, not racing past.
+  const fx = Math.cos(h.facing), fy = Math.sin(h.facing);
+  let far: Flotsam | null = null, fd = T.reelReach * (h.powered ? T.hatchSocketReach : 1);
+  for (const f of s.flotsam) {
+    if (f.reel >= 0 && f.reel !== h.id) continue;
+    const dx = f.x - p.x, dy = f.y - p.y, d = Math.hypot(dx, dy);
+    if (d > fd || dx * fx + dy * fy < -40) continue;
+    if (Math.hypot(f.vx - s.ship.vel.x, f.vy - s.ship.vel.y) > T.catchSpeed * 1.5) continue;
+    fd = d; far = f;
+  }
+  return far ? { kind: "reel", hold: Infinity, piece: far.id } : null;
+}
+
+/** A cargo crate lands on the floor just inside a hatch (if there's room for more). */
+export function cargoAboard(s: GameState, kind: Cargo["kind"], h: Thing): Cargo | null {
+  if (s.cargo.filter((c) => c.carriedBy === null).length >= T.cargoCap(s.crew.length)) return null;
+  // A step inside the hatch (not on the spot where you stand to work it), spread out.
+  const n = s.cargo.filter((c) => c.carriedBy === null && Math.hypot(c.x - h.ax, c.y - h.ay) < TILE * 2).length;
+  const a = h.facing + Math.PI + [0, 0.7, -0.7, 0.35, -0.35][n % 5];
+  const k = TILE * (1 + 0.35 * Math.floor(n / 5));
+  const at = clearSpot(s, h.ax + Math.cos(a) * k, h.ay + Math.sin(a) * k);
+  const c: Cargo = { id: s.nextId++, kind, x: at.x, y: at.y, carriedBy: null, look: int(s, 1, 0x7fffffff) };
+  s.cargo.push(c);
+  s.events.push({ type: "cargoAboard", cargo: c.id, kind, x: c.x, y: c.y });
+  return c;
+}
+function clearSpot(s: GameState, x: number, y: number): Vec {
+  const t = tileAt(x, y);
+  return tileOpen(s, t.tx, t.ty) ? { x, y } : nearestWalkable(s, x, y);
 }
 
 /** The helm is holding the ship steady while someone works the hatch (a two-person moment). */
@@ -75,7 +114,18 @@ export function doHatch(s: GameState, h: Thing, by: number, w: HatchWork) {
   s.events.push({ type: "hatchOpened", by });
   const sys = s.system!;
   switch (w.kind) {
-    case "cut": return;
+    case "cut": case "reel": return;
+    case "salvage": {
+      const sp = sys.setpiece;
+      if (sp.kind !== "derelict" || sp.caught >= sp.count) return;
+      if (sp.state === "waiting") { sp.state = "active"; }
+      sp.caught++;
+      sp.progress = sp.caught / Math.max(1, sp.count);
+      addBead(s, "catch", by, h.ax, h.ay, T.cargoCatch);
+      cargoAboard(s, sp.crate, h);
+      if (sp.caught >= sp.count) finishDerelict(s);
+      return;
+    }
     case "catch": {
       const f = s.flotsam.find((x) => x.id === w.piece);
       if (f) catchPiece(s, f, by, h);
@@ -131,13 +181,30 @@ export function doHatch(s: GameState, h: Thing, by: number, w: HatchWork) {
   }
 }
 
+/** The derelict is emptied: scrap, a cheer, and a room salvaged whole (a module for the next break). */
+function finishDerelict(s: GameState) {
+  const sp = s.system!.setpiece;
+  sp.state = "done"; sp.progress = 1; sp.goal = false; sp.needsYou = false;
+  s.ship.scrap += T.derelictScrap; s.log.scrapEarned += T.derelictScrap; s.log.placesDone++;
+  const sl = s.log.systems[s.log.systems.length - 1];
+  if (sl) { sl.scrap += T.derelictScrap; sl.setpieceDone = true; }
+  const helm = s.things.find((t) => t.kind === "helm");
+  addBead(s, "delivery", helm?.user ?? -1, helm?.x ?? 880, helm?.y ?? 300, T.placePower);
+  s.events.push({ type: "derelictDone", x: sp.x, y: sp.y, scrap: T.derelictScrap });
+  salvageModule(s, sp.module, int(s, 1, 0x7fffffff));
+}
+
 /** Pull one piece in through a hatch. */
 function catchPiece(s: GameState, f: Flotsam, by: number, h: Thing) {
   s.flotsam = s.flotsam.filter((x) => x !== f);
   const scrap = chance(s, T.catchScrap[f.kind] ?? 0.3) ? 1 : 0;
   s.ship.scrap += scrap;
   s.log.scrapEarned += scrap;
-  addBead(s, "catch", by, h.ax, h.ay);
+  // Ore, salvage and loot come aboard as cargo (most of their power comes when it's fed to the
+  // Core); loose junk is worth a little less than a place's pieces.
+  const cargo = f.kind === "ore" || f.kind === "salvage" || f.kind === "loot";
+  addBead(s, "catch", by, h.ax, h.ay, cargo ? T.cargoCatch : f.place < 0 ? T.looseCatch : T.value.catch);
+  if (cargo) cargoAboard(s, f.kind as Cargo["kind"], h);
   s.log.catches++;
   const c = s.crew[by];
   if (c) c.stats.catches++;
@@ -198,7 +265,9 @@ function seatFor(s: GameState, h: Thing): { x: number; y: number; bunk: number }
 export function serve(s: GameState, p: Passenger, by: number) {
   p.want = "dropoff";
   p.fed = true;
+  p.happy = true;
   p.patience = 1;
+  p.hungryIn = T.hungerEvery;
   addBead(s, "delivery", by, p.x, p.y);
   const c = s.crew[by];
   if (c) c.stats.served++;
@@ -226,9 +295,13 @@ export function updatePassengers(s: GameState, dt: number) {
     if (p.want === "snack") {
       p.patience -= dt / (T.podPatience * (p.bunk >= 0 ? 2 : 1));
       if (p.patience <= 0) {
-        p.happy = false; p.patience = 0; p.want = "dropoff";
+        p.happy = false; p.patience = 0; p.want = "dropoff"; p.hungryIn = T.hungerEvery;
         s.events.push({ type: "grumpy", passenger: p.id });
       }
+    } else if (shelf && p.mode === "seated" && p.hungryIn >= 0) {
+      // Hungry again after a while aboard.
+      p.hungryIn -= dt;
+      if (p.hungryIn <= 0) { p.hungryIn = -1; p.want = "snack"; p.patience = 1; s.events.push({ type: "hungry", passenger: p.id }); }
     }
   }
 }
@@ -242,7 +315,7 @@ export function clearFerry(s: GameState) {
 // ------------------------------------------------------------------ flotsam (WORLD FRAME)
 
 export function spawnPiece(s: GameState, kind: Flotsam["kind"], x: number, y: number, vx: number, vy: number, place: number, life = 9999): Flotsam {
-  const f: Flotsam = { id: s.nextId++, kind, x, y, vx, vy, spin: (x * 0.013 + y * 0.007) % (Math.PI * 2), inReach: false, seen: true, place, life };
+  const f: Flotsam = { id: s.nextId++, kind, x, y, vx, vy, spin: (x * 0.013 + y * 0.007) % (Math.PI * 2), inReach: false, seen: true, place, life, reel: -1 };
   s.flotsam.push(f);
   return f;
 }
@@ -250,14 +323,7 @@ export function spawnPiece(s: GameState, kind: Flotsam["kind"], x: number, y: nu
 /** Pieces drift (a held-open hatch pulls near ones in); what's in reach of a hatch is catchable.
  *  Loose junk turns up ahead of the ship now and then (more with more hatches). */
 export function updateFlotsam(s: GameState, dt: number) {
-  const nh = s.things.filter((t) => t.kind === "hatch").length;
-  // Loose junk drifting along the route ahead of the ship (there's catching to do on the way).
-  if (nh && s.stop && s.stop.t >= T.arrival && s.system && chance(s, (dt * Math.min(3, nh) * (s.crew.length >= 5 ? 1.5 : 1)) / T.junkEvery)) {
-    const fx = s.system.ahead.x, fy = s.system.ahead.y;
-    const ahead = range(s, 650, 1100), side = range(s, -450, 450);
-    const x = s.ship.pos.x + fx * ahead - fy * side, y = s.ship.pos.y + fy * ahead + fx * side;
-    spawnPiece(s, "scrap", x, y, range(s, -15, 15), range(s, -15, 15), -1, T.junkLife);
-  }
+  // (Loose junk drifts across the route in streams now: conditions.ts.)
   const hatches = thingsOf(s, "hatch").filter((h) => !h.shorted).map((h) => ({ h, p: hatchPoint(s, h), r: hatchReach(h), open: h.user !== null }));
   const bumped: [Flotsam, Thing][] = [];
   for (const f of s.flotsam) {
@@ -265,10 +331,21 @@ export function updateFlotsam(s: GameState, dt: number) {
     const damp = f.kind === "spark" ? 0.25 : f.kind === "scrap" ? 0.6 : 0.1;
     f.vx -= f.vx * damp * dt; f.vy -= f.vy * damp * dt;
     f.inReach = false;
+    // On a grapple line: reeled toward its hatch while someone holds it.
+    if (f.reel >= 0) {
+      const hh = hatches.find((x) => x.h.id === f.reel);
+      if (!hh || !hh.open) f.reel = -1;
+      else {
+        const dx = hh.p.x - f.x, dy = hh.p.y - f.y, d = Math.hypot(dx, dy) || 1;
+        const k = Math.min(1, dt * 4);
+        f.vx += ((dx / d) * T.reelSpeed + s.ship.vel.x - f.vx) * k;
+        f.vy += ((dy / d) * T.reelSpeed + s.ship.vel.y - f.vy) * k;
+      }
+    }
     for (const { p, r, open } of hatches) {
       const dx = p.x - f.x, dy = p.y - f.y, d = Math.hypot(dx, dy);
       if (d <= r) f.inReach = true;
-      if (open && d < r * T.catchPull && d > 1) {
+      if (open && f.reel < 0 && d < r * T.catchPull && d > 1) {
         // Drift toward the open hatch, with the ship's motion.
         const k = Math.min(1, dt * 3);
         f.vx += ((dx / d) * T.catchPullSpeed + s.ship.vel.x - f.vx) * k;
