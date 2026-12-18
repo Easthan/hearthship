@@ -23,6 +23,17 @@ export function lineIcon(name: string, color: string, width: number, scale = 1):
     `stroke-linecap="round" stroke-linejoin="round" transform="scale(${scale})">${body}</g></svg>`;
 }
 
+/** The big button at a station (action "leave"): the station's icon, smaller and up-left, with a
+ *  step-off badge down-right. Matches stationIcon in mockups/src/game/ui/icons.ts. */
+export function stationIcon(name: string, color: string, width: number, scale = 1): string {
+  const fill = (b: string) => b.replace(/class="f"/g, `fill="${color}"`);
+  const body = fill(BUTTON_ICONS[name] ?? BUTTON_ICONS.hand);
+  const leave = fill(BUTTON_ICONS.leave ?? `<path d="M-4 -28 H-26 V28 H-4"/><path d="M-12 0 H26 M12 -14 L26 0 L12 14"/>`);
+  return `<svg viewBox="-60 -60 120 120"><g fill="none" stroke="${color}" stroke-width="${width}" ` +
+    `stroke-linecap="round" stroke-linejoin="round" transform="scale(${scale})">` +
+    `<g transform="translate(-11 -11) scale(.74)">${body}</g><g transform="translate(22 22) scale(.5)">${leave}</g></g></svg>`;
+}
+
 /** Your crew member: a gumdrop in your color with your accessory. */
 export function portrait(color: number, acc: string): string {
   const svg = PORTRAITS[acc] ?? PORTRAITS.antenna;

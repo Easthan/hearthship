@@ -198,3 +198,15 @@ Each helper adds a dated line here when it finishes a chunk.
   screen at 1600x900: all four wreck classes, canyon, island, ion storm, meteors, graveyard,
   convoy, pirates, whales, fork, dock, crews 2/4/8. Built but not watched: the fed, hungry and
   derelictDone moments, a derelict being eaten.
+- 18 Dec 2026: TV picture v4.1, critic v3 fixes (`view/`, `ui/icons.ts`, `pad.ts`, `game.html`,
+  `main.ts`, controller icon). Camera pushes in when trouble is aboard (damage, a hungry
+  passenger, the Core) or a threat closes, framing the whole ship, and eases back for open flight
+  (ship never under about a third of the screen). New `Beckon` pulses (solid ring, dark edge,
+  ripples, an inked arrow over urgent jobs). Lane is a soft glow (no edge lines); only the current
+  field's gap buoys; fewer props; the ion storm is a dark lit-rim cloud mass with lightning.
+  Ship: modules in hull paint with seams, engines only at the stern, hauler pods built in (no loose
+  crates), walls with a rim and inner face, wings that survive side modules. Crew are drawn on the
+  deck (off wall bands) and fanned apart when stacked. Pad: a step-off badge at stations
+  (`action` "leave"; optional field, so it is backward compatible). Top bar: one nut per scrap in rows of ten. End
+  cards: icons, not tallies. Dream planet at the end of the launch map; no warp streaks docked.
+  `hs.play()` resumes after `hs.step`. Checked at 1600x900 on seeds 1, 3, 6, 7, 9, 21 at 2/4/8 crew.

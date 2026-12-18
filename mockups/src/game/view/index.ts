@@ -82,6 +82,11 @@ export class GameView {
   /** Where the camera looks, in ship-frame px relative to the ship's middle (the lead). */
   private lead = new THREE.Vector2();
   private push = { focus: new THREE.Vector3(), k: 0, until: 0, amount: 0 };
+  /** Clarity: the camera leans in while something aboard needs a hand (a fire, breach or short, a
+   *  hungry passenger, the Core wanting its surge) or a threat closes in, and eases back out for
+   *  open flight. `k` 0..1 (smoothed), `focus` (scene) is what it leans toward, `hold` keeps it in
+   *  a moment after the trouble ends so it doesn't pump in and out. */
+  private attn = { k: 0, aboard: 0, threat: 0, hold: 0, focus: new THREE.Vector3(), want: new THREE.Vector3() };
   private shakeAmt = 0;
   private swell = 0;
   private time = 0;
@@ -538,6 +543,7 @@ export class GameView {
 
     // Jump flash.
     this.flash = s.phase === "jump" ? Math.max(0, 1 - Math.abs(s.phaseTime - 0.5) / 0.5) : Math.max(0, this.flash - dt * 2.5);
+    this.attend(s, dt);
     this.placeCamera(dt, false, s);
     this.front.update(s, t, dt, this.world.worldToLocal(this.camTarget.clone()));
     this.devourDir.copy(FrontView.screenDir(s, this.camera, this.world));
@@ -585,25 +591,78 @@ export class GameView {
     return { x: (v.x + 1) / 2 * 1920, y: (1 - v.y) / 2 * 1080 };
   }
 
+  /** What needs a hand aboard, or what's closing in (see `attn`). */
+  private attend(s: GameState, dt: number) {
+    const a = this.attn;
+    let aboard = 0, threat = 0, n = 0;
+    const fx = { x: 0, y: 0 };
+    if (s.phase === "system" && !s.moth) {
+      // Aboard (ship frame): live damage, a hungry passenger, the Core wanting its surge.
+      for (const d of s.damage) { fx.x += d.x; fx.y += d.y; n++; aboard = 1; }
+      for (const p of s.passengers) if (p.want === "snack" && p.mode === "seated") { fx.x += p.x; fx.y += p.y; n++; aboard = 1; }
+      const core = s.things.find((t) => t.kind === "core");
+      if (core?.needsYou) { fx.x += core.x; fx.y += core.y; n++; aboard = Math.max(aboard, 0.8); }
+      // Closing in (world frame -> ship frame): raiders near the hull, a meteor on its way.
+      const sp = s.ship.pos, B = SHIP_BOX;
+      const reach = Math.max(B.w, B.h) * 0.5 + 520;
+      for (const e of s.enemies) {
+        if (e.kind !== "raider" || e.mode === "home") continue;
+        const dx = e.x - sp.x, dy = e.y - sp.y, d = Math.hypot(dx, dy);
+        if (d < reach) { threat = Math.max(threat, clamp(1 - (d - reach * 0.6) / (reach * 0.4))); fx.x += SHIP_CENTER.x + dx * 0.5; fx.y += SHIP_CENTER.y + dy * 0.5; n++; }
+      }
+      for (const h of s.system?.hazards ?? []) {
+        if (h.kind !== "meteor" || h.gone) continue;
+        const dx = h.x - sp.x, dy = h.y - sp.y, d = Math.hypot(dx, dy);
+        const closing = dx * (h.vx - s.ship.vel.x) + dy * (h.vy - s.ship.vel.y) < 0;
+        if (closing && d < reach + 300) { threat = Math.max(threat, 0.7); fx.x += SHIP_CENTER.x + dx * 0.35; fx.y += SHIP_CENTER.y + dy * 0.35; n++; }
+      }
+    }
+    const want = Math.max(aboard, threat * 0.85);
+    if (want > 0.05) a.hold = 2.5; else a.hold = Math.max(0, a.hold - dt);
+    const goal = want > 0.05 ? want : a.hold > 0 ? a.k : 0;
+    // In over about a second, back out slowly.
+    a.k = damp(a.k, goal, goal > a.k ? 1.6 : 0.6, dt);
+    a.aboard = aboard; a.threat = threat;
+    if (n) {
+      // Lean toward the trouble, but never so far the ship slides off: mostly the ship's middle.
+      const B = SHIP_BOX;
+      const tx = clamp(fx.x / n, B.x0, B.x1), ty = clamp(fx.y / n, B.y0, B.y1);
+      a.want.copy(P(B.cx + (tx - B.cx) * 0.15, B.cy + (ty - B.cy) * 0.15));
+    } else if (a.hold <= 0) a.want.copy(P(SHIP_BOX.cx, SHIP_BOX.cy));
+    a.focus.lerp(a.want, 1 - Math.exp(-dt * 2));
+  }
+
   private placeCamera(dt: number, snap = false, s?: GameState) {
     // Flying: pulled well out so the ship is about a third of the screen tall, sitting low with
     // room ahead (up the screen, along the route), plus a little lead toward where it's sliding.
     const v = s?.ship.vel ?? { x: 0, y: 0 };
     const flying = s?.phase === "system";
     const want = new THREE.Vector2(flying ? v.x * 0.5 : 0, flying ? v.y * 0.3 : 0);
-    if (want.length() > 260) want.setLength(260);
+    if (want.length() > 220) want.setLength(220);
     this.lead.x = snap ? want.x : damp(this.lead.x, want.x, 1.2, dt);
     this.lead.y = snap ? want.y : damp(this.lead.y, want.y, 1.2, dt);
     const B = SHIP_BOX, H = Math.max(B.h, B.w * 0.7);
     const ahead = s?.system?.ahead ?? { x: 0, y: -1 };
-    const fly = clamp(H * 0.106, 62, 120);
-    let target = P(B.cx + this.lead.x + ahead.x * H * 0.42, B.cy + this.lead.y + ahead.y * H * 0.62);
-    let dist = fly;
+    // Never so far out that the ship is under about a third of the screen's height (the deck is
+    // tilted 56 degrees, so its height on screen is ~0.83 of its length, and the near rows a bit more).
+    const floor = B.h * 0.095;
+    const fly = Math.min(clamp(H * 0.106, 56, 120), floor);
+    const ak = smooth(this.attn.k);
+    let target = P(B.cx + this.lead.x + ahead.x * H * 0.38, B.cy + this.lead.y + ahead.y * H * 0.5);
+    if (flying && !s?.moth) target.lerp(this.attn.focus, ak);
+    // Busy: push in so the deck reads from the couch. Trouble aboard: the ship about two thirds of
+    // the screen tall; a threat outside: a little less (you need to see it coming).
+    // Always framed whole (a wide ship's wings and the stern never leave the screen).
+    const busy = Math.min(fly, this.attn.aboard > 0 || this.attn.threat < 0.05 ? Math.max(B.h * 0.056, B.w * 0.034) : Math.max(B.h * 0.066, B.w * 0.036));
+    let dist = fly + (busy - fly) * ak;
     const ph = s?.phase;
-    if (!s || ph === "build" || ph === "launch") { target = P(B.cx, B.cy + 10); dist = clamp(H * 0.05, 30, 52); }
+    if (!s || ph === "build" || ph === "launch") {
+      // The whole ship framed, refitting as it grows (a module bolts on: SHIP_BOX grows with it).
+      target = P(B.cx, B.cy + 10); dist = Math.max(30, B.h * 0.046, B.w * 0.031);
+    }
     else if (ph === "lobby") { target = P(B.cx, B.cy - H * 0.22); dist = clamp(H * 0.062, 36, 60); } // the dream planet above
     else if (ph === "fork") { target = P(B.cx, B.y0 - H * 0.3); dist = fly * 1.15; } // lanes ahead and the ship below
-    else if (s.moth && (ph === "system" || ph === "won")) dist = fly * 1.25;
+    else if (s.moth && (ph === "system" || ph === "won")) dist = Math.min(fly * 1.25, B.h * 0.125);
     else if (ph === "lost") { target = P(B.cx, B.cy); dist = fly * 0.85; }
     else if (ph === "jump") dist = fly * 1.05;
     else if (ph === "won") { target = P(B.cx, B.cy - H * 0.3); dist = fly; }

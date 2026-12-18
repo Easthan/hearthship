@@ -8,7 +8,7 @@ import { hatchPoint } from "../sim/ferry.ts";
 import { SINK, WORLD_SINK } from "./journey";
 import { T } from "../sim/tuning.ts";
 import type { Enemy, Flotsam, GameState, Shot } from "../sim/types.ts";
-import { Keyed, P, additive, rnd } from "./common";
+import { Keyed, P, additive, damp, rnd } from "./common";
 
 // ------------------------------------------------------------------ raider
 
@@ -202,8 +202,11 @@ class FlotsamMesh {
     this.ring.visible = f.inReach;
     // Fading out (sparks and loot don't last).
     const fade = f.life < 1.5 ? Math.max(0.05, f.life / 1.5) : 1;
-    this.root.scale.setScalar(1.5 * fade);
+    // Declutter: pieces out of reach stay small and quiet; in reach (or on a line) they swell.
+    this.near = damp(this.near, f.inReach || f.reel >= 0 ? 1 : 0, 4, 1 / 60);
+    this.root.scale.setScalar((0.95 + this.near * 0.55) * fade);
   }
+  private near = 0;
 }
 
 // ------------------------------------------------------------------ grapple lines

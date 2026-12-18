@@ -5,6 +5,7 @@ import * as THREE from "three";
 import { mesh, shade, toon } from "../../three/kit";
 import type { GameState, Passenger } from "../sim/types.ts";
 import { Keyed, P, X, Z, picture, rnd } from "./common";
+import { Beckon } from "./beckon";
 
 // ------------------------------------------------------------------ passengers
 
@@ -112,7 +113,10 @@ class PassengerMesh {
   private prev = new THREE.Vector3();
   /** 0..1 a bounce on the thought bubble (they just got hungry). */
   pop = 0;
+  /** Hungry and waiting: a pink pulse round them (bring a snack). */
+  private beckon = new Beckon(0xff7aa8, false, 0.9);
   constructor(p: Passenger) {
+    this.root.add(this.beckon.root);
     this.model = alien(p.species, p.id);
     this.model.scale.setScalar(1.15);
     this.root.add(this.model);
@@ -137,8 +141,9 @@ class PassengerMesh {
     const key = `${want ?? (peckish ? "peckish" : null)}|${grumpy}|${Math.round(p.patience * 20)}`;
     if (key !== this.key) { this.key = key; drawThought(this.thought.c, want ?? (peckish ? "snack" : null), peckish ? 1 : p.patience, grumpy, peckish); this.thought.tex.needsUpdate = true; }
     this.bubble.visible = !!want || grumpy || peckish;
+    this.beckon.update(want === "snack" && p.mode === "seated", t, 1 / 60, p.id);
     this.pop = Math.max(0, this.pop - 1 / 60 * 2.5);
-    const wob = peckish ? 0.65 + Math.sin(t * 5) * 0.05 : 1.1 + (want && p.patience < 0.3 ? Math.sin(t * 8) * 0.08 : 0);
+    const wob = peckish ? 0.65 + Math.sin(t * 5) * 0.05 : (want === "snack" ? 1.35 : 1.1) + (want && p.patience < 0.3 ? Math.sin(t * 8) * 0.08 : 0);
     this.bubble.scale.setScalar(wob * (1 + Math.sin(this.pop * Math.PI) * 0.45));
     (this.bubble.material as THREE.SpriteMaterial).opacity = peckish ? 0.75 : 1;
   }

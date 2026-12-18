@@ -9,7 +9,8 @@
 // - meteor: a dark rock with molten cracks, a fiery tail streaming behind it and embers; before it
 //   reaches the lane a red warning streak runs ahead of it along its path
 // Each field's intended way through (`system.fields`) is marked by two small buoy lights at the
-// gap's edges (green, softly blinking), sliding with a debris line.
+// gap's edges (red and green, softly blinking), sliding with a debris line: only the field
+// you're coming up to gets them, the rest stay unmarked.
 // Telegraphs and hits are effects in index.ts (near-miss streaks, hit flash, bursts).
 import * as THREE from "three";
 import { glow, mesh, onLayer1, PAL, toon } from "../../three/kit";
@@ -310,9 +311,20 @@ export class HazardsView {
     const live = sys.hazards.filter((h) => !h.gone);
     this.byId = new Map(live.map((h) => [h.id, h]));
     this.list.sync(live.map((h) => h.id), (v, id) => v.update(this.byId.get(id)!, s, t, dt));
-    // Each field's way through: buoys at the gap's two edges (sliding with a debris line).
+    // The way through the CURRENT field only (the nearest one not yet passed): one red and one
+    // green buoy at the gap's edges, sliding with a debris line. Other fields stay unmarked, so
+    // the sky never fills up with lights.
     const seen = new Set<number>();
+    const sp = s.ship.pos, ah = sys.ahead ?? { x: 0, y: -1 };
+    let cur: typeof sys.fields[number] | null = null, best = Infinity;
     for (const f of sys.fields) {
+      const dx = f.gx - sp.x, dy = f.gy - sp.y;
+      if (dx * ah.x + dy * ah.y < -120) continue; // behind us: passed
+      const d = Math.hypot(dx, dy);
+      if (d < best && d < 2600) { best = d; cur = f; }
+    }
+    if (cur) {
+      const f = cur;
       seen.add(f.id);
       let g = this.gates.get(f.id);
       if (!g) { g = new Buoys(); this.gates.set(f.id, g); this.group.add(g.root); }

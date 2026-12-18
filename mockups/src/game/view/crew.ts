@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { Accessory, Bean, onLayer1 } from "../../three/kit";
 import { navStep } from "../sim/nav.ts";
-import { GRID_Y0, TILE, tileAt, tileKind } from "../sim/grid.ts";
+import { GRID_X0, GRID_Y0, TILE, isFloor, tileAt, tileKind } from "../sim/grid.ts";
 import { buttonIcon } from "../sim/crew.ts";
 import type { ButtonAction, Crew, GameState, ItemKind } from "../sim/types.ts";
 import { BUTTON_ICONS, MISC } from "../ui/icons.ts";
@@ -193,16 +193,11 @@ export class CrewView {
   update(s: GameState, t: number, dt: number, robots: (c: Crew) => boolean, minded: (c: Crew) => boolean) {
     this.ensure(s, robots);
     this.group.visible = s.phase !== "jump" || s.phaseTime < 9;
+    const at = this.layout(s);
     s.crew.forEach((c, i) => {
       const m = this.list[i];
       const b = m.bean;
-      // Standing right under a wall (north of them on screen), they're drawn a touch further down
-      // the floor so their head never pokes into it.
-      const tl = tileAt(c.x, c.y);
-      const k0 = tileKind(tl.tx, tl.ty - 1);
-      const gap = c.y - (GRID_Y0 + tl.ty * TILE);
-      const push = k0 === "wall" || k0 === "space" ? Math.max(0, 40 - gap) : 0;
-      m.root.position.copy(P(c.x, c.y + push, 0.06 + c.hop / 50));
+      m.root.position.copy(P(at[i].x, at[i].y, 0.06 + c.hop / 50));
       // In the lobby, anyone standing still dozes off under the dream planet: lies down, Zzz.
       m.idle = c.walking || c.carryBox !== null ? 0 : m.idle + dt;
       m.sleep = damp(m.sleep, s.phase === "lobby" && m.idle > 1.2 ? 1 : 0, 3, dt);
@@ -263,6 +258,34 @@ export class CrewView {
     });
   }
 
+  /** Where each crew member is drawn (ship px): always on the deck (someone the rules put on a
+   *  wall band, placing a wall thing say, is drawn at the floor's edge beside it, with their head
+   *  clear of the wall above), and people on the same spot stand a little apart so each one (and
+   *  their ring) shows. Purely the picture: the rules' positions are untouched. */
+  private layout(s: GameState) {
+    const pts = s.crew.map((c) => onDeck(c.x, c.y));
+    // Nudge apart anyone standing closer than about a body's width (a few relaxation passes).
+    const MIN = 40;
+    for (let pass = 0; pass < 4; pass++) {
+      for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) {
+        const a = pts[i], b = pts[j];
+        let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+        if (d >= MIN) continue;
+        if (d < 0.5) { dx = 1; dy = (j % 2 ? 0.35 : -0.35); d = Math.hypot(dx, dy); } // same spot: side by side
+        const push = (MIN - d) / 2;
+        a.x -= (dx / d) * push; a.y -= (dy / d) * push;
+        b.x += (dx / d) * push; b.y += (dy / d) * push;
+      }
+      for (let i = 0; i < pts.length; i++) {
+        // Never more than ~half a tile from where they really are, and still on the deck.
+        const c = s.crew[i], p = pts[i], dx = p.x - c.x, dy = p.y - c.y, d = Math.hypot(dx, dy);
+        if (d > 30) { p.x = c.x + (dx / d) * 30; p.y = c.y + (dy / d) * 30; }
+        Object.assign(p, onDeck(p.x, p.y));
+      }
+    }
+    return pts;
+  }
+
   /** Where everyone is (world) and their colors: for the escape pods. */
   positions(s: GameState) { return s.crew.map((c, i) => ({ at: this.list[i]?.root.position.clone() ?? P(c.x, c.y), color: c.color })); }
   /** In their escape pods (the wreck): the first n crew aren't drawn. */
@@ -273,4 +296,26 @@ export class CrewView {
     const m = this.list[i];
     return m ? m.root.position.clone().add(new THREE.Vector3(0, 1.4 * BEAN_SCALE, 0)) : new THREE.Vector3();
   }
+}
+
+/** A point clamped onto the walkable deck: off a wall or out of space onto the nearest floor tile,
+ *  kept a little in from any wall beside it (more from the wall above, so a head never pokes in). */
+function onDeck(x: number, y: number) {
+  let { tx, ty } = tileAt(x, y);
+  if (!isFloor(tileKind(tx, ty))) {
+    let best: { tx: number; ty: number } | null = null, bd = 1e9;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      if (!isFloor(tileKind(tx + dx, ty + dy))) continue;
+      const cx = GRID_X0 + (tx + dx + 0.5) * TILE, cy = GRID_Y0 + (ty + dy + 0.5) * TILE;
+      const d = Math.hypot(cx - x, cy - y);
+      if (d < bd) { bd = d; best = { tx: tx + dx, ty: ty + dy }; }
+    }
+    if (!best) return { x, y };
+    tx = best.tx; ty = best.ty;
+  }
+  const x0 = GRID_X0 + tx * TILE, y0 = GRID_Y0 + ty * TILE;
+  const wall = (dx: number, dy: number) => !isFloor(tileKind(tx + dx, ty + dy));
+  const lo = x0 + (wall(-1, 0) ? 18 : 0), hi = x0 + TILE - (wall(1, 0) ? 18 : 0);
+  const top = y0 + (wall(0, -1) ? 38 : 0), bot = y0 + TILE - (wall(0, 1) ? 12 : 0);
+  return { x: Math.min(hi, Math.max(lo, x)), y: Math.min(bot, Math.max(top, y)) };
 }

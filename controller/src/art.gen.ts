@@ -12,6 +12,7 @@ export const BUTTON_ICONS: Record<string, string> = {
   "bolt": "<path d=\"M6 -30 L-16 4 L0 4 L-6 30 L18 -6 L2 -6 Z\" class=\"f\"/>",
   "lever": "<path d=\"M-22 24 H22\"/><path d=\"M0 22 L14 -20\"/><circle cx=\"15\" cy=\"-24\" r=\"9\" class=\"f\"/>",
   "shells": "<rect x=\"-24\" y=\"-6\" width=\"48\" height=\"26\" rx=\"4\"/><path d=\"M-14 -6 V-20 L-10 -26 L-6 -20 V-6 M-4 -6 V-20 L0 -26 L4 -20 V-6 M6 -6 V-20 L10 -26 L14 -20 V-6\"/>",
+  "leave": "<path d=\"M-4 -28 H-26 V28 H-4\"/><path d=\"M-12 0 H26 M12 -14 L26 0 L12 14\"/>",
   "patch": "<g transform=\"rotate(-12)\"><rect x=\"-28\" y=\"-26\" width=\"56\" height=\"52\" rx=\"6\"/><circle cx=\"-18\" cy=\"-16\" r=\"3.5\" class=\"f\"/><circle cx=\"18\" cy=\"-16\" r=\"3.5\" class=\"f\"/><circle cx=\"-18\" cy=\"16\" r=\"3.5\" class=\"f\"/><circle cx=\"18\" cy=\"16\" r=\"3.5\" class=\"f\"/></g>",
   "snack": "<path d=\"M9.6 -26.3 A28 28 0 1 0 26.3 -9.6 A8 8 0 0 1 17 -16 A8 8 0 0 1 9.6 -26.3 Z\"/><circle cx=\"-10\" cy=\"-8\" r=\"4\" class=\"f\"/><circle cx=\"6\" cy=\"8\" r=\"4\" class=\"f\"/><circle cx=\"-8\" cy=\"14\" r=\"4\" class=\"f\"/><circle cx=\"-16\" cy=\"4\" r=\"3\" class=\"f\"/><circle cx=\"14\" cy=\"-2\" r=\"3\" class=\"f\"/>",
   "cell": "<rect x=\"-17\" y=\"-28\" width=\"34\" height=\"60\" rx=\"14\"/><path d=\"M-7 -34 H7\"/><path d=\"M4 -16 L-9 4 L0 4 L-4 20 L9 0 L0 0 Z\" class=\"f\"/>",

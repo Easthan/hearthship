@@ -53,14 +53,14 @@ uniform float uTime;
 uniform float uLen;
 varying vec2 vUv;
 void main() {
+  // A gentle glow along the way, brightest down the middle and fading to nothing at the edges:
+  // no edge lines (they read as debug geometry), just a soft path of light.
   float across = abs(vUv.x - 0.5) * 2.0;
-  float edge = smoothstep(0.972, 0.99, across) * (1.0 - smoothstep(0.99, 1.0, across));
-  float fill = 0.018 * (1.0 - across * 0.7);
-  // Soft dashes down the middle, flowing toward the beacon.
-  float d = vUv.y * uLen / 420.0 - uTime * 0.35;
-  float dash = smoothstep(0.03, 0.0, abs(vUv.x - 0.5) - 0.004) * smoothstep(0.5, 0.2, abs(fract(d) - 0.5)) * 0.18;
-  float a = edge * 0.14 + fill + dash * 0.6;
-  gl_FragColor = vec4(uCol, a);
+  float fill = 0.05 * pow(1.0 - across, 2.2);
+  // A soft pulse of light flowing toward the beacon now and then.
+  float d = vUv.y * uLen / 900.0 - uTime * 0.25;
+  float wave = smoothstep(0.35, 0.0, abs(fract(d) - 0.5)) * pow(1.0 - across, 3.0) * 0.035;
+  gl_FragColor = vec4(uCol, fill + wave);
 }`;
 
 /** The lane's half width at a route distance (narrower through a canyon's `route.narrow` stretches,
@@ -322,23 +322,7 @@ export class JourneyView {
     this.lane = laneMesh(sys, look.lane);
     this.group.add(this.lane);
     const pts = sys.route.pts;
-    let acc = 0, run0 = 0;
-    for (let i = 1; i < pts.length; i++) {
-      const a = pts[i - 1], b = pts[i], l = Math.hypot(b.x - a.x, b.y - a.y);
-      const nx = -(b.y - a.y) / l, ny = (b.x - a.x) / l;
-      for (let d = 700 - acc; d < l; d += 700) {
-        const x = a.x + (b.x - a.x) * d / l, y = a.y + (b.y - a.y) * d / l;
-        const hw = laneHalf(sys, run0 + d, sys.route.width / 2);
-        for (const sd of [-1, 1]) {
-          const s = glow(look.lane, 1.6, 0.5);
-          s.position.copy(P(x + nx * sd * hw, y + ny * sd * hw, 0.2));
-          this.group.add(s);
-          this.buoys.push({ s, ph: r() * 6 });
-        }
-      }
-      acc = (acc + l) % 700;
-      run0 += l;
-    }
+    // (No buoys along the lane: only the current hazard field's gap gets a pair, hazards.ts.)
     // The beacon.
     this.beacon = new Beacon(sys.beacon.r, look.beacon);
     this.beacon.ringR = sys.beacon.r / 50;
@@ -475,11 +459,11 @@ export class JourneyView {
       this.moodProps.push({ o, x: (r() - 0.5) * MOOD_W * 2, y: (r() - 0.5) * MOOD_H * 2, depth, vx, vy, ph: r() * 10, col, t: r() * 10 });
     };
     if (kind === "meteors") {
-      // Far meteors falling diagonally, with fiery tails.
-      for (let i = 0; i < 6; i++) {
+      // Far meteors falling diagonally, with fiery tails (a few: the near ones are the real thing).
+      for (let i = 0; i < 3; i++) {
         const g = new THREE.Group();
         const head = glow(0xffc080, 2.2, 0.9);
-        const tail = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 14), new THREE.MeshBasicMaterial({ map: soft(), color: 0xff7a2a, transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending }));
+        const tail = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 14), new THREE.MeshBasicMaterial({ map: soft(), color: 0xff7a2a, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending }));
         tail.geometry.rotateX(-Math.PI / 2); tail.geometry.translate(0, 0, -7);
         tail.layers.set(1);
         g.add(head, tail);
@@ -491,7 +475,7 @@ export class JourneyView {
       for (let i = 0; i < 7; i++) add(glow(0x6a7ad8, 50 + r() * 50, 0.12), 0.75 + r() * 0.2, 20 * (r() - 0.5), 0, 0x9ab8ff);
     } else if (kind === "graveyard") {
       // Dead hulks drifting far below, with a cold light or two.
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 4; i++) {
         const g = wreckModel(r, 3, 0x1c1e22);
         g.traverse((o) => { const m = o as THREE.Mesh; if (m.isMesh) m.material = toon(0x1c1e22); });
         g.scale.setScalar(2 + r() * 1.5);
@@ -512,7 +496,7 @@ export class JourneyView {
       }
     } else if (kind === "convoy") {
       // Distant convoys: trains of warm running lights moving up the route.
-      for (let tr = 0; tr < 3; tr++) {
+      for (let tr = 0; tr < 2; tr++) {
         const x0 = (r() < 0.5 ? -1 : 1) * (900 + r() * 1200), y0 = (r() - 0.5) * MOOD_H * 2;
         for (let i = 0; i < 6; i++) {
           add(glow(i % 3 ? 0xffd27a : 0xffffff, 2.2, 0.7), 0.6, 0, -90, 0xffd27a);
@@ -522,7 +506,7 @@ export class JourneyView {
       }
     } else if (kind === "pirates") {
       // Pirate beacons blinking red far off, and a reddish murk.
-      for (let i = 0; i < 8; i++) add(glow(0xff3a2a, 3.5, 0.8), 0.55 + r() * 0.35, 0, 0, 0xff3a2a);
+      for (let i = 0; i < 4; i++) add(glow(0xff3a2a, 3.5, 0.8), 0.55 + r() * 0.35, 0, 0, 0xff3a2a);
       for (let i = 0; i < 5; i++) add(glow(0x8a2a2a, 60 + r() * 40, 0.1), 0.85, 0, 0, 0x8a2a2a);
     }
   }

@@ -168,8 +168,11 @@ export class SpaceView {
     const jumpRush = s.phase === "jump" ? Math.max(0, 1 - Math.abs(s.phaseTime - 0.7) / 0.9) : 0;
     const launch = s.phase === "launch" ? Math.max(0, 1 - Math.abs(s.phaseTime - 1.6) / 1.4) * 0.5 : 0;
     this.rush = damp(this.rush, Math.max(jumpRush, launch), 10, dt);
+    // Docked at the port: out of hyperspace at once (no streaks raining over the docks), still sky.
+    const docked = s.phase === "build" && s.build?.kind === "port";
+    if (docked) this.warp = this.rush = 0;
     // Drift down the screen (the ship "flies up") in hyperspace and while waiting; parallax in a system.
-    const drift = (s.phase === "system" ? 0 : 0.35) * (1 + this.rush * 30 + this.warp * 4);
+    const drift = (s.phase === "system" || docked ? 0 : 0.35) * (1 + this.rush * 30 + this.warp * 4);
     const inSys = s.phase === "system" || s.phase === "jump";
     this.stars.forEach((p, i) => {
       const pos = p.geometry.attributes.position as THREE.BufferAttribute;

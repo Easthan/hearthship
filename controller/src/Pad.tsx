@@ -9,7 +9,7 @@ import { Animated, AppState, Pressable, StyleSheet, Text, View, useWindowDimensi
 import { GestureDetector, GestureStateManager, useManualGesture } from "react-native-gesture-handler";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Circle, Defs, Path, RadialGradient, Rect, Stop, SvgXml } from "react-native-svg";
-import { FULL, INK, LOST_SHIP, NIGHT, NO_SIGNAL, PAPER, SHOUT, check, hex, lineIcon, mix, portrait } from "./art";
+import { FULL, INK, LOST_SHIP, NIGHT, NO_SIGNAL, PAPER, SHOUT, check, hex, lineIcon, mix, portrait, stationIcon } from "./art";
 import { shortAddr } from "./address";
 import * as feel from "./haptics";
 import { Link } from "./link";
@@ -123,7 +123,8 @@ export function Pad({ url, id, debug, onLeave }: { url: string; id: string; debu
   const ready = readyFlash ?? st?.ready ?? null;
   const bs = g.btn.size;
   const portraitXml = useMemo(() => portrait(st?.color ?? DEFAULT_COLOR, st?.acc ?? "antenna"), [st?.color, st?.acc]);
-  const iconXml = useMemo(() => lineIcon(icon, PAPER, 6, 1.25), [icon]);
+  const leave = st?.action === "leave";
+  const iconXml = useMemo(() => (leave ? stationIcon : lineIcon)(icon, PAPER, 6, 1.25), [icon, leave]);
   const carryXml = useMemo(() => (st?.carry ? lineIcon(st.carry, INK, 6) : null), [st?.carry]);
   const meH = win.height * 0.26, meW = win.height * 0.22, meTop = win.height * 0.14;
 

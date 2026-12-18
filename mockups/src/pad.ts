@@ -12,7 +12,7 @@ import { ICONS, portrait } from "./three/icons";
 import type { Icon } from "./three/icons";
 import { PAD_CHANNEL, TV_CHANNEL } from "./game/net/protocol";
 import type { Buzz, PadMsg as GamePad, TvMsg as GameTv } from "./game/net/protocol";
-import { BUTTON_ICONS, portraitSvg } from "./game/ui/icons";
+import { BUTTON_ICONS, portraitSvg, stationIcon } from "./game/ui/icons";
 
 const $ = (id: string) => document.getElementById(id)!;
 const hot = import.meta.hot;
@@ -142,7 +142,9 @@ function onGame(m: GameTv) {
     $("pad").style.setProperty("--pc", hex);
     $("me").innerHTML = portraitSvg(hex, m.acc);
   }
-  drawBtn(BUTTON_ICONS[m.icon] ?? BUTTON_ICONS.hand);
+  // At a station a tap steps off (holding still burns / fires): the station's icon with a step-off badge.
+  const body = BUTTON_ICONS[m.icon] ?? BUTTON_ICONS.hand;
+  drawBtn(m.action === "leave" ? stationIcon(body) : body);
   setHold(m.hold);
   if (m.carry !== gCarry) {
     if (gCarry !== undefined) tick(20);

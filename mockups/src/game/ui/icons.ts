@@ -657,8 +657,17 @@ export const SHOP_ICONS: Record<"repair" | "fuel" | "reroll" | "ready", string> 
 
 // ------------------------------------------------------------------ the phone's big button (line icons)
 
-export const BUTTON_ICONS: Record<ButtonIcon, string> = {
+/** "Step off": an arrow walking out through a doorway (a tap at a station leaves it). Used as a
+ *  badge on the station's own icon (holding still burns / fires), see `stationIcon`. */
+export const LEAVE_ICON = `<path d="M-4 -28 H-26 V28 H-4"/><path d="M-12 0 H26 M12 -14 L26 0 L12 14"/>`;
+/** The big button at a station: the station's icon, a little smaller and up-left, with the step-off
+ *  badge down-right (button action "leave"). */
+export const stationIcon = (body: string) =>
+  `<g transform="translate(-11 -11) scale(.74)">${body}</g><g transform="translate(22 22) scale(.5)">${LEAVE_ICON}</g>`;
+
+export const BUTTON_ICONS: Record<ButtonIcon, string> & { leave: string } = {
   ...ICONS,
+  leave: LEAVE_ICON,
   patch: `<g transform="rotate(-12)"><rect x="-28" y="-26" width="56" height="52" rx="6"/>` +
     `<circle cx="-18" cy="-16" r="3.5" class="f"/><circle cx="18" cy="-16" r="3.5" class="f"/>` +
     `<circle cx="-18" cy="16" r="3.5" class="f"/><circle cx="18" cy="16" r="3.5" class="f"/></g>`,

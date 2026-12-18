@@ -102,9 +102,13 @@
     .gifts { display: flex; gap: 2px; } .gift { width: 60px; height: 60px; animation: giftbob 1s ease-in-out infinite alternate; } .gift svg { width: 100%; height: 100%; }
     .gift:nth-child(2n) { animation-delay: -.5s; }
     @keyframes giftbob { to { transform: translateY(-5px) rotate(4deg); } }
-    .scrap { display: flex; flex-wrap: wrap; gap: 2px; max-width: 420px; align-items: center; }
-    .nut { display: inline-block; width: 44px; height: 44px; }
-    .nut.big { width: 58px; height: 58px; }
+    .scrap { display: flex; align-items: center; }
+    .nuts { display: flex; flex-direction: column; gap: 1px; }
+    .nutrow { display: flex; }
+    .nut { display: inline-block; width: 40px; height: 40px; }
+    .nut.five { margin-right: 9px; }
+    .nuts.sm .nut { width: 31px; height: 31px; } .nuts.sm .nut.five { margin-right: 7px; }
+    .nuts.xs .nut { width: 24px; height: 24px; } .nuts.xs .nut.five { margin-right: 5px; }
     .nut svg { width: 100%; height: 100%; }
     .nut.none { opacity: .25; }
     .readyrow { display: flex; gap: 4px; }
@@ -142,6 +146,8 @@
     .map .lines path { fill: none; stroke: rgba(232,220,192,.22); stroke-width: 6; stroke-dasharray: 2 14; stroke-linecap: round; }
     .map .lines path.on { stroke: #ffd27a; stroke-dasharray: none; stroke-width: 8; }
     .map .lines path.next { stroke: #86f4ff; stroke-dasharray: 10 12; }
+    .map .lines path.dreamway { stroke: rgba(255,210,170,.45); stroke-dasharray: 2 12; }
+    .map .dream { filter: drop-shadow(0 0 14px rgba(255,190,200,.7)); }
     .map .node .plate { fill: #15121a; stroke: rgba(232,220,192,.6); stroke-width: 4; }
     .map .node.been .plate { stroke: #ffd27a; }
     .map .node.here .plate { stroke: #86f4ff; stroke-width: 7; filter: drop-shadow(0 0 10px #86f4ff); animation: here .7s ease-in-out infinite alternate; transform-box: fill-box; transform-origin: center; }
@@ -166,7 +172,10 @@
     .end .rows { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 40px; margin: 24px 60px 0; text-align: left; }
     .row { display: flex; align-items: center; gap: 8px; height: 60px; }
     .row .ic { width: 58px; height: 58px; flex: none; } .row .ic svg { width: 100%; height: 100%; }
-    .tally { width: 42px; height: 42px; } .tally path { stroke: #f6ecd2; stroke-width: 4.5; stroke-linecap: round; fill: none; }
+    .pics { display: flex; align-items: center; }
+    .pic { width: 58px; height: 58px; flex: none; margin-right: -6px; } .pic svg { width: 100%; height: 100%; }
+    .pics.many .pic { width: 46px; height: 46px; margin-right: -10px; }
+    .pic.more { opacity: .55; transform: scale(.8); }
     .end .crew { position: absolute; left: 60px; bottom: 34px; display: flex; gap: 10px; }
     .end .crew .who { opacity: 1; width: 80px; height: 92px; }
     .end .again { right: 50px; bottom: 30px; width: 130px; height: 130px; opacity: 1; }

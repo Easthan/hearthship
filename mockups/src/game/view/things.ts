@@ -4,6 +4,7 @@
 // with a little bounce and a puff of dust when placed, lifts away when picked up, and pulses a warm
 // ring on the floor where you'd stand to use it when it needs someone (`needsYou`).
 import * as THREE from "three";
+import { Beckon } from "./beckon";
 import { glow, lit, mesh, onLayer1, PAL, shade, toon } from "../../three/kit";
 import { PARTS } from "../sim/parts.ts";
 import type { PartId } from "../sim/parts.ts";
@@ -276,8 +277,9 @@ class ThingView {
   model: ThingModel;
   /** Pop-in (0..1 after it's placed). */
   pop = 0;
-  ring: THREE.Mesh;
-  ringMat = new THREE.MeshBasicMaterial({ color: 0xffb24d, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
+  /** The "needs you" pulse on the floor where you'd stand (see beckon.ts). */
+  beckon: Beckon;
+  ring: THREE.Group;
   lit = 0;
   partPop = 0;
   gunYaw = 0;
@@ -291,9 +293,10 @@ class ThingView {
     if (wall) this.model.root.rotation.y = Math.atan2(Math.cos(t.facing), Math.sin(t.facing));
     this.gunYaw = t.facing;
     this.pop = fresh ? 0 : 1;
-    // The "use me" ring sits on the floor where you'd stand.
-    this.ring = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.5, 0.64, 40), this.ringMat));
-    this.ring.rotation.x = -Math.PI / 2;
+    // The "use me" pulse sits on the floor where you'd stand (the Core's gets an arrow too: the
+    // surge is the whole ship's job).
+    this.beckon = new Beckon(t.kind === "core" ? 0x86f4ff : 0xffc24d, t.kind === "core");
+    this.ring = this.beckon.root;
   }
 }
 
@@ -396,11 +399,8 @@ export class ThingsView {
 
     // The "needs you" ring on the floor where you'd stand, and a little bob.
     const need = th.needsYou && s.phase === "system";
-    const pulse = 0.5 + Math.sin(t * 5 + th.id) * 0.5;
-    v.ringMat.opacity = damp(v.ringMat.opacity, need ? 0.45 + pulse * 0.4 : 0, 5, dt);
     v.ring.position.copy(P(th.ax, th.ay, FLOOR_Y + 0.02));
-    v.ring.scale.setScalar(1 + pulse * 0.1);
-    v.ring.visible = v.ringMat.opacity > 0.01;
+    v.beckon.update(need, t, dt, th.id * 1.7);
     if (need && v.pop >= 1) v.model.root.position.y = Math.abs(Math.sin(t * 5 + th.id)) * 0.06;
     if (th.shorted) v.model.root.rotation.z = Math.sin(t * 40) * 0.02;
     else if (th.kind !== "gun" && th.kind !== "hatch") v.model.root.rotation.z = 0;

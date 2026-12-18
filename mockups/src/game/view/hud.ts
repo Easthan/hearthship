@@ -21,26 +21,27 @@ const svg = (body: string, vb = "-50 -50 100 100") => `<svg viewBox="${vb}">${bo
 const portrait = (c: Crew, robot: boolean) => portraitSvg(hexStr(c.color), ACCESSORIES[c.id % 8], robot);
 const div = (cls: string, html = "") => { const d = document.createElement("div"); d.className = cls; d.innerHTML = html; return d; };
 
-/** Scrap as pips: a big bright nut for every 5, a small nut for each one left. No numbers. */
-export function nuts(n: number, max = 12) {
-  const big = Math.floor(n / 5), small = n % 5;
+/** Scrap as one nut per piece, in tidy rows of ten (a little gap after each five, so a glance
+ *  reads it without counting). No big "five" nuts, no numbers. Many scrap: smaller nuts. */
+export function nuts(n: number, max = 60) {
+  n = Math.max(0, Math.min(max, Math.floor(n)));
+  if (!n) return `<i class="nut none">${svg(MISC.nut)}</i>`;
+  const size = n > 40 ? "xs" : n > 20 ? "sm" : "";
   let out = "";
-  for (let i = 0; i < Math.min(big, max); i++) out += `<i class="nut big">${svg(MISC.bignut)}</i>`;
-  for (let i = 0; i < small; i++) out += `<i class="nut">${svg(MISC.nut)}</i>`;
-  return out || `<i class="nut none">${svg(MISC.nut)}</i>`;
-}
-/** Tally marks in groups of five, drawn like a logbook. */
-export function tally(n: number) {
-  n = Math.min(n, 40);
-  let out = "";
-  for (let g = 0; g < Math.ceil(n / 5); g++) {
-    const k = Math.min(5, n - g * 5);
-    let p = "";
-    for (let i = 0; i < Math.min(4, k); i++) p += `<path d="M${6 + i * 9} 6 L${4 + i * 9} 38"/>`;
-    if (k === 5) p += `<path d="M0 30 L38 12"/>`;
-    out += `<svg class="tally" viewBox="-4 0 46 44">${p}</svg>`;
+  for (let r = 0; r * 10 < n; r++) {
+    let row = "";
+    for (let i = r * 10; i < Math.min(n, r * 10 + 10); i++) row += `<i class="nut${i % 5 === 4 ? " five" : ""}">${svg(MISC.nut)}</i>`;
+    out += `<span class="nutrow">${row}</span>`;
   }
-  return out;
+  return `<span class="nuts ${size}">${out}</span>`;
+}
+/** How many of a thing happened, as that many little pictures of it (a row of them, smaller as
+ *  they pile up; past a dozen the rest show as a heap). No tally arithmetic. */
+export function pictures(icon: string, n: number) {
+  const k = Math.min(n, 12);
+  let out = "";
+  for (let i = 0; i < k; i++) out += `<i class="pic" style="--i:${i}">${svg(icon)}</i>`;
+  return `<span class="pics${n > 6 ? " many" : ""}">${out}${n > 12 ? `<i class="pic more">${svg(icon)}</i>` : ""}</span>`;
 }
 const ring = (r: number, k: number, color: string, w = 9) => {
   const c = 2 * Math.PI * r;
@@ -359,7 +360,14 @@ export class Hud {
         <circle r="${n.system === "boss" ? 46 : 38}" class="plate"/><g transform="scale(${n.system === "boss" ? 0.8 : 0.62})">${SYSTEM_ICONS[n.system]}</g></g>`;
     }
     const dark = curCol >= 1 ? cx(curCol - 1) - 40 : 0; // the Devourer has eaten all but the last hop
-    const html = `<svg viewBox="0 0 ${110 * 2 + (cols - 1) * 250} 260">
+    // The dream planet glows at the far end, past the last system: where all this is going (a
+    // little clearer the further along you are).
+    const last = nodes.filter((n) => n.col === cols - 1)[0];
+    const dx = cx(cols - 1) + 230, dy = last ? cy(last) : 130;
+    const near = clamp(0.55 + (curCol + 1) / cols * 0.45);
+    lines += last ? `<path d="M${cx(cols - 1) + 50} ${dy} L${dx - 70} ${dy}" class="dreamway"/>` : "";
+    dots += `<g transform="translate(${dx} ${dy}) scale(1.45)" class="dream" opacity="${near.toFixed(2)}">${DREAM_PLANET}</g>`;
+    const html = `<svg viewBox="0 0 ${110 * 2 + (cols - 1) * 250 + 230} 260">
       <defs><linearGradient id="dev" x1="0" x2="1"><stop offset="0" stop-color="#030205" stop-opacity=".85"/><stop offset=".8" stop-color="#030205" stop-opacity=".7"/><stop offset="1" stop-color="#2a1640" stop-opacity="0"/></linearGradient></defs>
       <g class="lines">${lines}</g>${dots}<rect x="-10" y="0" width="${Math.max(0, dark + 10)}" height="260" fill="url(#dev)"/></svg>`;
     this.set("map", this.map, html);
@@ -370,7 +378,7 @@ export class Hud {
   private drawEnd(s: GameState, ctx: HudCtx) {
     const L = s.log, won = s.phase === "won";
     const path = s.map.visited.map((id) => `<i class="pnode">${svg(SYSTEM_ICONS[s.map.nodes[id].system])}</i>`).join(`<i class="dash"></i>`);
-    const row = (icon: string, n: number) => n > 0 ? `<div class="row"><i class="ic">${svg(icon)}</i>${tally(n)}</div>` : "";
+    const row = (icon: string, n: number) => n > 0 ? `<div class="row">${pictures(icon, n)}</div>` : "";
     const rows = [
       row(MISC.kill, L.kills), row(MISC.flame, L.firesOut), row(MISC.hull, L.breachesWelded), row(MISC.passenger, L.passengersServed),
       row(MISC.bolt, L.surges3), row(MISC.star, s.log.bought.length),

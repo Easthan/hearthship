@@ -24,6 +24,8 @@ export interface PadState {
   ready: boolean | null;
   /** A hold in progress (buying, launching, flying again), 0..1. */
   hold: number;
+  /** What the button does right now, by name (newer TVs only; "leave": a tap steps off a station). */
+  action?: string;
 }
 
 /** TV -> phone. */

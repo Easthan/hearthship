@@ -10,7 +10,8 @@
 //        &speed=2                      run the game faster     &shake=0   no screen shake
 //        &helpers=0                    no helper trails on the floor
 // Hooks: window.hs.step(seconds)       advance the game by hand and draw one frame (the built-in
-//                                      browser pane doesn't animate while it's hidden)
+//                                      browser pane doesn't animate while it's hidden); after
+//                                      that the page holds still until hs.play()
 //        window.hs.state               the game state         hs.at("boss")  jump to a phase
 //        hs.crop(x, y, w)              magnify part of the stage            hs.restart(seed)
 // Keys:  in the lobby B adds a bot, Backspace removes one; arrows/WASD + Space (+ E to shout,
@@ -310,10 +311,14 @@ async function start() {
   };
   let acc = 0;
   let last = performance.now();
+  /** Once a review steps by hand (hs.step), the page stops running by itself: frames only redraw,
+   *  so a screenshot shows exactly the stepped moment. hs.play() hands it back to the clock. */
+  let manual = false;
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const dt = Math.min(0.1, (now - last) / 1000);
     last = now;
+    if (manual) { render(); return; }
     pads.poll();
     acc += dt * speed;
     let n = 0;
@@ -330,6 +335,7 @@ async function start() {
     /** Advance the game by `seconds` of game time (bots and phones keep playing), then draw a frame. */
     step(seconds = 1) {
       document.body.classList.add("manual");
+      manual = true;
       pads.poll();
       const ticks = Math.round(seconds / T.dt);
       for (let i = 0; i < ticks; i++) { tick(); view.update(s, T.dt); }
@@ -337,6 +343,8 @@ async function start() {
       render();
       return { phase: s.phase, system: s.stop?.system ?? s.build?.kind ?? null, t: +(s.stop?.t ?? s.phaseTime).toFixed(1), hull: Math.round(s.ship.hull), gauge: Math.round(s.jump.gauge), target: s.jump.target };
     },
+    /** Back to real time after stepping by hand. */
+    play() { manual = false; document.body.classList.remove("manual"); last = performance.now(); },
     at(phase: string) { jumpTo(phase); view.update(s, T.dt); render(); return s.phase; },
     render,
     /** Magnify a part of the 1920x1080 stage to fill the window (x, y, width), or no args to fit. */

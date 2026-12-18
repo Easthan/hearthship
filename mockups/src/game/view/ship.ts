@@ -27,8 +27,9 @@ import { P, X, Z, additive, clamp, damp, noise1, picture, smooth, svgTexture } f
 
 /** The hull shell's top (the plated band round the cabin): guns and hatches sit on it. */
 export const WALL_H = 0.36;
-/** The thin cabin wall (a crisp rim round the deck). */
-const RIM_H = 0.74, RIM_W = 9;
+/** The cabin's bulkhead: a low wall round the deck with an inner face you can see (darker, in the
+ *  interior's paint) under a trim cap, standing on the hull shell. */
+const RIM_H = 0.64, RIM_W = 15;
 /** Where things sit on the floor (the plates' top). */
 export const FLOOR_Y = 0.06;
 
@@ -362,17 +363,22 @@ export class ShipView {
       const k = 0.9 + r() * 0.16;
       g.add(plate(ax + 2.5, ay + 2.5, ax + TILE - 2.5, ay + TILE - 2.5, 0.018, toon(shade(hullC, k)), WALL_H));
     }
-    // A paint stripe that follows the hull round the cabin (the style's accent colour).
-    const stripe = roundShape(grow(floorPts, RIM_W + 24), 20);
-    stripe.holes.push(roundShape(grow(floorPts, RIM_W + 14), 16, new THREE.Path()));
-    g.add(slab(stripe, 0.006, accMat, WALL_H + 0.018));
-    const rimC = mix(hullC, 0xf6f2ea, 0.45);
+    // The bulkhead: a real low wall round the deck. Its inner face is the interior's paint (a
+    // soft, darker tone of the hull, so it reads as a wall standing up from the floor), capped
+    // with a trim lip; a soft contact shadow runs along its foot.
+    const wallC = shade(mix(hullC, 0xd8d0c4, 0.45), 0.8);
     const rim = roundShape(grow(floorPts, RIM_W), 12);
     rim.holes.push(roundShape(floorPts, 8, new THREE.Path()));
-    g.add(slab(rim, RIM_H, toon(rimC), 0, 0.01));
-    const lip = roundShape(grow(floorPts, RIM_W + 2), 13);
-    lip.holes.push(roundShape(grow(floorPts, -1), 8, new THREE.Path()));
-    g.add(slab(lip, 0.03, trimMat, RIM_H));
+    g.add(slab(rim, RIM_H, toon(wallC), 0, 0.01));
+    const lip = roundShape(grow(floorPts, RIM_W + 3), 13);
+    lip.holes.push(roundShape(grow(floorPts, -2), 8, new THREE.Path()));
+    g.add(slab(lip, 0.05, trimMat, RIM_H));
+    const foot = new THREE.ShapeGeometry((() => { const f = roundShape(floorPts, 8); f.holes.push(roundShape(grow(floorPts, -12), 10, new THREE.Path())); return f; })(), 6);
+    foot.rotateX(-Math.PI / 2);
+    const footM = onLayer1(new THREE.Mesh(foot, new THREE.MeshBasicMaterial({ color: 0x0c0a12, transparent: true, opacity: 0.32, depthWrite: false })));
+    footM.position.y = FLOOR_Y + 0.008;
+    footM.renderOrder = 1;
+    g.add(footM);
     g.add(slab(roundShape(floorPts, 10), 0.02, toon(PAL.floorGap), -0.02));
     this.greebles(g, r, kindAt, spotSet, hullC, trimC, accC, s);
 
@@ -382,8 +388,11 @@ export class ShipView {
       if (hide && m.id === hide.id) continue;
       const mr = rng(m.look ^ 0x9e37);
       const L = MODULE_LOOK[m.kind];
-      const clad = toon(mix(L.clad[Math.floor(mr() * L.clad.length)], 0xffffff, (mr() - 0.5) * 0.15));
-      const fl = mix(L.floor[Math.floor(mr() * L.floor.length)], 0xffffff, (mr() - 0.5) * 0.1);
+      // A module wears the ship's own paint (it belongs to this hull); only a slim band of its
+      // kind's colour says what room it is.
+      const kindC = L.clad[Math.floor(mr() * L.clad.length)];
+      const clad = toon(shade(hullC, 0.94 + mr() * 0.06));
+      const fl = mix(mix(L.floor[Math.floor(mr() * L.floor.length)], mix(st.floor, hullC, 0.12), 0.55), 0xffffff, (mr() - 0.5) * 0.06);
       for (let ty = m.ty; ty < m.ty + m.h; ty++) for (let tx = m.tx; tx < m.tx + m.w; tx++) {
         if (kindAt(tx, ty) !== "wall") continue;
         const ring = tx === m.tx || ty === m.ty || tx === m.tx + m.w - 1 || ty === m.ty + m.h - 1;
@@ -395,14 +404,14 @@ export class ShipView {
       for (const d of m.door) {
         const c = tileCenter(d.tx, d.ty), horiz = m.side === "stern";
         const sx = horiz ? 0 : (m.side === "right" ? 1 : -1) * (TILE / 2 + 1), sy = horiz ? TILE / 2 + 1 : 0;
-        g.add(plate(c.x + sx - (horiz ? TILE / 2 : 3), c.y + sy - (horiz ? 3 : TILE / 2), c.x + sx + (horiz ? TILE / 2 : 3), c.y + sy + (horiz ? 3 : TILE / 2), 0.03, toon(0x1d1924), WALL_H + 0.002));
+        g.add(plate(c.x + sx - (horiz ? TILE / 2 : 2), c.y + sy - (horiz ? 2 : TILE / 2), c.x + sx + (horiz ? TILE / 2 : 2), c.y + sy + (horiz ? 2 : TILE / 2), 0.03, seamMat, WALL_H + 0.002));
         for (const k of [-1, 1]) {
           const bx = c.x + sx + (horiz ? k * 16 : 0), by = c.y + sy + (horiz ? 0 : k * 16);
           g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 8), toon(PAL.hazard), X(bx), WALL_H + 0.03, Z(by)));
         }
       }
       for (const t of m.tiles) modFloor.set(idx(t.tx, t.ty), [toon(fl), toon(shade(fl, 0.93))]);
-      this.dressModule(g, m, mr, clad, accMat);
+      this.dressModule(g, m, mr, clad, toon(kindC));
     }
 
     // ---- the deck: long plates laid like bricks (module rooms in their own colors), a few lit
@@ -488,7 +497,7 @@ export class ShipView {
       this.spots.push({ m, tx: w.tx, ty: w.ty });
     }
 
-    this.dressStyle(g, style, r, solid, { hullMat, trimMat, accMat, accC, trimC }, s);
+    this.dressStyle(g, style, r, solid, { hullMat, trimMat, accMat, accC, trimC, hullC }, s);
     this.buildFixed(g);
     this.buildEngines(g, solid, st, s, hide);
 
@@ -593,39 +602,40 @@ export class ShipView {
     g.add(this.lever);
   }
 
-  /** Engines at the stern (the bottom of the lowest row), plus engine pods' nacelles. */
+  /** Engines: only ever at the stern (the bottom of the lowest row), one cluster. An engine module
+   *  adds a pair to it (wherever the room itself went), and a room on a flank shows its reactor
+   *  fins instead of a nozzle mid-ship. */
   private buildEngines(g: THREE.Group, solid: Pred, st: StyleLook, s: GameState | null, hide: ShipModule | null) {
-    // The stern line: the lowest solid row across the ship's middle columns.
+    // The stern line: the lowest solid row; its run of tiles nearest the middle column.
     const mid = Math.round((SPOTS.core.x - GRID_X0) / TILE - 0.5);
     let bottomRow = -1;
-    for (let ty = GRID_H - 1; ty >= 0 && bottomRow < 0; ty--) if (solid(mid, ty)) bottomRow = ty;
-    let a = mid, b = mid;
+    for (let ty = GRID_H - 1; ty >= 0 && bottomRow < 0; ty--) for (let tx = 0; tx < GRID_W; tx++) if (solid(tx, ty)) { bottomRow = ty; break; }
+    let best = -1, bestD = 1e9;
+    for (let tx = 0; tx < GRID_W; tx++) if (solid(tx, bottomRow) && Math.abs(tx - mid) < bestD) { best = tx; bestD = Math.abs(tx - mid); }
+    let a = best, b = best;
     while (solid(a - 1, bottomRow)) a--;
     while (solid(b + 1, bottomRow)) b++;
     const span0 = GRID_X0 + a * TILE + 30, span1 = GRID_X0 + (b + 1) * TILE - 30;
     const sternY = GRID_Y0 + (bottomRow + 1) * TILE;
-    const n = st.engines;
+    const engineMods = (s?.hull.modules ?? []).filter((m) => m.kind === "engine" && !(hide && m.id === hide.id));
+    const n = Math.min(6, st.engines + engineMods.length * 2);
     const mount = toon(shade(this.look.trim, 1.1)), noz = toon(shade(PAL.metalDark, 0.8));
+    // Keep them from overlapping on a narrow stern: shrink each a little if needed.
+    const room = n > 1 ? (span1 - span0 + 40) / (n - 1) / 50 : 9;
+    const fit = Math.min(1, room / (st.engineR * 2 * 1.45 + 0.08));
     for (let i = 0; i < n; i++) {
       const x = n === 1 ? (span0 + span1) / 2 : span0 + ((span1 - span0) * i) / (n - 1);
       const big = n === 3 && i === 1 && st === STYLES.round;
-      this.addEngine(g, x, sternY, big ? st.engineR * 1.5 : st.engineR, mount, noz, false);
+      this.addEngine(g, x, sternY, (big ? st.engineR * 1.5 : st.engineR) * (big ? 1 : fit), mount, noz, false);
     }
-    for (const m of s?.hull.modules ?? []) {
-      if (m.kind !== "engine" || (hide && m.id === hide.id)) continue;
-      // A nacelle on the room's outer side, nozzle facing the stern.
-      const ox = Math.cos(m.rot), oy = Math.sin(m.rot);
+    for (const m of engineMods) {
+      if (m.side === "stern") continue; // its thrust is in the stern cluster
+      // A flank engine room: reactor fins along its outer wall, glowing between (no nozzle here).
+      const ox = Math.round(Math.cos(m.rot));
       const rx0 = GRID_X0 + m.tx * TILE, ry0 = GRID_Y0 + m.ty * TILE, rx1 = rx0 + m.w * TILE, ry1 = ry0 + m.h * TILE;
-      if (m.side === "stern") {
-        this.addEngine(g, (rx0 + rx1) / 2 - 50, ry1, 0.36, mount, noz, true);
-        this.addEngine(g, (rx0 + rx1) / 2 + 50, ry1, 0.36, mount, noz, true);
-      } else {
-        const x = ox > 0 ? rx1 + 22 : rx0 - 22;
-        g.add(plate(x - 26, ry0 + 20, x + 26, ry1 - 4, 0.62, toon(MODULE_LOOK.engine.clad[0]), -0.05));
-        g.add(plate(x - 28, ry0 + 50, x + 28, ry0 + 62, 0.64, toon(PAL.hazard), -0.05));
-        this.addEngine(g, x, ry1, 0.36, mount, noz, true);
-      }
-      void oy;
+      const x = ox > 0 ? rx1 : rx0;
+      for (let y = ry0 + 26; y < ry1 - 20; y += 16) g.add(plate(Math.min(x, x + ox * 26), y - 3, Math.max(x, x + ox * 26), y + 3, 0.3, mount, 0.02));
+      const gl = glow(0xff9a4a, 2.2, 0.35); gl.position.copy(P(x + ox * 10, (ry0 + ry1) / 2, 0.3)); g.add(gl);
     }
     // The fuel tank: a fat capsule clamped across the stern wall above the engines, with a lit
     // window along its top that shows how much burn is left (no numbers).
@@ -700,8 +710,8 @@ export class ShipView {
       shellTiles.push({ tx, ty, out, spot: spots.has(idx(tx, ty)) });
     }
     const dark = toon(0x24222a), metal = toon(PAL.metal), trim = toon(trimC), hullL = toon(shade(hullC, 1.08));
-    // Shell bits: up to about one in three free shell tiles.
-    const n = Math.min(shellTiles.length, 6 + Math.floor(shellTiles.length * (0.45 + r() * 0.15)));
+    // Shell bits: a few here and there (a calm hull reads better than a busy one).
+    const n = Math.min(shellTiles.length, 3 + Math.floor(shellTiles.length * (0.16 + r() * 0.08)));
     const pool = shellTiles.slice();
     for (let i = 0; i < n && pool.length; i++) {
       const t = pool.splice(Math.floor(r() * pool.length), 1)[0];
@@ -796,7 +806,7 @@ export class ShipView {
 
   /** The style's silhouette dressing: nose, fins, wings, ribs, bumpers, portholes. */
   private dressStyle(g: THREE.Group, style: HullStyle, r: () => number, solid: Pred,
-    m: { hullMat: THREE.Material; trimMat: THREE.Material; accMat: THREE.Material; accC: number; trimC: number }, s: GameState | null) {
+    m: { hullMat: THREE.Material; trimMat: THREE.Material; accMat: THREE.Material; accC: number; trimC: number; hullC: number }, s: GameState | null) {
     const B = SHIP_BOX, nose = B.nose;
     const rows: { ty: number; l: number; r: number }[] = [];
     for (let ty = 0; ty < GRID_H; ty++) {
@@ -895,19 +905,26 @@ export class ShipView {
         const can = mesh(new THREE.SphereGeometry(0.62, 20, 10, 0, Math.PI * 2, 0, Math.PI / 2), toon(PAL.glass, 0x223344), X(nose.x), WALL_H, Z(nose.y + 26));
         can.scale.set(1.1, 0.7, 1.0);
         g.add(can);
-        // Cargo containers clamped along both flanks (each a colour of its own).
+        // Cargo pods built into both flanks: one long faired pannier per side in the hull's own
+        // paint, sitting tight against the hull (no gap), split into bays by trim ribs, with an
+        // accent stencil on each bay. Part of the ship, not loose crates hanging off it.
+        const podC = shade(m.hullC, 0.86), ribMat = m.trimMat;
         for (const sd of [-1, 1] as const) {
           const f = flank(sd);
           if (!f || f.b - f.a < 2) continue;
-          const y0 = rowY(f.a) + 14, y1 = rowY(f.b) + TILE - 14;
+          const y0 = rowY(f.a) + 18, y1 = rowY(f.b) + TILE - 18;
+          const x0 = Math.min(f.x - sd * 6, f.x + sd * 30), x1 = Math.max(f.x - sd * 6, f.x + sd * 30);
+          g.add(plate(x0, y0, x1, y1, 0.52, toon(podC), -0.06));
+          g.add(plate(x0 + 3, y0 + 3, x1 - 3, y1 - 3, 0.04, toon(shade(podC, 1.08)), 0.46)); // a lighter lid
           const n = Math.max(1, Math.floor((y1 - y0) / 92));
           const h = (y1 - y0) / n;
+          for (let i = 0; i <= n; i++) {
+            const yy = y0 + h * i;
+            g.add(plate(x0 - 2, yy - 3, x1 + 2, yy + 3, 0.56, ribMat, -0.06));
+          }
           for (let i = 0; i < n; i++) {
-            const cy = y0 + h * (i + 0.5), cx = f.x + sd * 34;
-            const col = [0x3a7ab8, 0xd24b3a, 0x3f8a5a, 0xe9b43a, 0xe8e2d8][Math.floor(r() * 5)];
-            g.add(plate(cx - 26, cy - h / 2 + 5, cx + 26, cy + h / 2 - 5, 0.6, toon(col), -0.08));
-            for (let k = -1; k <= 1; k++) g.add(plate(cx - 27, cy + k * h * 0.28 - 2, cx + 27, cy + k * h * 0.28 + 2, 0.62, toon(shade(col, 0.7)), -0.08));
-            g.add(plate(Math.min(f.x, f.x + sd * 10), cy - 6, Math.max(f.x, f.x + sd * 10), cy + 6, 0.3, toon(PAL.metalDark), 0.05));
+            const cy = y0 + h * (i + 0.5), cx = (x0 + x1) / 2;
+            g.add(plate(cx - 5, cy - h * 0.22, cx + 5, cy + h * 0.22, 0.02, m.accMat, 0.5));
           }
         }
         const mid = rows[Math.floor(rows.length * 0.65)];
@@ -921,13 +938,23 @@ export class ShipView {
       case "winged": {
         // Real wings from the widest rows, swept back, gold-edged, with blinking tip lights; a blade nose.
         g.add(flat([[nose.x - 10, nose.y + 10], [nose.x + 10, nose.y + 10], [nose.x + 4, nose.y - 60], [nose.x - 4, nose.y - 60]], 0.3, m.accMat, 0.3));
-        const widest = Math.max(...rows.map((rw) => rw.r - rw.l));
-        const wingRows = rows.filter((rw) => rw.r - rw.l === widest);
+        // The wings belong to the ship's own hull (its widest rows, not a bolted-on room's), and
+        // they stay when a room bolts on beside them: they move out to the room's outer wall.
+        const mods = s?.hull.modules ?? [];
+        const inMod = (tx: number, ty: number) => mods.some((mm) => tx >= mm.tx && tx < mm.tx + mm.w && ty >= mm.ty && ty < mm.ty + mm.h);
+        const own = rows.map((rw) => {
+          let l = 99, rt = -1;
+          for (let tx = 0; tx < GRID_W; tx++) if (solid(tx, rw.ty) && !inMod(tx, rw.ty)) { l = Math.min(l, tx); rt = Math.max(rt, tx); }
+          return { ty: rw.ty, l, r: rt };
+        }).filter((rw) => rw.r >= 0);
+        const widest = Math.max(...own.map((rw) => rw.r - rw.l));
+        const wingRows = own.filter((rw) => rw.r - rw.l === widest);
         if (wingRows.length) {
-          const ty0 = wingRows[0].ty, ty1 = wingRows[wingRows.length - 1].ty, rw = wingRows[0];
+          const ty0 = wingRows[0].ty, ty1 = wingRows[wingRows.length - 1].ty;
           for (const sd of [-1, 1] as const) {
-            if (modRows(sd < 0 ? "left" : "right", ty0) || modRows(sd < 0 ? "left" : "right", ty1)) continue;
-            const ex = edgeX(rw, sd), ya = rowY(ty0), yb = rowY(ty1) + TILE;
+            // The outermost solid edge over those rows (a room bolted on that side pushes it out).
+            const edges = rows.filter((rw) => rw.ty >= ty0 && rw.ty <= ty1).map((rw) => edgeX(rw, sd));
+            const ex = sd < 0 ? Math.min(...edges) : Math.max(...edges), ya = rowY(ty0), yb = rowY(ty1) + TILE;
             const span = 150 + r() * 60;
             const tip: [number, number] = [ex + sd * span, yb + 40];
             g.add(flat([[ex - sd * 6, ya + 10], [ex + sd * span * 0.75, ya + 60], tip, [ex + sd * span * 0.9, yb + 70], [ex - sd * 6, yb]], 0.16, m.hullMat, 0.18));
@@ -958,6 +985,12 @@ export class ShipView {
     const tx = -oy, ty = ox, half = (ox !== 0 ? mod.h : mod.w) * TILE / 2 - TILE * 0.6;
     const along = (k: number, out: number) => ({ x: ex + tx * k * half + ox * out, y: ey + ty * k * half + oy * out });
     const v = mod.variant;
+    // A slim band of the room's own colour along its outer wall (what kind of room it is).
+    {
+      const a = along(-1, -TILE * 0.5 + 3), b = along(1, -TILE * 0.5 + 3);
+      const w = 4;
+      g.add(plate(Math.min(a.x, b.x) - (ox ? w : 0), Math.min(a.y, b.y) - (oy ? w : 0), Math.max(a.x, b.x) + (ox ? w : 0), Math.max(a.y, b.y) + (oy ? w : 0), 0.02, acc, WALL_H + 0.02));
+    }
     switch (mod.kind) {
       case "gunBay": {
         // Armor fins and red chevrons.
@@ -967,7 +1000,7 @@ export class ShipView {
         }
         for (let i = -1; i <= 1; i++) {
           const c = along(i * 0.35, -26);
-          g.add(plate(c.x - 8, c.y - 8, c.x + 8, c.y + 8, 0.02, toon(0xd24b3a), WALL_H + 0.08));
+          g.add(plate(c.x - 8, c.y - 8, c.x + 8, c.y + 8, 0.02, acc, WALL_H + 0.08));
         }
         break;
       }
@@ -989,18 +1022,12 @@ export class ShipView {
         break;
       }
       case "hold": {
-        // Ribs across the outer wall and strapped crates on the outside.
+        // Ribs across the outer wall (nothing hangs outside: cargo lives inside).
         for (let i = -1; i <= 1; i++) {
-          const a = along(i * 0.7, -10), b = along(i * 0.7, 16);
-          g.add(plate(Math.min(a.x, b.x) - (ox ? 0 : 7), Math.min(a.y, b.y) - (oy ? 0 : 7), Math.max(a.x, b.x) + (ox ? 0 : 7), Math.max(a.y, b.y) + (oy ? 0 : 7), WALL_H + 0.12, toon(PAL.metalDark), -0.04));
+          const a = along(i * 0.7, -10), b = along(i * 0.7, 6);
+          g.add(plate(Math.min(a.x, b.x) - (ox ? 0 : 6), Math.min(a.y, b.y) - (oy ? 0 : 6), Math.max(a.x, b.x) + (ox ? 0 : 6), Math.max(a.y, b.y) + (oy ? 0 : 6), WALL_H + 0.08, toon(shade(this.look.trim, 1.1)), -0.04));
         }
-        const n = 1 + v;
-        for (let i = 0; i < n; i++) {
-          const c = along(-0.5 + i * 0.5, 40);
-          const col = [0xb88247, 0x6e7a4a, 0x5a7aa0][Math.floor(r() * 3)];
-          g.add(plate(c.x - 20, c.y - 20, c.x + 20, c.y + 20, 0.42, toon(col), -0.1));
-          g.add(plate(c.x - 21, c.y - 4, c.x + 21, c.y + 4, 0.44, toon(PAL.hazard), -0.1));
-        }
+        void v; void r;
         break;
       }
       case "lounge": {

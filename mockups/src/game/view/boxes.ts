@@ -45,15 +45,17 @@ export function boxModel(item: Box["item"], part: PartId | null, look = 0, trait
   return g;
 }
 
-/** Scrap nuts for a price: big ones for fives. Greyed when you can't afford it. */
+/** Scrap nuts for a price: one small nut per scrap, in rows of five (tightly packed so neighbours
+ *  on the pad never run into each other). Greyed when you can't afford it. */
 function priceSvg(n: number, afford: boolean) {
-  const big = Math.floor(n / 5), small = n % 5;
   const items: string[] = [];
-  // Tight, slightly overlapping nuts (so neighbours on the pad never run into each other).
-  for (let i = 0; i < big; i++) items.push(`<g transform="translate(${items.length * 52} 0) scale(1.15)">${MISC.bignut}</g>`);
-  for (let i = 0; i < small; i++) items.push(`<g transform="translate(${items.length * 52} 6) scale(.85)">${MISC.nut}</g>`);
-  const w = Math.max(1, items.length - 1) * 52 + 110;
-  return { svg: `<svg width="${w}" height="120" preserveAspectRatio="none" viewBox="-55 -60 ${w} 120"><g ${afford ? "" : 'opacity=".5" style="filter:grayscale(1)"'}>${items.reverse().join("")}</g></svg>`, w };
+  const rows = Math.max(1, Math.ceil(n / 5)), per = Math.min(5, Math.max(1, n));
+  for (let i = 0; i < n; i++) {
+    const r = Math.floor(i / 5), c = i % 5;
+    items.push(`<g transform="translate(${c * 46} ${r * 50}) scale(.85)">${MISC.nut}</g>`);
+  }
+  const w = (per - 1) * 46 + 110, h = (rows - 1) * 50 + 120;
+  return { svg: `<svg width="${w}" height="${h}" preserveAspectRatio="none" viewBox="-55 -60 ${w} ${h}"><g ${afford ? "" : 'opacity=".5" style="filter:grayscale(1)"'}>${items.reverse().join("")}</g></svg>`, w, h };
 }
 
 function ribbonBow() {
@@ -162,11 +164,11 @@ export class BoxesView {
         v.priceKey = key;
         if (v.price) { v.root.remove(v.price); v.price = null; }
         if (showPrice) {
-          const { svg, w } = priceSvg(b.price, afford);
+          const { svg, w, h: ph } = priceSvg(b.price, afford);
           const sp = picture(svgTexture(svg, 256), 1, 1);
-          const h = 0.46, ww = h * (w / 120);
+          const h = 0.42 * (ph / 120), ww = 0.42 * (w / 120);
           sp.scale.set(ww, h, 1);
-          sp.position.set(0, 0.15, 0.78);
+          sp.position.set(0, 0.15 + (h - 0.42) / 2, 0.78);
           v.price = sp;
           v.root.add(sp);
         }

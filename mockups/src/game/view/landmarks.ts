@@ -121,17 +121,31 @@ class GiantView {
 
 // ------------------------------------------------------------------ ion storm cells
 
-let puffTex: THREE.Texture | null = null;
-function puff() {
-  if (puffTex) return puffTex;
+/** A lumpy thunderhead puff: overlapping round billows with a firm (slightly soft) edge, lit from
+ *  the top and shaded underneath (white to grey; the sprite colour tints it). */
+const cloudTexs: THREE.Texture[] = [];
+function cloudTex(i: number) {
+  if (cloudTexs[i]) return cloudTexs[i];
   const c = document.createElement("canvas");
-  c.width = c.height = 128;
+  c.width = c.height = 256;
   const g = c.getContext("2d")!;
-  const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  grd.addColorStop(0, "rgba(255,255,255,0.95)"); grd.addColorStop(0.55, "rgba(255,255,255,0.5)"); grd.addColorStop(1, "rgba(255,255,255,0)");
-  g.fillStyle = grd; g.fillRect(0, 0, 128, 128);
-  puffTex = new THREE.CanvasTexture(c);
-  return puffTex;
+  const r = rng(0xc10d + i * 977);
+  g.filter = "blur(5px)";
+  g.fillStyle = "#fff";
+  for (let k = 0; k < 9; k++) {
+    const a = r() * Math.PI * 2, d = r() * 52;
+    g.beginPath();
+    g.arc(128 + Math.cos(a) * d, 128 + Math.sin(a) * d * 0.8, 38 + r() * 34, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.filter = "none";
+  g.globalCompositeOperation = "source-atop";
+  const sh = g.createLinearGradient(0, 40, 0, 230);
+  sh.addColorStop(0, "#ffffff"); sh.addColorStop(0.55, "#9a9aa8"); sh.addColorStop(1, "#4a4a58");
+  g.fillStyle = sh; g.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  return (cloudTexs[i] = t);
 }
 
 /** A forked lightning bolt as a flat ribbon (additive), between two points (m, local). */
@@ -158,79 +172,115 @@ function boltGeo(a: THREE.Vector2, b: THREE.Vector2, r: () => number, w = 0.14) 
 
 class StormView {
   root = new THREE.Group();
-  private puffs: { s: THREE.Sprite; a: number; d: number; sp: number; base: number }[] = [];
+  private puffs: { s: THREE.Sprite; a: number; d: number; sp: number; base: number; col: THREE.Color }[] = [];
   private cores: THREE.Sprite[] = [];
   private sparks: THREE.Sprite[] = [];
-  private bolt: THREE.Mesh;
+  private bolts: THREE.Mesh[] = [];
   private boltGlow = glow(0xcfe8ff, 6, 0);
   private boltT = 0;
   private nextBolt = 0;
   private r: () => number;
   private R: number;
+  private tmp = new THREE.Color();
+  private static FLASH = new THREE.Color(0xc8d8ff);
   constructor(st: Storm) {
     const r = this.r = rng(st.look ^ 0x570);
     const R = this.R = st.r / 50;
-    // The dark body: overlapping slate-violet puffs (normal blending, so it reads as a cloud).
-    for (let i = 0; i < 16; i++) {
-      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * R * 0.62;
-      const col = [0x1c1e44, 0x2a2458, 0x1a2848, 0x342a62][i % 4];
-      const base = 0.7 + r() * 0.25;
-      const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff(), color: col, transparent: true, opacity: base, depthWrite: false }));
-      const size = R * (0.55 + r() * 0.4);
-      s.scale.set(size, size * 0.8, 1);
-      s.layers.set(1);
-      s.position.set(Math.cos(a) * d, 0.2 + r() * 0.6, Math.sin(a) * d);
-      this.root.add(s);
-      this.puffs.push({ s, a, d, sp: (r() - 0.5) * 0.06, base });
+    // The cloud mass, in two layers (normal blending, so it reads as a solid thunderhead against
+    // the dark): a near-black core, then lit billows heaped on its top edge (the side toward the
+    // camera), so it has a shape and a rim you can see from across the room.
+    const dark = [0x15172e, 0x1c1a36, 0x141e38, 0x21193a];
+    for (let i = 0; i < 14; i++) {
+      const a = r() * Math.PI * 2, d = Math.sqrt(r()) * R * 0.55;
+      const base = 0.92;
+      const col = new THREE.Color(dark[i % 4]);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex(i % 3), color: col, transparent: true, opacity: base, depthWrite: false }));
+      const size = R * (0.7 + r() * 0.45);
+      sp.scale.set(size, size * 0.85, 1);
+      sp.layers.set(1);
+      sp.position.set(Math.cos(a) * d, 0.1 + r() * 0.3, Math.sin(a) * d);
+      this.root.add(sp);
+      this.puffs.push({ s: sp, a, d, sp: (r() - 0.5) * 0.05, base, col });
     }
-    // Bright cores inside, lit from within.
+    const lit = [0x4a5494, 0x584c96, 0x40508a, 0x6658a4];
+    for (let i = 0; i < 16; i++) {
+      // Billows round the upper rim (screen-up = -z), smaller and lighter.
+      const a = -Math.PI / 2 + (r() - 0.5) * Math.PI * 1.5, d = R * (0.35 + r() * 0.3);
+      const base = 0.85;
+      const col = new THREE.Color(lit[i % 4]);
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: cloudTex(3 + (i % 3)), color: col, transparent: true, opacity: base, depthWrite: false }));
+      const size = R * (0.34 + r() * 0.3);
+      sp.scale.set(size, size * 0.8, 1);
+      sp.layers.set(1);
+      sp.position.set(Math.cos(a) * d, 0.6 + r() * 0.3, Math.sin(a) * d);
+      this.root.add(sp);
+      this.puffs.push({ s: sp, a, d, sp: (r() - 0.5) * 0.04, base, col });
+    }
+    // Cold light glowing deep inside.
     for (let i = 0; i < 4; i++) {
-      const g = glow([0x8ab8ff, 0xb89aff, 0x9ad8ff][i % 3], R * (0.35 + r() * 0.2), 0.25);
-      const a = r() * Math.PI * 2, d = r() * R * 0.4;
+      const g = glow([0x6a8aff, 0x9a7aff, 0x7ab8ff][i % 3], R * (0.3 + r() * 0.2), 0.12);
+      const a = r() * Math.PI * 2, d = r() * R * 0.35;
       g.position.set(Math.cos(a) * d, 1, Math.sin(a) * d);
       this.root.add(g);
       this.cores.push(g);
     }
-    // Crackles round its rim: small sparks that flicker on and off.
-    for (let i = 0; i < 14; i++) {
-      const g = glow(i % 2 ? 0xcfe8ff : 0xb89aff, 1.4 + r() * 1.2, 0);
-      const a = r() * Math.PI * 2, d = R * (0.45 + r() * 0.15);
+    // Crackles round its rim.
+    for (let i = 0; i < 10; i++) {
+      const g = glow(i % 2 ? 0xcfe8ff : 0xb89aff, 1.2 + r() * 1.0, 0);
+      const a = r() * Math.PI * 2, d = R * (0.5 + r() * 0.12);
       g.position.set(Math.cos(a) * d, 1.2, Math.sin(a) * d);
       this.root.add(g);
       this.sparks.push(g);
     }
-    this.bolt = onLayer1(new THREE.Mesh(new THREE.BufferGeometry(), additive(0xe8f4ff, 0)));
-    this.bolt.position.y = 1.3;
-    this.root.add(this.bolt, this.boltGlow);
-    this.nextBolt = r() * 2;
+    for (let i = 0; i < 2; i++) {
+      const bmat = additive(0xf0f6ff, 0);
+      bmat.side = THREE.DoubleSide;
+      const b = onLayer1(new THREE.Mesh(new THREE.BufferGeometry(), bmat));
+      b.position.y = 1.3;
+      b.renderOrder = 6; // over the cloud
+      this.root.add(b);
+      this.bolts.push(b);
+    }
+    this.boltGlow.renderOrder = 6;
+    this.root.add(this.boltGlow);
+    this.nextBolt = r() * 1.5;
   }
   update(st: Storm, t: number, dt: number, inside: boolean) {
     this.root.position.copy(P(st.x, st.y));
+    this.nextBolt -= dt;
+    if (this.nextBolt <= 0) {
+      // A crack of forked lightning right across the cell (sometimes two), and the whole cloud
+      // lights up from inside.
+      this.nextBolt = 0.6 + this.r() * (inside ? 0.9 : 1.8);
+      const r = this.r, R = this.R;
+      let mid = new THREE.Vector2();
+      this.bolts.forEach((bm, i) => {
+        if (i > 0 && r() < 0.5) { bm.visible = false; return; }
+        bm.visible = true;
+        const a = r() * Math.PI * 2, b = a + Math.PI * (0.7 + r() * 0.5);
+        const A = new THREE.Vector2(Math.cos(a), Math.sin(a)).multiplyScalar(R * (0.4 + r() * 0.25));
+        const B = new THREE.Vector2(Math.cos(b), Math.sin(b)).multiplyScalar(R * (0.4 + r() * 0.3));
+        bm.geometry.dispose();
+        bm.geometry = boltGeo(A, B, r, 0.32);
+        if (i === 0) mid = A.clone().add(B).multiplyScalar(0.5);
+      });
+      this.boltGlow.position.set(mid.x, 1.4, mid.y);
+      this.boltT = 1;
+    }
+    this.boltT = Math.max(0, this.boltT - dt * 4);
+    const flick = this.boltT > 0 ? (Math.sin(t * 80) > -0.3 ? 1 : 0.3) * this.boltT : 0;
     for (const p of this.puffs) {
       const a = p.a + t * p.sp;
       p.s.position.x = Math.cos(a) * p.d; p.s.position.z = Math.sin(a) * p.d;
-      (p.s.material as THREE.SpriteMaterial).opacity = p.base * (inside ? 0.55 : 1) * (0.85 + noise1(t * 0.4 + p.a * 3, 5) * 0.3);
+      const m = p.s.material as THREE.SpriteMaterial;
+      m.opacity = p.base * (inside ? 0.7 : 1) * (0.9 + noise1(t * 0.4 + p.a * 3, 5) * 0.1);
+      m.color.copy(this.tmp.copy(p.col).lerp(StormView.FLASH, flick * 0.55));
     }
-    this.nextBolt -= dt;
-    if (this.nextBolt <= 0) {
-      // A crack of forked lightning across the cell, and its cores flash.
-      this.nextBolt = 0.5 + this.r() * (inside ? 1.0 : 2.2);
-      const r = this.r, R = this.R;
-      const a = r() * Math.PI * 2, b = a + Math.PI * (0.6 + r() * 0.6);
-      const A = new THREE.Vector2(Math.cos(a), Math.sin(a)).multiplyScalar(R * (0.25 + r() * 0.4));
-      const B = new THREE.Vector2(Math.cos(b), Math.sin(b)).multiplyScalar(R * (0.25 + r() * 0.4));
-      this.bolt.geometry.dispose();
-      this.bolt.geometry = boltGeo(A, B, r);
-      this.boltGlow.position.set((A.x + B.x) / 2, 1.4, (A.y + B.y) / 2);
-      this.boltT = 1;
-    }
-    this.boltT = Math.max(0, this.boltT - dt * 5);
-    const flick = this.boltT > 0 ? (Math.sin(t * 80) > -0.3 ? 1 : 0.3) * this.boltT : 0;
-    (this.bolt.material as THREE.MeshBasicMaterial).opacity = flick;
-    (this.boltGlow.material as THREE.SpriteMaterial).opacity = flick * 0.7;
-    this.boltGlow.scale.setScalar(this.R * 0.9);
-    this.sparks.forEach((g, i) => { (g.material as THREE.SpriteMaterial).opacity = noise1(t * 3 + i * 7.3, 2) > 0.7 ? 0.9 : 0; });
-    this.cores.forEach((c, i) => { (c.material as THREE.SpriteMaterial).opacity = 0.18 + Math.sin(t * 1.7 + i * 2) * 0.05 + flick * 0.4; });
+    for (const bm of this.bolts) (bm.material as THREE.MeshBasicMaterial).opacity = flick;
+    (this.boltGlow.material as THREE.SpriteMaterial).opacity = flick * 0.8;
+    this.boltGlow.scale.setScalar(this.R * 1.3);
+    this.sparks.forEach((g, i) => { (g.material as THREE.SpriteMaterial).opacity = noise1(t * 3 + i * 7.3, 2) > 0.72 ? 0.9 : 0; });
+    this.cores.forEach((c, i) => { (c.material as THREE.SpriteMaterial).opacity = 0.1 + Math.sin(t * 1.7 + i * 2) * 0.04 + flick * 0.5; });
   }
 }
 

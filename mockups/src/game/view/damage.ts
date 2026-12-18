@@ -6,6 +6,7 @@ import { glow, mesh, onLayer1, toon } from "../../three/kit";
 import type { Damage, GameState } from "../sim/types.ts";
 import { Keyed, P, additive, noise1, rnd } from "./common";
 import type { Fx } from "./fx";
+import { Beckon } from "./beckon";
 
 const FIRE_LIGHTS = 3;
 
@@ -47,8 +48,12 @@ class DamageMesh {
   private bolts: THREE.Sprite[] = [];
   private floorRing?: THREE.Mesh;
   private lastP = -1;
+  /** Nobody on it yet: a big pulse and an arrow you can see from the couch. */
+  private beckon: Beckon;
   constructor(public d: Damage) {
     const r = this.root;
+    this.beckon = new Beckon(d.kind === "short" ? 0x9ad8ff : d.kind === "breach" ? 0xff5a4a : 0xff9a3a, true, 1.4);
+    r.add(this.beckon.root);
     this.ring = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.62, 0.74, 40, 1, Math.PI / 2, 0.001), this.ringMat));
     this.ring.rotation.x = -Math.PI / 2;
     this.ring.position.y = 0.1;
@@ -139,6 +144,7 @@ class DamageMesh {
   update(d: Damage, t: number, dt: number, fx: Fx) {
     this.d = d;
     this.root.position.copy(P(d.x, d.y));
+    this.beckon.update(d.needsYou, t, dt, d.id * 2.3);
     // Progress ring (rebuilt only when it moves enough to see).
     const prog = Math.round(d.progress * 40) / 40;
     if (prog !== this.lastP) {
