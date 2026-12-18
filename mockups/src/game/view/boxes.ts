@@ -4,10 +4,10 @@
 // fills a ring on the floor in the buyer's color. Whoever carries a box sees a ghost of the thing
 // on the tile they face: green where it can go, red where it can't.
 import * as THREE from "three";
-import { glow, mesh, onLayer1, toon } from "../../three/kit";
+import { glow, mesh, onLayer1, PAL, toon } from "../../three/kit";
 import { tileCenter, wallSpot } from "../sim/grid.ts";
 import type { PartId } from "../sim/parts.ts";
-import type { Box, Crew, GameState, ThingKind } from "../sim/types.ts";
+import type { Box, Crew, GameState, ModuleKind, ThingKind, ThingTrait } from "../sim/types.ts";
 import { MISC, SHOP_ICONS } from "../ui/icons.ts";
 import { P, damp, picture, svgTexture } from "./common";
 import type { Fx } from "./fx";
@@ -17,7 +17,7 @@ import { thingModel } from "./things";
 const CARD = 0xc8924f, CARD_D = 0x9a6a38, TAPE = 0xe8d4a8, RIBBON = 0xff6f9a;
 
 /** A cardboard box with what's inside turning above it. */
-export function boxModel(item: Box["item"], part: PartId | null) {
+export function boxModel(item: Box["item"], part: PartId | null, look = 0, trait: ThingTrait | null = null, module: ModuleKind | null = null) {
   const g = new THREE.Group();
   const body = new THREE.Group();
   body.add(mesh(new THREE.BoxGeometry(0.62, 0.46, 0.56), toon(CARD), 0, 0.23, 0));
@@ -31,8 +31,10 @@ export function boxModel(item: Box["item"], part: PartId | null) {
     const sp = picture(svgTexture(`<svg viewBox="-50 -50 100 100">${SHOP_ICONS.repair}</svg>`, 128), 0.75);
     sp.position.y = 0.25;
     show.add(sp);
+  } else if (item === "module") {
+    show.add(moduleModel(module ?? "deck", look));
   } else {
-    const m = thingModel(item, part).root;
+    const m = thingModel(item, part, look, trait).root;
     // Shrink it to fit over the box (wall things are wide; parts already small).
     const k = item === "part" ? 0.55 : item === "lamp" ? 0.42 : item === "gun" || item === "hatch" ? 0.48 : 0.55;
     m.scale.setScalar(k);
@@ -80,7 +82,7 @@ class BoxView {
   halo = glow(0xffe2a0, 1.6, 0);
   born = 0;
   constructor(public b: Box) {
-    this.model = boxModel(b.item, b.part);
+    this.model = boxModel(b.item, b.part, b.look ?? 0, b.trait ?? null, b.module ?? null);
     this.root.add(this.model);
     (this.model.userData.body as THREE.Group).add(this.ribbon);
     this.ring = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.74, 0.92, 48, 1, Math.PI / 2, 0.001), this.ringMat));
@@ -139,7 +141,7 @@ export class BoxesView {
       const carried = b.carriedBy !== null;
       v.root.visible = !carried;
       // The crew view holds carried boxes over their carrier's head (one model per box).
-      if (carried && !this.carried.has(b.id)) this.carried.set(b.id, boxModel(b.item, b.part));
+      if (carried && !this.carried.has(b.id)) this.carried.set(b.id, boxModel(b.item, b.part, b.look ?? 0, b.trait ?? null, b.module ?? null));
       if (carried) continue;
       v.born = Math.min(1, v.born + dt / 0.4);
       const pop = v.born < 1 ? 1 + Math.sin(v.born * Math.PI) * 0.25 : 1;
@@ -203,7 +205,7 @@ export class BoxesView {
   private drawGhost(g: Ghost, s: GameState, c: Crew, t: number) {
     const box = s.boxes.find((b) => b.id === c.carryBox);
     const pt = c.placeTile!;
-    if (!box || box.item === "repair") { g.root.visible = g.frame.visible = false; return; }
+    if (!box || box.item === "repair" || box.item === "module") { g.root.visible = g.frame.visible = false; return; }
     const kind = box.item as ThingKind;
     const key = `${kind}|${box.part}|${pt.ok}`;
     if (key !== g.key) {
@@ -224,4 +226,27 @@ export class BoxesView {
     fm.color.setHex(pt.ok ? 0x63d97a : 0xff5a4a);
     fm.opacity = 0.75 + Math.sin(t * 6) * 0.2;
   }
+}
+
+/** A little bolt-on room for a module box's preview: a rounded hull piece in the module's colour,
+ *  with its tell-tale bit on top (a turret, a collar, crates, a window glow, a nozzle, a mast). */
+function moduleModel(kind: ModuleKind, look: number) {
+  const g = new THREE.Group();
+  const col: Record<ModuleKind, number> = { deck: 0xb8bcc4, gunBay: 0x4a525e, hatchBay: 0xe9b43a, hold: 0x6e7a4a, lounge: 0xe8d8b8, engine: 0x3d424b, mast: 0x3f8a86 };
+  const c = col[kind] ?? 0xb8bcc4;
+  g.add(mesh(new THREE.BoxGeometry(0.9, 0.22, 0.7), toon(c), 0, 0.11, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.94, 0.05, 0.74), toon(PAL.metalDark), 0, 0.02, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.12, 0.24, 0.5), toon(PAL.hazard), -0.47, 0.12, 0));
+  switch (kind) {
+    case "gunBay": g.add(mesh(new THREE.SphereGeometry(0.16, 12, 8), toon(0x5a6a7a), 0.1, 0.24, 0)); g.add(mesh(new THREE.BoxGeometry(0.06, 0.06, 0.4), toon(PAL.metalDark), 0.1, 0.3, 0.2)); break;
+    case "hatchBay": g.add(mesh(new THREE.TorusGeometry(0.16, 0.05, 6, 16), toon(PAL.hazard), 0.1, 0.24, 0).rotateX(Math.PI / 2)); break;
+    case "hold": for (let i = 0; i < 2; i++) g.add(mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), toon(0xb88247), -0.05 + i * 0.28, 0.32, 0)); break;
+    case "lounge": { const w = glow(0xffc070, 0.6, 0.9); w.position.set(0.1, 0.3, 0.2); g.add(w); g.add(mesh(new THREE.SphereGeometry(0.09, 8, 6), toon(0x5aa04a), 0.3, 0.3, -0.15)); break; }
+    case "engine": { const n = mesh(new THREE.CylinderGeometry(0.12, 0.17, 0.3, 12), toon(PAL.metalDark), 0.1, 0.22, 0.4); n.rotation.x = Math.PI / 2; g.add(n); const f = glow(0xff8a3a, 0.6, 0.8); f.position.set(0.1, 0.22, 0.6); g.add(f); break; }
+    case "mast": { g.add(mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.7, 6), toon(PAL.metal), 0.15, 0.55, 0)); const l = glow(0xffe2a0, 0.5, 0.9); l.position.set(0.15, 0.92, 0); g.add(l); break; }
+    default: for (let i = 0; i < 3; i++) g.add(mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.16, 6), toon(PAL.metal), -0.2 + i * 0.25, 0.3, 0.3)); break;
+  }
+  g.rotation.y = ((look % 7) / 7 - 0.5) * 0.6;
+  g.scale.setScalar(0.9);
+  return g;
 }

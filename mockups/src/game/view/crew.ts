@@ -7,17 +7,20 @@
 import * as THREE from "three";
 import { Accessory, Bean, onLayer1 } from "../../three/kit";
 import { navStep } from "../sim/nav.ts";
+import { GRID_Y0, TILE, tileAt, tileKind } from "../sim/grid.ts";
 import { buttonIcon } from "../sim/crew.ts";
 import type { ButtonAction, Crew, GameState, ItemKind } from "../sim/types.ts";
 import { BUTTON_ICONS, MISC } from "../ui/icons.ts";
 import { P, damp, hexStr, picture, svgTexture, yawOf } from "./common";
 import { carriedItem } from "./props";
+import { SPOTS } from "./ship";
 
 export const ACCESSORIES: Exclude<Accessory, "none">[] = ["scarf", "antenna", "beanie", "propeller", "sprout", "bow", "headphones", "goggles"];
 /** Accessory colors, the same as the portraits (icons.ts): cream scarf, gold antenna bulb, cream
  *  beanie, red propeller cap, green sprout, pink bow, pink headphones, brass goggles. */
 export const ACC_COLORS = [0xf6ecd2, 0xffd27a, 0xf6ecd2, 0xe2483c, 0, 0xff6f9a, 0xff6f9a, 0xeab24c];
 export const BEAN_SCALE = 1.0;
+const ZZZ = `<svg viewBox="-60 -60 120 120"><g fill="none" stroke="#f6ecd2" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M-40 10 H-12 L-40 38 H-12"/><path d="M0 -18 H22 L0 4 H22"/><path d="M30 -46 H46 L30 -30 H46"/></g></svg>`;
 /** Actions worth a bubble (the button does something here that isn't obvious already). */
 const BUBBLE: Partial<Record<ButtonAction, true>> = {
   "take-helm": true, "take-gun": true, load: true, serve: true, return: true, "pick-item": true, grab: true, crank: true, surge: true,
@@ -116,6 +119,9 @@ interface CrewMesh {
   actIcon: string;
   actK: number;
   trail: Trail;
+  zzz: THREE.Sprite;
+  idle: number;
+  sleep: number;
   robot: boolean;
   color: number;
 }
@@ -147,9 +153,12 @@ export class CrewView {
       act.renderOrder = 8;
       root.add(act);
       root.position.copy(P(c.x, c.y));
+      const zzz = picture(svgTexture(ZZZ, 128), 0.9, 0);
+      zzz.position.set(0.4, 1.3, 0);
+      root.add(zzz);
       const trail = new Trail(c.color);
       this.group.add(root, trail.group);
-      this.list[i] = { root, bean, carrying: null, box: null, bubble, badge, act, actIcon: "", actK: 0, trail, robot, color: c.color };
+      this.list[i] = { root, bean, carrying: null, box: null, bubble, badge, act, actIcon: "", actK: 0, trail, robot, color: c.color, zzz, idle: 0, sleep: 0 };
     });
     while (this.list.length > s.crew.length) { const m = this.list.pop()!; this.group.remove(m.root, m.trail.group); }
   }
@@ -165,7 +174,24 @@ export class CrewView {
     s.crew.forEach((c, i) => {
       const m = this.list[i];
       const b = m.bean;
-      m.root.position.copy(P(c.x, c.y, 0.06 + c.hop / 50));
+      // Standing right under a wall (north of them on screen), they're drawn a touch further down
+      // the floor so their head never pokes into it.
+      const tl = tileAt(c.x, c.y);
+      const k0 = tileKind(tl.tx, tl.ty - 1);
+      const gap = c.y - (GRID_Y0 + tl.ty * TILE);
+      const push = k0 === "wall" || k0 === "space" ? Math.max(0, 30 - gap) : 0;
+      m.root.position.copy(P(c.x, c.y + push, 0.06 + c.hop / 50));
+      // In the lobby, anyone standing still dozes off under the dream planet: lies down, Zzz.
+      m.idle = c.walking || c.carryBox !== null ? 0 : m.idle + dt;
+      m.sleep = damp(m.sleep, s.phase === "lobby" && m.idle > 1.2 ? 1 : 0, 3, dt);
+      // (They lie down toward the middle of the ship, never into a wall.)
+      const side = c.x < SPOTS.core.x ? -1 : 1;
+      b.root.rotation.z = m.sleep * 1.35 * side;
+      b.root.position.set(-side * m.sleep * 0.45, m.sleep * 0.12, 0);
+      const zm = m.zzz.material as THREE.SpriteMaterial;
+      zm.opacity = m.sleep > 0.6 ? 0.85 * (0.7 + Math.sin(t * 2 + i) * 0.3) : 0;
+      m.zzz.position.set(-side * 0.6 + Math.sin(t * 1.3 + i) * 0.1, 1.2 + ((t * 0.25 + i * 0.3) % 1) * 0.7, 0);
+      m.zzz.scale.setScalar(1.3);
       if (c.station === "helm") b.faceYaw(Math.PI);
       else if (c.station === "gun") {
         const g = s.things.find((x) => x.id === c.stationThing);

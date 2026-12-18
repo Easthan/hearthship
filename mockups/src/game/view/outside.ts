@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { Gnawer3D, glow, mesh, onLayer1, PAL, shade, toon } from "../../three/kit";
 import { SHIP_CENTER, toWorld } from "../sim/grid.ts";
+import { SINK, WORLD_SINK } from "./journey";
 import { T } from "../sim/tuning.ts";
 import type { Enemy, Flotsam, GameState, Shot } from "../sim/types.ts";
 import { Keyed, P, additive, rnd } from "./common";
@@ -93,7 +94,9 @@ class Leech {
       const inward = Math.atan2(SHIP_CENTER.y - e.latchY, SHIP_CENTER.x - e.latchX);
       const len = this.larva ? 0.45 : 0.75;
       const w = toWorld(s, e.latchX - Math.cos(inward) * len * 50, e.latchY - Math.sin(inward) * len * 50);
-      this.root.position.copy(P(w.x, w.y, 0.05));
+      // Up on the hull (the world group sits below the ship; lift it back to the deck).
+      this.root.position.copy(P(w.x, w.y, WORLD_SINK + 0.1));
+      this.root.position.z += WORLD_SINK * SINK;
       this.root.rotation.y = Math.atan2(Math.cos(inward), Math.sin(inward));
       this.g.biting = Math.min(1, this.g.biting + dt * 3);
     } else {

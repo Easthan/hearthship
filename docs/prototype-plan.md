@@ -156,3 +156,18 @@ Each helper adds a dated line here when it finishes a chunk.
   Things carry look seeds and small traits. Idle-hands chores removed; prices are 1-5; a human
   can take a station from a bot. `npm run sim`: 2 Normal win 48%, 2 Easy 23%, Hard >= Normal;
   busy 86% at 2 crew but 56-68% at 4-8 (the open problem).
+- 17 Dec 2026: TV picture v3 (`mockups/src/game/view/`). The ship is drawn from the run's hull:
+  a thin bevelled shell with plating, seams, a paint stripe and a crisp rim; per-style dressing
+  (dart nose and fins, barge bumpers and armour skirts, round dome and pontoons, hauler canopy
+  and cargo pods, winged blade nose and wings); seeded vents, portholes, hatches, tanks, dishes,
+  antennas and running lights; engine nacelles at the stern. Inside: brick-laid deck plates, lit
+  strips, the power line as a clamped conduit. Modules bolt on as their own pieces (slide in,
+  clamps, sparks), with green/red attach markers and a ghost while one is carried. Things show
+  their look and trait. The journey: the camera pulls out (ship about a third of the TV), a faint
+  lane to a beacon tower, biome-tinted space with its own dust, haze, planets and suns, seeded
+  scenery deep in parallax; everything outside is sunk under the hull so it never draws over it.
+  Hazards per biome (lumpy rocks, debris with a lit gap, mines that wink then blink red, cracking
+  ice), guide rings for pods, traders, comets and the whale's pacing band; the whale and Moth are
+  huge; the Devourer's edge swells on its wind-up. HUD: a slim journey bar, a countdown dial, no
+  words. The dream planet hangs over the lobby (the crew fall asleep), grows each fork and is on
+  the win card. Checked at 1600x900 on seeds 3, 7 and 21 with crews of 2, 4 and 8.

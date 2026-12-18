@@ -13,6 +13,7 @@
 // Eaten places darken, shrink and sink into the dark; finished ones settle down.
 import * as THREE from "three";
 import { glow, lit, mesh, onLayer1, PAL, shade, toon, toonGradient } from "../../three/kit";
+import { SHIP_CENTER } from "../sim/grid.ts";
 import { T } from "../sim/tuning.ts";
 import type { GameState, Place, StarSystem } from "../sim/types.ts";
 import { MISC, PLACE_ICONS } from "../ui/icons.ts";
@@ -94,6 +95,8 @@ abstract class PlaceView {
   abstract tick(p: Place, s: GameState, t: number, dt: number, fx: Fx): void;
   /** Gone for good (eaten and swallowed, or finished and faded). */
   gone = false;
+  /** Its "match speed here" guide, if it has one. */
+  ring: GuideRing | null = null;
 }
 
 /** The ore rock: a lumpy body, gold crystals, cracks that glow as it's shot, then chunks. */
@@ -379,7 +382,7 @@ class WhaleView extends PlaceView {
     super(p);
     const skin = toon(0x4a78c8), belly = toon(0xbfe0ff), dark = toon(0x3a5fa8);
     this.spots = new THREE.MeshBasicMaterial({ color: 0x5ff0d8 });
-    const k = (p.r / 50) / 2.4; // ~1.25 for the usual size: bigger than the ship
+    const k = (p.r / 50) / 3.4; // about 2.6 r nose to flukes: far bigger than the ship
     const whale = new THREE.Group();
     whale.scale.setScalar(k);
     this.body.add(whale);
@@ -475,6 +478,30 @@ class WhaleView extends PlaceView {
       if (r.t >= 1) { this.root.remove(r.m); return false; }
       return true;
     });
+  }
+}
+
+/** A drifting derelict: a broken old hull with a few lights still on, to search for parts. */
+class DerelictView extends PlaceView {
+  private lamps: THREE.Sprite[] = [];
+  constructor(p: Place) {
+    super(p);
+    const b = this.body, k = Math.max(1, p.r / 120);
+    const hull = toon(0x8a8478), dark = toon(0x4a4652), rust = toon(0xb8643a);
+    b.add(mesh(new THREE.BoxGeometry(3.2 * k, 0.8 * k, 1.8 * k), hull, 0, 0, 0));
+    b.add(mesh(new THREE.ConeGeometry(0.9 * k, 1.6 * k, 4), hull, 0, 0, -1.6 * k).rotateX(-Math.PI / 2));
+    const broken = mesh(new THREE.BoxGeometry(1.4 * k, 0.7 * k, 1.6 * k), dark, 2.1 * k, -0.2 * k, 0.4 * k);
+    broken.rotation.set(0.3, 0.5, 0.4);
+    b.add(broken);
+    for (let i = 0; i < 4; i++) b.add(mesh(new THREE.BoxGeometry(0.2 * k, 0.86 * k, 0.15 * k), rust, (-1.2 + i * 0.7) * k, 0, 0.92 * k));
+    for (let i = 0; i < 3; i++) { const l = glow(i ? 0xffb060 : 0x86f4ff, 1.4 * k, 0.6); l.position.set((-1 + i) * k, 0.5 * k, 0.9 * k); b.add(l); this.lamps.push(l); }
+    this.body.rotation.y = rnd(p.id, 3) * Math.PI * 2;
+  }
+  tick(p: Place, _s: GameState, t: number, dt: number) {
+    this.place(p);
+    this.body.rotation.y += dt * 0.03;
+    this.lamps.forEach((l, i) => { (l.material as THREE.SpriteMaterial).opacity = Math.sin(t * 2 + i * 2) > -0.3 ? 0.65 : 0.1; });
+    if (p.state === "done") { this.doneT = this.doneT < 0 ? 0 : this.doneT + dt; this.body.position.y = -this.doneT * 0.4; if (this.doneT > 3) this.gone = true; }
   }
 }
 
@@ -624,49 +651,8 @@ function makeView(p: Place): PlaceView {
     case "pirates": return new PiratesView(p);
     case "nebula": return new NebulaView(p);
     case "cloud": return new CloudView(p);
-    default: return new PlanetView(p);
-  }
-}
-
-// ------------------------------------------------------------------ the system's star
-
-class StarView {
-  root = new THREE.Group();
-  private core: THREE.Mesh;
-  private glows: THREE.Sprite[] = [];
-  constructor(st: { x: number; y: number; r: number }) {
-    const R = st.r / 50;
-    const c = document.createElement("canvas");
-    c.width = 512; c.height = 256;
-    const g = c.getContext("2d")!;
-    g.fillStyle = "#fff1b8"; g.fillRect(0, 0, 512, 256);
-    // Soft granules: a calm, bright surface (never blotchy).
-    for (let i = 0; i < 900; i++) {
-      const x = Math.random() * 512, y = Math.random() * 256, r = 3 + Math.random() * 7;
-      const grd = g.createRadialGradient(x, y, 0, x, y, r);
-      const warm = Math.random() < 0.5;
-      grd.addColorStop(0, warm ? "rgba(255,206,110,.35)" : "rgba(255,255,236,.45)");
-      grd.addColorStop(1, "rgba(255,230,160,0)");
-      g.fillStyle = grd; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
-    }
-    const tex = new THREE.CanvasTexture(c);
-    tex.colorSpace = THREE.SRGBColorSpace;
-    this.core = new THREE.Mesh(new THREE.SphereGeometry(R, 40, 24), new THREE.MeshBasicMaterial({ map: tex }));
-    this.core.layers.set(1);
-    this.root.add(this.core);
-    for (const [k, col, op] of [[2.5, 0xfff0c0, 0.75], [4.5, 0xffc070, 0.4], [9, 0xff9a50, 0.16]] as const) {
-      const gl = glow(col, R * k, op);
-      // Drawn over the ball's edge (a corona), not hidden behind it.
-      (gl.material as THREE.SpriteMaterial).depthTest = false;
-      gl.renderOrder = 2;
-      this.root.add(gl);
-      this.glows.push(gl);
-    }
-    this.root.position.copy(sunk(st.x, st.y, R + 1.5));
-  }
-  update(t: number) {
-    this.core.rotation.y = t * 0.02;
-    this.glows.forEach((g, i) => { const m = g.material as THREE.SpriteMaterial; m.rotation = t * 0.02 * (i % 2 ? -1 : 1); });
+    case "planet": return new PlanetView(p);
+    default: return new DerelictView(p);
   }
 }
 
@@ -675,7 +661,6 @@ class StarView {
 export class PlacesView {
   group = new THREE.Group();
   private views = new Map<number, PlaceView>();
-  private star: StarView | null = null;
   private sys: StarSystem | null = null;
 
   constructor(private fx: Fx) {}
@@ -692,13 +677,12 @@ export class PlacesView {
       // A new system (or none): start over.
       for (const v of this.views.values()) this.group.remove(v.root);
       this.views.clear();
-      if (this.star) { this.group.remove(this.star.root); this.star = null; }
       this.sys = sys;
-      if (sys) { this.star = new StarView(sys.star); this.group.add(this.star.root); }
     }
     this.group.visible = !!sys;
     if (!sys) return;
-    this.star?.update(t);
+    // "Match speed here" guides on the goal-able moving and docking places.
+    const hatch = this.hatchWorld(s);
     for (const p of sys.places) {
       let v = this.views.get(p.id);
       if (!v) { v = makeView(p); this.views.set(p.id, v); this.group.add(v.root); }
@@ -720,49 +704,99 @@ export class PlacesView {
         continue;
       }
       v.tick(p, s, t, dt, this.fx);
+      this.guide(v, p, s, hatch, t, dt);
+    }
+  }
+
+  /** The ship's hatch (world px): where docking is measured from (the ship's middle without one). */
+  private hatchWorld(s: GameState) {
+    const h = s.things.find((x) => x.kind === "hatch");
+    const at = h ?? { x: SHIP_CENTER.x, y: SHIP_CENTER.y };
+    return { x: at.x - SHIP_CENTER.x + s.ship.pos.x, y: at.y - SHIP_CENTER.y + s.ship.pos.y, has: !!h };
+  }
+
+  /**
+   * A soft docking ring on the water-line of pods and traders (it fills as the hatch comes in
+   * slow and close: "match speed here"), a pacing band round the whale (glows while you keep
+   * pace), and a chase ring round the comet.
+   */
+  private guide(v: PlaceView, p: Place, s: GameState, hatch: { x: number; y: number; has: boolean }, t: number, dt: number) {
+    const kind = p.kind;
+    const want = s.phase === "system" && p.state !== "done" && p.state !== "eaten" && (kind === "pod" || kind === "trader" || kind === "whale" || kind === "comet");
+    if (!want) { if (v.ring) v.ring.root.visible = false; return; }
+    if (!v.ring) { v.ring = new GuideRing(kind === "whale"); v.root.add(v.ring.root); }
+    const g = v.ring;
+    g.root.visible = true;
+    const d = Math.hypot(hatch.x - p.x, hatch.y - p.y);
+    const slow = Math.hypot(s.ship.vel.x, s.ship.vel.y) < 160;
+    let r0 = 0, r1 = 0, k = 0, ok = false;
+    if (kind === "pod") { r1 = T.boardReach; r0 = r1 - 26; k = clamp(1 - (d - T.boardReach) / 700); ok = d < T.boardReach && slow; }
+    else if (kind === "trader") { r1 = p.r + T.dockReach; r0 = r1 - 30; k = clamp(1 - (d - r1) / 800); ok = d < r1 && slow; }
+    else if (kind === "comet") { r1 = p.r + T.catchReach + 60; r0 = r1 - 22; k = clamp(1 - (d - r1) / 900); ok = d < r1; }
+    else { r0 = T.whalePace[0]; r1 = T.whalePace[1]; const dd = Math.hypot(s.ship.pos.x - p.x, s.ship.pos.y - p.y); k = dd < r0 ? 0.6 : clamp(1 - (dd - r1) / 900); ok = !!p.pacing; }
+    const isGoal = s.system?.goal === p.id;
+    g.root.visible = isGoal || ok || (kind !== "whale" && k > 0.5);
+    g.update(r0, r1, k * (isGoal ? 1 : 0.6), ok, t, dt);
+  }
+}
+
+/** A flat guide ring on the place (inner/outer radius px): faint far off, brighter as you come in,
+ *  full and green-gold when you're there and matched. */
+class GuideRing {
+  root = new THREE.Group();
+  private band: THREE.Mesh;
+  private edge: THREE.Mesh;
+  private ticks: THREE.Mesh[] = [];
+  private on = 0;
+  private inner = 0.9;
+  constructor(private wide: boolean) {
+    this.band = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 96), additive(0x86f4ff, 0.1)));
+    this.edge = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 128), additive(0xffffff, 0.5)));
+    for (const m of [this.band, this.edge]) { m.rotation.x = -Math.PI / 2; this.root.add(m); }
+    // Little arrow ticks round it, pointing in (dock here).
+    const n = wide ? 10 : 12;
+    for (let i = 0; i < n; i++) {
+      const sh = new THREE.Shape();
+      sh.moveTo(0, 0); sh.lineTo(0.5, 0.9); sh.lineTo(-0.5, 0.9); sh.closePath();
+      const m = onLayer1(new THREE.Mesh(new THREE.ShapeGeometry(sh), additive(0xffffff, 0.5)));
+      m.rotation.x = -Math.PI / 2;
+      m.userData.a = (i / n) * Math.PI * 2;
+      this.ticks.push(m);
+      this.root.add(m);
+    }
+    this.root.position.y = 0.06;
+  }
+  update(r0: number, r1: number, k: number, ok: boolean, t: number, dt: number) {
+    this.on = damp(this.on, ok ? 1 : 0, 5, dt);
+    const R1 = r1 / 50, R0 = r0 / 50;
+    this.band.scale.setScalar(R1);
+    // Reshape the band to the inner radius (RingGeometry is 0.9..1).
+    this.band.scale.set(R1, R1, 1);
+    const inner = R0 / R1;
+    if (Math.abs(inner - this.inner) > 0.005) {
+      this.inner = inner;
+      this.band.geometry.dispose();
+      this.band.geometry = new THREE.RingGeometry(inner, 1, 96);
+    }
+    const col = new THREE.Color(0x86f4ff).lerp(new THREE.Color(0xa8ffb0), this.on);
+    const bm = this.band.material as THREE.MeshBasicMaterial;
+    bm.color.copy(col);
+    bm.opacity = (0.03 + k * 0.08 + this.on * 0.16) * (this.wide ? 0.5 : 1) * (1 + Math.sin(t * 4) * 0.1 * this.on);
+    this.edge.scale.set(R1, R1, 1);
+    const em = this.edge.material as THREE.MeshBasicMaterial;
+    em.color.copy(col);
+    em.opacity = 0.15 + k * 0.45 + this.on * 0.3;
+    const spin = t * (this.wide ? 0.05 : 0.25);
+    for (const m of this.ticks) {
+      const a = m.userData.a + spin, rr = R1 + 0.9 - Math.abs(Math.sin(t * 3)) * 0.4 * (1 - this.on);
+      m.position.set(Math.cos(a) * rr, 0, Math.sin(a) * rr);
+      m.rotation.z = -a - Math.PI / 2;
+      m.scale.setScalar(this.wide ? 1.1 : 0.9);
+      (m.material as THREE.MeshBasicMaterial).color.copy(col);
+      (m.material as THREE.MeshBasicMaterial).opacity = (0.1 + k * 0.6) * (1 - this.on * 0.4) * (this.wide ? 0.5 : 1);
     }
   }
 }
 
 /** The place's pictogram as an SVG body (for the HUD). */
-export const placeIcon = (p: Place) => PLACE_ICONS[p.kind];
-
-/** Seconds until the front reaches a world point. */
-function frontTime(s: GameState, x: number, y: number) {
-  const f = s.system!.front;
-  return (x * f.nx + y * f.ny - f.edge) / Math.max(1, f.speed);
-}
-
-/**
- * The one place worth going to now (for the big edge marker and the pin), or -1: a passenger's
- * planet first; else the best place the ship can reach before the dark does, nearer is better,
- * with what's already going on and the last pick weighted up (so it doesn't flicker).
- */
-export function pickGoal(s: GameState, prev: number): number {
-  const sys = s.system;
-  if (!sys) return -1;
-  const ship = s.ship.pos;
-  const pax = s.passengers.find((p) => p.want === "dropoff" && p.mode === "seated");
-  if (pax) {
-    const dest = sys.places.find((x) => x.id === pax.dest && x.state !== "eaten");
-    if (dest) return dest.id;
-  }
-  const has = (k: string) => s.things.some((t) => t.kind === k);
-  const worth: Partial<Record<Place["kind"], number>> = {
-    cloud: has("hatch") ? 6 : 0, rock: has("gun") ? 5 : 0, pod: has("hatch") ? 6.5 : 0, comet: has("hatch") ? 4.5 : 0,
-    whale: 7, nebula: 4, trader: 5, pirates: has("gun") ? 3.5 : 0,
-  };
-  let best = -1, bv = 0;
-  for (const p of sys.places) {
-    if (p.state === "done" || p.state === "eaten") continue;
-    const v0 = worth[p.kind] ?? 0;
-    if (v0 <= 0) continue;
-    const travel = Math.hypot(p.x - ship.x, p.y - ship.y) / T.shipSpeed;
-    if (frontTime(s, p.x, p.y) < travel + 12) continue;
-    let v = v0 - travel / 12;
-    if (p.id === prev) v += 1.5;
-    if (p.state === "active") v += 1;
-    if (v > bv) { bv = v; best = p.id; }
-  }
-  return best;
-}
+export const placeIcon = (p: Place) => (PLACE_ICONS as Record<string, string>)[p.kind] ?? MISC.star;

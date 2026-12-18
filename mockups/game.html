@@ -14,10 +14,11 @@
     /* Stepped by hand (window.hs.step): no CSS transitions, so each frame shows where things are. */
     .manual .hud, .manual .hud * { transition: none !important; }
 
-    /* ---- the only two readouts in a system: the Devourer timer and the jump gauge */
-    .plate { position: absolute; left: 660px; top: 978px; width: 600px; height: 72px; box-sizing: border-box; background: rgba(21,18,26,.92);
+    /* ---- the readouts in a system: the Devourer countdown and the jump gauge (bottom-left, clear of
+       the engines), and the journey bar up the left edge */
+    .plate { position: absolute; left: 24px; top: 990px; width: 600px; height: 72px; box-sizing: border-box; background: rgba(21,18,26,.92);
       border: 3px solid #e8dcc0; border-radius: 10px; box-shadow: inset 0 0 0 5px rgba(21,18,26,.92), inset 0 0 0 6.5px rgba(232,220,192,.55), 0 6px 0 rgba(0,0,0,.35);
-      display: flex; align-items: center; padding: 0 24px; gap: 22px; opacity: 0; transition: opacity .5s; transform-origin: 50% 50%; }
+      display: flex; align-items: center; padding: 0 24px; gap: 22px; opacity: 0; transition: opacity .5s; transform-origin: 0 50%; }
     .plate.on { opacity: 1; transform: none; }
     .timer { width: 44px; height: 44px; border-radius: 50%; border: 2.5px solid #e8dcc0; position: relative; flex: none; }
     .timer i { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px; border-radius: 50%; background: #030205; }
@@ -118,36 +119,25 @@
     .pm span { position: absolute; inset: 0; border-radius: 50%; background: rgba(21,18,26,.88); border: 3px solid rgba(232,220,192,.75); box-sizing: border-box; display: grid; place-items: center; }
     .pm span svg { width: 78%; height: 78%; }
     .pm b { position: absolute; left: 50%; top: 50%; width: 0; height: 0; margin-top: -13px; border-top: 13px solid transparent; border-bottom: 13px solid transparent; border-left: 20px solid rgba(232,220,192,.85); transform-origin: 0 50%; }
-    .pm.goal { width: 118px; height: 118px; margin: -59px 0 0 -59px; opacity: 1; animation: goal .6s ease-in-out infinite alternate; }
+    .pm.goal { width: 84px; height: 84px; margin: -42px 0 0 -42px; opacity: 1; animation: goal .6s ease-in-out infinite alternate; }
     .pm.goal span { border: 5px solid #ffd27a; box-shadow: 0 0 26px rgba(255,210,122,.7); }
-    .pm.goal b { border-left-color: #ffd27a; border-top-width: 20px; border-bottom-width: 20px; border-left-width: 30px; margin-top: -20px; }
+    .pm.goal b { border-left-color: #ffd27a; border-top-width: 15px; border-bottom-width: 15px; border-left-width: 22px; margin-top: -15px; }
     @keyframes goal { to { transform: scale(1.1); } }
-    .pin { position: absolute; width: 70px; height: 70px; margin-left: -35px; filter: drop-shadow(0 0 12px rgba(255,210,122,.8)) drop-shadow(0 4px 0 rgba(0,0,0,.45)); }
-    .pin svg { width: 100%; height: 100%; }
-    .pin.up svg { transform: rotate(180deg); }
-
-    /* ---- the corner map: the system, its places, the ship and the dark front */
-    .mini { position: absolute; right: 24px; bottom: 24px; opacity: 0; transition: opacity .5s; filter: drop-shadow(0 8px 0 rgba(0,0,0,.35)); }
-    .mini.on { opacity: 1; }
-    .mini svg { display: block; overflow: hidden; }
-    .mini .sky { fill: rgba(16,14,30,.9); }
-    .mini .frame { fill: none; stroke: #e8dcc0; stroke-width: 3; }
-    .mini .dark { fill: #050309; fill-opacity: .94; }
-    .mini .rim { stroke: #b07cff; stroke-width: 4; filter: drop-shadow(0 0 4px #b07cff); }
-    .mini .star { fill: #ffe2a0; filter: drop-shadow(0 0 6px #ffb060); }
-    .mini .neb { fill: #9a6ae0; fill-opacity: .28; }
-    .mini .pl.done { opacity: .4; }
-    .mini .pl .halo { fill: none; stroke: #ffd27a; stroke-width: 3; }
-    .mini .pl.want { filter: drop-shadow(0 0 5px #63d97a); }
-    .mini .me { fill: rgba(134,244,255,.25); stroke: #86f4ff; stroke-width: 2; }
-    .mini .ship { fill: #f6ecd2; stroke: #16120e; stroke-width: 2; }
+    .jbar { position: absolute; left: 22px; top: 150px; width: 60px; height: 800px; opacity: 0; transition: opacity .5s; filter: drop-shadow(0 4px 0 rgba(0,0,0,.4)); }
+    .jbar.on { opacity: 1; }
+    .jbar svg { display: block; width: 100%; height: 100%; overflow: visible; }
+    .jbar .rail { fill: rgba(21,18,26,.85); stroke: rgba(232,220,192,.55); stroke-width: 2.5; }
+    .jbar .done { fill: rgba(134,244,255,.28); }
+    .jbar .edge { fill: #b07cff; filter: drop-shadow(0 0 6px #b07cff); }
+    .jbar .beacon { fill: #e8fbff; stroke: #16120e; stroke-width: 2.5; }
+    .jbar .beacon.ready { fill: #fff; }
+    .jbar .me { fill: rgba(134,244,255,.3); stroke: #86f4ff; stroke-width: 2.5; }
+    .jbar .ship { fill: #f6ecd2; stroke: #16120e; stroke-width: 2; }
 
     /* ---- the sector map flash */
     .map { position: absolute; left: 50%; top: 40px; width: 1240px; margin-left: -620px; padding: 14px 20px; box-sizing: border-box; border-radius: 22px;
       background: rgba(21,18,26,.92); border: 3px solid #e8dcc0; opacity: 0; transform: translateY(-30px); transition: opacity .45s, transform .45s; }
     .map.on { opacity: 1; transform: none; }
-    /* Arriving at a stop: a small strip tucked in the top-left corner, clear of the cockpit and the gun. */
-    .map.mini { left: 16px; top: 16px; width: 560px; margin-left: 0; padding: 6px 10px; border-radius: 16px; }
     .map svg { width: 100%; display: block; }
     .map .lines path { fill: none; stroke: rgba(232,220,192,.22); stroke-width: 6; stroke-dasharray: 2 14; stroke-linecap: round; }
     .map .lines path.on { stroke: #ffd27a; stroke-dasharray: none; stroke-width: 8; }

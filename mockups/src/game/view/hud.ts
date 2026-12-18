@@ -1,14 +1,16 @@
 // Everything drawn flat over the 3D picture (DOM, in the 1920x1080 stage):
-// - in a system, only the Devourer timer and the jump gauge (tech.md §3 rule 7), plus a small
-//   corner map (the ship, the places, the dark front) and markers at the screen edge for places
-//   off screen: the one place worth going to now (the goal) big and pulsing, the rest small;
+// - in a system, only three readouts, no words or numbers: the Devourer's countdown dial (it only
+//   ever goes down), the jump gauge, and a slim journey bar up the left edge (the beacon at the
+//   top, the ship's marker, the Devourer's dark rising from the bottom). A small edge chevron
+//   points at the goal only while it's off screen (on screen it has a halo in the world), and at
+//   raiders and strays coming in;
 // - in a build break: the scrap you have (nuts), the free picks left (gifts) and who's ready;
-// - the sector map flash on arrival, the join corner between systems;
+// - the sector map at launch, the join corner between systems;
 // - the lobby (join address, QR, crew slots) and the end cards (wreck / win, a short logbook).
 // Icons and pictures, not text.
 import * as THREE from "three";
 import { T } from "../sim/tuning.ts";
-import type { BotLevel, Crew, GameState, Place } from "../sim/types.ts";
+import type { BotLevel, Crew, GameState } from "../sim/types.ts";
 import { MISC, PLACE_ICONS, SYSTEM_ICONS, BUTTON_ICONS, portraitSvg } from "../ui/icons.ts";
 import { qrSvg } from "../ui/qr.ts";
 import { ACCESSORIES } from "./crew";
@@ -77,7 +79,7 @@ export class Hud {
   private jflash: HTMLDivElement;
   private lobby: HTMLDivElement;
   private build: HTMLDivElement;
-  private mini: HTMLDivElement;
+  private jbar: HTMLDivElement;
   private map: HTMLDivElement;
   private end: HTMLDivElement;
   private fade: HTMLDivElement;
@@ -88,7 +90,6 @@ export class Hud {
   private leapK = 0;
   private trackLen = 400;
   private plateFor = -1;
-  private mapUntil = -1;
   private mapShownFor = -1;
   /** Lobby clicks: add a bot / cycle a bot's level / remove it. */
   onSlot: (slot: number, action: "add" | "cycle" | "remove") => void = () => undefined;
@@ -100,13 +101,13 @@ export class Hud {
       <div class="plate"><div class="timer"><i></i></div><div class="track"><div class="fill"></div><div class="jump"></div></div></div>
       <div class="fade"></div><div class="markers"></div>
       <div class="join"><div class="qr"></div><div class="addr"></div></div>
-      <div class="lobby"></div><div class="build"></div><div class="mini"></div><div class="map"></div><div class="end"></div>
+      <div class="lobby"></div><div class="build"></div><div class="jbar"><svg viewBox="0 0 60 800"></svg></div><div class="map"></div><div class="end"></div>
       <div class="forkui"></div><div class="jflash"></div>`;
     parent.appendChild(el);
     const q = (s: string) => el.querySelector(s) as HTMLDivElement;
     this.plate = q(".plate"); this.ringEl = q(".timer"); this.fill = q(".fill");
     this.join = q(".join"); this.markers = q(".markers"); this.jflash = q(".jflash");
-    this.lobby = q(".lobby"); this.build = q(".build"); this.mini = q(".mini"); this.map = q(".map"); this.end = q(".end"); this.fade = q(".fade"); this.forkUi = q(".forkui");
+    this.lobby = q(".lobby"); this.build = q(".build"); this.jbar = q(".jbar"); this.map = q(".map"); this.end = q(".end"); this.fade = q(".fade"); this.forkUi = q(".forkui");
     this.lobby.addEventListener("click", (e) => this.lobbyClick(e));
     this.lobby.addEventListener("contextmenu", (e) => { e.preventDefault(); const s = (e.target as HTMLElement).closest("[data-slot]") as HTMLElement | null; if (s) this.onSlot(+s.dataset.slot!, "remove"); });
   }
@@ -121,9 +122,6 @@ export class Hud {
   /** A surge landed: the gauge leaps (a spring with a little overshoot, a flash and a bump). */
   leap(size: number) { this.leapK = Math.min(1, 0.45 + size * 2); this.gaugeVel += 1.2 + size * 6; }
 
-  /** The sector map flashes up on arrival. */
-  showMap(time: number, secs = 1.8) { this.mapUntil = time + secs; }
-
   update(s: GameState, ctx: HudCtx, time: number, dt: number) {
     const ph = s.phase;
     const stop = ph === "system" && !!s.system;
@@ -131,9 +129,10 @@ export class Hud {
     this.plate.classList.toggle("on", stop);
     if (stop) {
       const d = s.devourer;
-      const frac = d.total ? d.timeLeft / d.total : 0;
+      // The countdown: what's left of the Devourer's sweep of this system. It only goes down.
+      const frac = d.clockTotal ? clamp(d.clock / d.clockTotal) : 0;
       this.ringEl.style.background = `conic-gradient(#b07cff 0 ${frac * 360}deg, rgba(0,0,0,.45) 0)`;
-      this.ringEl.classList.toggle("low", frac < 0.2);
+      this.ringEl.classList.toggle("low", frac < 0.2 || d.warning);
       const want = clamp(s.jump.gauge / Math.max(1, s.jump.target), 0, 1.06);
       if (this.plateFor !== s.stop!.node) { this.plateFor = s.stop!.node; this.gauge = want; this.gaugeVel = 0; } // a new stop
       // The leap: a stiff spring toward the new value, so a surge visibly throws the fill forward.
@@ -155,7 +154,6 @@ export class Hud {
       this.trackLen += (len - this.trackLen) * Math.min(1, dt * 4);
       const width = this.trackLen + 160;
       this.plate.style.width = `${width}px`;
-      this.plate.style.left = `${960 - width / 2}px`;
       const over = s.jump.gauge > s.jump.target;
       this.plate.classList.toggle("ready", s.jump.full && !boss);
       this.plate.classList.toggle("over", over && !boss);
@@ -178,9 +176,9 @@ export class Hud {
 
     // ---- markers at the screen edge: places off screen (the goal big), raiders and larvae coming
     this.markers.innerHTML = stop ? this.drawMarkers(s, ctx, time) : "";
-    // ---- the corner map
-    this.mini.classList.toggle("on", stop && s.stop?.system !== "boss");
-    if (stop && s.stop?.system !== "boss") this.drawMini(s, ctx, time);
+    // ---- the journey bar
+    this.jbar.classList.toggle("on", stop && s.stop?.system !== "boss");
+    if (stop && s.stop?.system !== "boss") this.drawJourney(s, time);
 
     // ---- join corner (between stops, while there's room aboard)
     const between = ph === "build" || ph === "fork";
@@ -198,10 +196,9 @@ export class Hud {
     this.build.classList.toggle("on", building);
     if (building) this.drawBuild(s, ctx);
 
-    // ---- sector map flash
-    const showMap = (time < this.mapUntil && ph === "system") || ph === "launch";
+    // ---- the sector map (at launch only; it no longer flashes up on arrival)
+    const showMap = ph === "launch";
     this.map.classList.toggle("on", showMap);
-    this.map.classList.toggle("mini", ph !== "launch");
     if (showMap && this.mapShownFor !== s.map.current + 100 * s.map.visited.length) { this.mapShownFor = s.map.current + 100 * s.map.visited.length; this.drawMap(s); }
     if (showMap) this.drawMap(s);
 
@@ -256,28 +253,18 @@ export class Hud {
     const sys = s.system!;
     let out = "";
     const edge = (p: { x: number; y: number }) => {
-      let x = clamp(p.x, 76, W - 76), y = clamp(p.y, 76, H - 150);
-      // Keep clear of the corner map.
-      if (x > W - 480 && y > H - 360) { if (p.x - x > p.y - y) y = H - 370; else x = W - 490; }
+      const x = clamp(p.x, 190, W - 70), y = clamp(p.y, 70, H - 150);
       return { x, y, a: Math.atan2(p.y - y, p.x - x) * 180 / Math.PI };
     };
     for (const p of sys.places) {
       if (p.state === "done" || p.state === "eaten") continue;
-      const goal = p.id === ctx.goal;
-      // Planets are only worth a marker when someone wants to go there; nebulae are big enough to see.
-      if (p.kind === "planet" && !goal && !this.wanted(s, p)) continue;
+      // Only the goal gets a marker, and only while it's off screen (on screen: its halo).
+      if (p.id !== ctx.goal) continue;
       const sp = ctx.toScreen(p.x, p.y, 0.5);
-      if (sp.on) {
-        // On screen: the goal gets a bouncing pin above it.
-        if (goal) {
-          const bob = Math.abs(Math.sin(time * 4)) * 18;
-          const above = sp.y > 260;
-          out += `<i class="pin${above ? "" : " up"}" style="left:${sp.x}px;top:${above ? sp.y - 170 - bob : sp.y + 100 + bob}px">${svg(PIN)}</i>`;
-        }
-        continue;
-      }
+      if (sp.on) continue;
       const e = edge(sp);
-      out += `<i class="pm${goal ? " goal" : ""}" style="left:${e.x}px;top:${e.y}px"><b style="transform:rotate(${e.a}deg) translateX(${goal ? 62 : 40}px)"></b><span>${svg(PLACE_ICONS[p.kind])}</span></i>`;
+      const icon = (PLACE_ICONS as Record<string, string>)[p.kind] ?? MISC.star;
+      out += `<i class="pm goal" style="left:${e.x}px;top:${e.y}px"><b style="transform:rotate(${e.a}deg) translateX(48px)"></b><span>${svg(icon)}</span></i>`;
     }
     for (const en of s.enemies) {
       if (!(en.kind === "raider" && en.mode === "chase") && !(en.kind === "larva" && en.mode === "approach")) continue;
@@ -289,48 +276,40 @@ export class Hud {
     return out;
   }
 
-  private wanted(s: GameState, p: Place) {
-    return s.passengers.some((x) => x.mode !== "gone" && x.want === "dropoff" && x.dest === p.id);
-  }
 
-  // ------------------------------------------------------------------ the corner map
+  // ------------------------------------------------------------------ the journey bar
 
-  private drawMini(s: GameState, ctx: HudCtx, time: number) {
+  /**
+   * A slim rail up the left edge: the beacon at the top, the ship's marker at how far along the
+   * route it is, and the Devourer's dark rising from the bottom to where the front is now.
+   */
+  private drawJourney(s: GameState, time: number) {
     const sys = s.system!;
-    const MW = 340, MH = Math.min(230, Math.round(MW * sys.h / sys.w));
-    const k = MW / sys.w;
-    const mx = (x: number) => x * k, my = (y: number) => y * (MH / sys.h);
-    // The dark: the rectangle clipped to the eaten side of the front.
-    const f = sys.front;
-    const corners = [[0, 0], [sys.w, 0], [sys.w, sys.h], [0, sys.h]];
-    const side = (c: number[]) => c[0] * f.nx + c[1] * f.ny - f.edge;
-    const poly: number[][] = [];
-    for (let i = 0; i < 4; i++) {
-      const a = corners[i], b = corners[(i + 1) % 4], da = side(a), db = side(b);
-      if (da < 0) poly.push(a);
-      if ((da < 0) !== (db < 0)) { const t = da / (da - db); poly.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]); }
+    const pts = sys.route.pts, f = sys.front;
+    // How much of the route the front has eaten (by arc length).
+    let run = 0, eaten = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1], b = pts[i], l = Math.hypot(b.x - a.x, b.y - a.y);
+      const da = a.x * f.nx + a.y * f.ny - f.edge, db = b.x * f.nx + b.y * f.ny - f.edge;
+      if (da < 0 && db < 0) eaten = run + l;
+      else if (da < 0 !== db < 0) eaten = run + l * (da < 0 ? da / (da - db) : 0);
+      run += l;
     }
-    const dark = poly.length ? `<path class="dark" d="M${poly.map((c) => `${mx(c[0]).toFixed(1)} ${my(c[1]).toFixed(1)}`).join(" L")} Z"/>` : "";
-    // The front's edge line (a violet rim).
-    let rim = "";
-    if (poly.length) {
-      const pts = poly.filter((c) => Math.abs(side(c)) < 1);
-      if (pts.length >= 2) rim = `<path class="rim" d="M${mx(pts[0][0])} ${my(pts[0][1])} L${mx(pts[1][0])} ${my(pts[1][1])}"/>`;
-    }
-    const st = sys.star;
-    let body = `<circle class="star" cx="${mx(st.x)}" cy="${my(st.y)}" r="${Math.max(7, st.r * k)}"/>`;
-    for (const p of sys.places) {
-      if (p.state === "eaten") continue;
-      const x = mx(p.x), y = my(p.y), goal = p.id === ctx.goal;
-      if (p.kind === "nebula") { body += `<circle class="neb" cx="${x}" cy="${y}" r="${Math.max(10, p.r * k)}"/>`; continue; }
-      const sz = goal ? 46 : p.kind === "planet" ? 26 : 32;
-      const cls = `pl${p.state === "done" ? " done" : ""}${goal ? " goal" : ""}${p.kind === "planet" && this.wanted(s, p) ? " want" : ""}`;
-      body += `<g class="${cls}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)})">${goal ? `<circle r="${sz * 0.62 + Math.sin(time * 5) * 3}" class="halo"/>` : ""}<svg x="${-sz / 2}" y="${-sz / 2}" width="${sz}" height="${sz}" viewBox="-50 -50 100 100">${PLACE_ICONS[p.kind]}</svg>${p.state === "done" ? `<svg x="2" y="-${sz / 2 + 2}" width="18" height="18" viewBox="-50 -50 100 100">${MISC.check}</svg>` : ""}</g>`;
-    }
-    const sh = s.ship;
-    const ship = `<g transform="translate(${mx(sh.pos.x).toFixed(1)} ${my(sh.pos.y).toFixed(1)})"><circle r="15" class="me"/><path class="ship" d="M0 -11 C6 -6 7 2 6 9 L0 6 L-6 9 C-7 2 -6 -6 0 -11 Z"/></g>`;
-    this.mini.innerHTML = `<svg viewBox="0 0 ${MW} ${MH}" width="${MW}" height="${MH}"><defs><clipPath id="mclip"><rect width="${MW}" height="${MH}" rx="14"/></clipPath></defs>
-      <g clip-path="url(#mclip)"><rect class="sky" width="${MW}" height="${MH}"/>${body}${dark}${rim}${ship}</g><rect class="frame" width="${MW}" height="${MH}" rx="14"/></svg>`;
+    const dark = clamp(eaten / Math.max(1, run)), me = clamp(sys.progress);
+    const y0 = 760, y1 = 60, Y = (k: number) => y0 + (y1 - y0) * k;
+    const warn = s.devourer.warning, pulse = 0.5 + Math.sin(time * 9) * 0.5;
+    const ready = sys.leverOpen || sys.goalFor === "jump";
+    const html = `
+      <defs><linearGradient id="jdark" x1="0" y1="1" x2="0" y2="0"><stop offset="0" stop-color="#050309"/><stop offset=".85" stop-color="#2a1444"/><stop offset="1" stop-color="#b07cff"/></linearGradient>
+      <radialGradient id="jbeacon"><stop offset="0" stop-color="#fff" stop-opacity="1"/><stop offset=".4" stop-color="#bff6ff" stop-opacity=".8"/><stop offset="1" stop-color="#86f4ff" stop-opacity="0"/></radialGradient></defs>
+      <rect x="22" y="${y1}" width="16" height="${y0 - y1}" rx="8" class="rail"/>
+      <rect x="22" y="${Y(me)}" width="16" height="${Math.max(0, Y(0) - Y(me))}" rx="8" class="done"/>
+      <rect x="20" y="${Y(dark)}" width="20" height="${Math.max(0, y0 + 10 - Y(dark))}" rx="10" fill="url(#jdark)"/>
+      <rect x="16" y="${Y(dark) - 4}" width="28" height="8" rx="4" class="edge" style="opacity:${warn ? 0.5 + pulse * 0.5 : 0.85}"/>
+      <circle cx="30" cy="${y1 - 10}" r="${ready ? 34 + pulse * 6 : 26}" fill="url(#jbeacon)"/>
+      <path d="M30 ${y1 - 30} L40 ${y1 - 10} L30 ${y1 + 10} L20 ${y1 - 10} Z" class="beacon${ready ? " ready" : ""}"/>
+      <g transform="translate(30 ${Y(me)})"><circle r="17" class="me"/><path class="ship" d="M0 -13 C7 -7 8 2 7 10 L0 7 L-7 10 C-8 2 -7 -7 0 -13 Z"/></g>`;
+    (this.jbar.firstElementChild as SVGElement).innerHTML = html;
   }
 
   // ------------------------------------------------------------------ build break
@@ -393,7 +372,7 @@ export class Hud {
     // at zero, or the Devourer's maw when its time ran out).
     const why = L.endReason === "devourer" ? MISC.devourer : MISC.hullZero;
     const hero = won
-      ? `<div class="hero won">${svg(`<defs><radialGradient id="wonglow"><stop offset="0" stop-color="#ffd27a" stop-opacity=".55"/><stop offset="1" stop-color="#ffd27a" stop-opacity="0"/></radialGradient></defs><circle r="50" fill="url(#wonglow)"/>` + SYSTEM_ICONS.boss)}</div>`
+      ? `<div class="hero won">${svg(DREAM_PLANET)}</div>`
       : `<div class="hero">${svg(MISC.wreck)}<i class="why">${svg(why)}</i></div>`;
     const html = `<div class="card">
       ${hero}
@@ -415,5 +394,14 @@ function addrLines(url: string) {
   return `<span>${host}</span>${path ? `<span>${path}</span>` : ""}`;
 }
 
-/** The goal pin over a place on screen: a warm downward arrow. */
-const PIN = `<path d="M-22 -40 H22 V0 H38 L0 40 L-38 0 H-22 Z" fill="#ffd27a" stroke="#16120e" stroke-width="7" stroke-linejoin="round"/>`;
+/** The win card's hero: the dream planet, glowing, with the little ship landing on it. */
+export const DREAM_PLANET = `<defs><radialGradient id="dpglow"><stop offset="0" stop-color="#ffe2c8" stop-opacity=".7"/><stop offset="1" stop-color="#f2a8c0" stop-opacity="0"/></radialGradient>
+  <radialGradient id="dpbody" cx=".38" cy=".32"><stop offset="0" stop-color="#fff0d8"/><stop offset=".55" stop-color="#f2a8c0"/><stop offset="1" stop-color="#8a5aa8"/></radialGradient>
+  <clipPath id="dpclip"><circle cx="0" cy="12" r="30"/></clipPath></defs>
+  <circle cx="0" cy="12" r="48" fill="url(#dpglow)"/>
+  <ellipse cx="0" cy="14" rx="46" ry="9" fill="none" stroke="#ffe2a0" stroke-width="3" opacity=".8"/>
+  <circle cx="0" cy="12" r="30" fill="url(#dpbody)" stroke="#16120e" stroke-width="3"/>
+  <g clip-path="url(#dpclip)" fill="#9ad8b8" opacity=".85"><path d="M-30 8 C-18 2 -10 12 0 6 C8 2 14 10 30 4 L30 40 L-30 40 Z"/><circle cx="-12" cy="-4" r="4" fill="#fff6e0"/><circle cx="10" cy="-8" r="2.5" fill="#fff6e0"/></g>
+  <path d="M-46 14 A46 9 0 0 0 46 14" fill="none" stroke="#ffe2a0" stroke-width="3"/>
+  <g transform="translate(0 -24)"><path d="M0 -12 C6 -6 7 2 6 9 L0 6 L-6 9 C-7 2 -6 -6 0 -12 Z" fill="#f6ecd2" stroke="#16120e" stroke-width="2.5"/><path d="M-3 10 L0 18 L3 10 Z" fill="#ffb060"/></g>
+  <g fill="#fff6e0"><circle cx="-38" cy="-30" r="1.6"/><circle cx="34" cy="-36" r="2"/><circle cx="40" cy="-14" r="1.3"/><circle cx="-42" cy="-6" r="1.2"/></g>`;

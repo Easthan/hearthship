@@ -222,12 +222,14 @@ export class MothView {
     // Where she is. In open flight she flies a little below the ship's floor (so a wingtip that
     // strays over the hull passes under it); holding on, she's level with the deck. Either way the
     // camera looks down at an angle, so she's shifted to sit where the rules put her on screen.
-    const h = m.grab ? 0.3 : -2.2;
+    const h = m.grab ? 1.8 : -0.6; // (the world group already sits below the hull)
     const park = h / Math.tan(THREE.MathUtils.degToRad(56));
     this.root.position.copy(P(m.x, m.y, h));
     this.root.position.z += park;
     this.root.rotation.set(0, Math.atan2(Math.cos(m.facing), Math.sin(m.facing)), 0);
-    this.root.scale.setScalar(1);
+    // Her size from the rules (wingtips at about 360 px at scale 1).
+    const size = (m.r || 360) / 360;
+    this.root.scale.setScalar(size);
 
     // Beaten: her lantern gutters out and she spirals away into the dark.
     if (dead >= 0) {
@@ -239,7 +241,7 @@ export class MothView {
       this.root.position.set(this.dieFrom.x + Math.sin(ang) * r, this.dieFrom.y - k * 9, this.dieFrom.z - Math.cos(ang) * r * 0.8 - k * 6);
       this.root.rotation.y += dead * 3.2;
       this.root.rotation.z = Math.sin(dead * 5) * 0.5 * (1 - k);
-      this.root.scale.setScalar(1 - k * 0.75);
+      this.root.scale.setScalar(size * (1 - k * 0.75));
     } else this.dying = -1;
 
     // Wings: a slow, heavy flap; folded back for the gust's tell, then a hard sweep forward.

@@ -8,7 +8,7 @@ import { glow, lit, mesh, onLayer1, PAL, shade, toon } from "../../three/kit";
 import { PARTS } from "../sim/parts.ts";
 import type { PartId } from "../sim/parts.ts";
 import { T } from "../sim/tuning.ts";
-import type { GameState, Thing, ThingKind } from "../sim/types.ts";
+import type { GameState, Thing, ThingKind, ThingTrait } from "../sim/types.ts";
 import { NO_BREAK } from "./breakup";
 import { P, clamp, damp, smooth } from "./common";
 import type { Fx } from "./fx";
@@ -30,7 +30,7 @@ export interface ThingModel {
 }
 
 /** A thing's model, standing on the origin (wall things: on the wall top, facing +Z = out). */
-export function thingModel(kind: ThingKind, part: PartId | null = null): ThingModel {
+export function thingModel(kind: ThingKind, part: PartId | null = null, look = 0, trait: ThingTrait | null = null): ThingModel {
   const root = new THREE.Group();
   const bits: Record<string, THREE.Object3D> = {};
   const mats: Record<string, THREE.Material> = {};
@@ -211,12 +211,62 @@ export function thingModel(kind: ThingKind, part: PartId | null = null): ThingMo
     }
     default: break;
   }
+  if (look || trait) vary(kind, root, bits, look, trait);
   return { root, bits, mats };
 }
 
+/**
+ * Each thing's own look (its `look` seed) and trait, built from parts: a paint band in one of a few
+ * colours, a little extra bit or two; a QUICK gun gets twin barrels and red stripes, a LONG gun a
+ * long barrel with a scope, a SMOOTH crank a gold flywheel with a blue bearing glow.
+ */
+function vary(kind: ThingKind, root: THREE.Group, bits: Record<string, THREE.Object3D>, look: number, trait: ThingTrait | null) {
+  let a = (look >>> 0) || 7;
+  const r = () => { a = (Math.imul(a ^ (a >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) >>> 0; return (a >>> 8) / 16777216; };
+  const paint = [0xd24b3a, 0x2f6fd0, 0x3f8a5a, 0xe9a23a, 0x8a4a9a, 0xe8e2d8][Math.floor(r() * 6)];
+  if (kind === "gun") {
+    const yaw = bits.yaw as THREE.Group;
+    if (yaw) {
+      yaw.add(mesh(new THREE.TorusGeometry(0.31, 0.035, 6, 20), toon(paint), 0, 0.02, 0).rotateX(Math.PI / 2));
+      if (trait === "quick") {
+        yaw.add(mesh(new THREE.BoxGeometry(0.11, 0.11, 0.85), toon(PAL.metalDark), 0.16, 0.12, 0.48));
+        yaw.add(mesh(new THREE.BoxGeometry(0.11, 0.11, 0.85), toon(PAL.metalDark), -0.16, 0.12, 0.48));
+        for (const z of [0.3, 0.55]) yaw.add(mesh(new THREE.BoxGeometry(0.5, 0.04, 0.06), toon(0xd24b3a), 0, 0.2, z));
+      } else if (trait === "long") {
+        yaw.add(mesh(new THREE.BoxGeometry(0.12, 0.12, 0.7), toon(PAL.metalDark), 0, 0.12, 1.25));
+        yaw.add(mesh(new THREE.BoxGeometry(0.2, 0.2, 0.12), toon(PAL.metal), 0, 0.12, 1.58));
+        const scope = mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.4, 10), toon(0x2a2c34), 0, 0.3, 0.35);
+        scope.rotation.x = Math.PI / 2;
+        yaw.add(scope);
+        const lens = new THREE.Mesh(new THREE.CircleGeometry(0.05, 12), new THREE.MeshBasicMaterial({ color: 0x86f4ff }));
+        lens.position.set(0, 0.3, 0.56);
+        yaw.add(lens);
+        const fl = bits.flash; if (fl) fl.position.z = 1.7;
+      } else if (r() < 0.5) {
+        // A little armour shield in front of the dome.
+        yaw.add(mesh(new THREE.BoxGeometry(0.5, 0.22, 0.05), toon(paint), 0, 0.1, 0.32));
+      }
+    }
+  } else if (kind === "crank") {
+    if (trait === "smooth") {
+      const fly = mesh(new THREE.TorusGeometry(0.3, 0.06, 8, 24), toon(0xd9a441), 0, 0.5, 0);
+      fly.rotation.x = Math.PI / 2;
+      root.add(fly);
+      const g = glow(0x86c8ff, 1.2, 0.6); g.position.y = 0.5; root.add(g);
+    } else root.add(mesh(new THREE.CylinderGeometry(0.34, 0.36, 0.05, 18), toon(paint), 0, 0.03, 0));
+  } else if (kind !== "part" && kind !== "core" && kind !== "lever" && kind !== "helm") {
+    // A paint band at its foot, sometimes a small antenna or a sticker-dot.
+    root.add(mesh(new THREE.CylinderGeometry(0.4, 0.42, 0.03, 18), toon(paint), 0, 0.015, 0));
+    if (r() < 0.35) {
+      root.add(mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.5, 6), toon(PAL.metal), 0.25, 0.5, -0.1));
+      const tip = glow(paint, 0.4, 0.8); tip.position.set(0.25, 0.76, -0.1); root.add(tip);
+    }
+  }
+}
+
 /** The model for a box's contents (a small preview of what's inside). */
-export function previewModel(kind: ThingKind, part: PartId | null) {
-  return thingModel(kind, part).root;
+export function previewModel(kind: ThingKind, part: PartId | null, look = 0, trait: ThingTrait | null = null) {
+  return thingModel(kind, part, look, trait).root;
 }
 
 // ------------------------------------------------------------------ one placed thing
@@ -232,7 +282,7 @@ class ThingView {
   partPop = 0;
   gunYaw = 0;
   constructor(public t: Thing, fresh: boolean) {
-    this.model = thingModel(t.kind, t.part);
+    this.model = thingModel(t.kind, t.part, t.look ?? 0, t.trait ?? null);
     this.root.add(this.model.root);
     this.root.userData[NO_BREAK] = t.kind === "part";
     const wall = t.kind === "gun" || t.kind === "hatch";

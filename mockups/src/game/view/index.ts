@@ -20,11 +20,14 @@ import { Fx } from "./fx";
 import { Hud } from "./hud";
 import { MothView } from "./moth";
 import { OutsideView } from "./outside";
-import { PlacesView, pickGoal } from "./places";
+import { PlacesView } from "./places";
+import { HazardsView } from "./hazards";
+import { JourneyView, SINK, WORLD_SINK } from "./journey";
 import { PowerView } from "./power";
-import { SPOTS, ShipView } from "./ship";
+import { SHIP_BOX, SPOTS, ShipView } from "./ship";
 import { SpaceView } from "./space";
 import { ThingsView } from "./things";
+
 
 export interface ViewOpts {
   robot: (c: Crew) => boolean;
@@ -43,7 +46,7 @@ interface Flyer { s: THREE.Sprite; from: THREE.Vector3; to: () => THREE.Vector3;
 
 export class GameView {
   scene = new THREE.Scene();
-  camera = new THREE.PerspectiveCamera(30, 16 / 9, 0.5, 600);
+  camera = new THREE.PerspectiveCamera(30, 16 / 9, 2, 900);
   /** Effects in the ship frame (inside), and out in the world. */
   fx = new Fx();
   fxWorld = new Fx();
@@ -60,6 +63,8 @@ export class GameView {
   moth = new MothView(this.fxWorld);
   damage = new DamageView(this.fx);
   ferry = new FerryView();
+  hazards = new HazardsView();
+  journey: JourneyView;
   space: SpaceView;
   hud: Hud;
   breakup: BreakUp;
@@ -82,12 +87,12 @@ export class GameView {
   private flyers: Flyer[] = [];
   private flyerPool: THREE.Sprite[] = [];
   private goal = -1;
-  private goalT = 0;
   private lastPos = { x: 0, y: 0 };
 
   constructor(stage: HTMLElement, private o: ViewOpts) {
     const s = this.scene;
     this.space = new SpaceView(s);
+    this.journey = new JourneyView(s);
     this.hemi = new THREE.HemisphereLight(0x5a5478, 0x0c0b14, 0.4);
     s.add(this.hemi);
     const key = this.key = new THREE.DirectionalLight(0xb8c4ff, 0.45);
@@ -104,7 +109,18 @@ export class GameView {
     this.ship.inner.add(...inside);
     for (const g of [this.boxes.group, this.crew.group, this.power.group, this.damage.group, this.ferry.group, this.fx.group]) g.userData[NO_BREAK] = true;
     this.breakup = new BreakUp(this.ship.root, this.ship.inner, this.fx);
-    this.world.add(this.places.group, this.outside.group, this.moth.root, this.front.mesh, this.fxWorld.group);
+    this.world.add(this.journey.group, this.places.group, this.hazards.group, this.outside.group, this.moth.root, this.front.mesh, this.fxWorld.group);
+    // A module bolting on: sparks run along the seam, a clunk, a little shake.
+    this.ship.onBolt = (pts, color) => {
+      pts.forEach((p, i) => {
+        this.fx.sparks(P(p.x, p.y, 0.5), i % 2 ? 0xffe2a0 : color, 14, 4);
+        this.fx.burst({ x: X(p.x), y: 0.5, z: Z(p.y), n: 4, color: 0xd8d4cc, speed: 1.5, size: 0.5, life: 0.8, grow: 1, drag: 2, solid: true });
+      });
+      const mid = pts[Math.floor(pts.length / 2)];
+      if (mid) this.fx.pop(P(mid.x, mid.y, 0.8), 0xffffff, 2.6);
+      this.shake(0.14);
+      this.swell = Math.max(this.swell, 0.5);
+    };
     s.add(this.world);
     this.moth.root.visible = false;
     this.hud = new Hud(stage);
@@ -185,10 +201,10 @@ export class GameView {
         }
         case "bigSurge": {
           // A cheer: the camera punches in on the power line and the light swells.
-          if (!s.moth) this.camPush(P(SHIP_CENTER.x, 456), 1, 1.4);
+          if (!s.moth) this.camPush(P(SPOTS.core.x, (SPOTS.core.y + SPOTS.drive.y) / 2), 1, 1.4);
           this.swell = 1;
           this.shake(0.12);
-          for (let i = 0; i < 4; i++) fx.sparks(P(SHIP_CENTER.x, 600 - i * 70, 1.2), 0xb8fbff, 14, 5);
+          for (let i = 0; i < 4; i++) fx.sparks(P(SPOTS.core.x, SPOTS.core.y - (i * (SPOTS.core.y - SPOTS.drive.y)) / 4, 1.2), 0xb8fbff, 14, 5);
           break;
         }
         case "gaugeFull": {
@@ -225,7 +241,15 @@ export class GameView {
           break;
         }
         case "latch": fx.sparks(P(e.x, e.y, 0.4), 0xffd27a, 10, 3); this.shake(0.05); break;
-        case "dodge": fx.burst({ x: X(e.x), y: 0.5, z: Z(e.y), n: 10, color: POWER_HEX.dodge, speed: 3, size: 0.18, life: 0.5 }); break;
+        case "dodge": {
+          // A near miss: streaks rush past the hull on that side, and a pop of Dodge power.
+          const sx = e.x - s.ship.pos.x + SHIP_CENTER.x, sy = e.y - s.ship.pos.y + SHIP_CENTER.y;
+          const v = s.ship.vel, l = Math.hypot(v.x, v.y) || 1;
+          for (let i = 0; i < (e.close ? 7 : 4); i++) fx.burst({ x: X(sx) + (Math.random() - 0.5) * 1.5, y: 0.6, z: Z(sy) + (Math.random() - 0.5) * 1.5, n: 1, color: e.close ? 0xffffff : 0xcfe8ff, speed: 26, dir: [-v.x / l, 0, -v.y / l], spread: 0.04, size: 0.16, life: 0.35, drag: 0 });
+          fx.burst({ x: X(sx), y: 0.5, z: Z(sy), n: 10, color: POWER_HEX.dodge, speed: 3, size: 0.18, life: 0.5 });
+          if (e.close) this.shake(0.05);
+          break;
+        }
         case "fireStarted": case "breachOpened": case "shortStarted":
           fx.sparks(P(e.x, e.y, 0.5), e.type === "shortStarted" ? 0xcfe8ff : 0xffb04a, 18, 4); break;
         case "repaired": {
@@ -296,7 +320,7 @@ export class GameView {
         case "pickedUp": this.things.pickedUp(e.thing, e.crew); break;
         case "boxTaken": fx.pop(this.crew.head(e.crew).add(new THREE.Vector3(0, 0.4, 0)), e.free ? 0xff9ac0 : 0xffd27a, 1.8); fx.sparks(this.crew.head(e.crew), e.free ? 0xff9ac0 : 0xffd27a, 16, 3); break;
         case "repairBought":
-          for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; fx.sparks(P(880 + Math.cos(a) * 230, 540 + Math.sin(a) * 360, 0.6), 0xd8dee6, 6, 2); }
+          for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; fx.sparks(P(SHIP_BOX.cx + Math.cos(a) * SHIP_BOX.w * 0.45, SHIP_BOX.cy + Math.sin(a) * SHIP_BOX.h * 0.45, 0.6), 0xd8dee6, 6, 2); }
           break;
         case "mothAttack":
           if (!e.countered && (e.attack === "gust" || e.attack === "lunge" || e.attack === "grab")) this.shake(0.3);
@@ -304,21 +328,56 @@ export class GameView {
           break;
         case "mothPhase": if (s.moth) { this.camPush(this.w(s.moth.x, s.moth.y), 0.9, 1.4); this.shake(0.2); } break;
         case "eyesOpen": if (s.moth) fw.pop(this.world.worldToLocal(this.moth.eyesWorld()), 0xffd070, 2.5); break;
-        case "grabFree": this.shake(0.2); fx.pop(P(880, 160, 1), 0xff6f9a, 3); break;
+        case "grabFree": this.shake(0.2); fx.pop(P(SHIP_BOX.nose.x, SHIP_BOX.nose.y, 1), 0xff6f9a, 3); break;
         case "bite":
           // The dark lunges and takes a bite out of the stern.
           this.front.bite();
           this.shake(0.5);
-          fx.explosion(P(880, 900, 0.5), 2.2);
-          fx.burst({ x: X(880), y: 0.6, z: Z(920), n: 40, color: 0xb07cff, speed: 7, size: 0.4, life: 1.0 });
+          fx.explosion(P(SHIP_BOX.cx, SHIP_BOX.y1 - 40, 0.5), 2.2);
+          fx.burst({ x: X(SHIP_BOX.cx), y: 0.6, z: Z(SHIP_BOX.y1), n: 40, color: 0xb07cff, speed: 7, size: 0.4, life: 1.0 });
+          this.flash = Math.max(this.flash, 0.3);
           this.devour = Math.max(this.devour, 1.6);
           break;
-        case "jump": this.ship.boost = 1; this.camPush(P(880, 400), 0.5, 1.0); this.swell = 1; break;
-        case "arrive":
-          this.hud.showMap(this.time);
-          this.settle();
+        case "jump": this.ship.boost = 1; this.camPush(P(SHIP_BOX.nose.x, SHIP_BOX.nose.y), 0.5, 1.0); this.swell = 1; break;
+        case "arrive": this.settle(); break;
+        case "won": this.camPush(P(SHIP_BOX.cx, SHIP_BOX.cy), 1, 99); break;
+        case "moduleOn": this.ship.boltOn(s, e.module); break;
+        case "salvage": fx.pop(P(SHIP_BOX.cx, SHIP_BOX.cy, 1.2), 0xffd27a, 2.4); break;
+        case "beacon": {
+          // The beacon wakes: a ring of light out from it.
+          const b = s.system?.beacon;
+          if (b) { fw.pop(P(b.x, b.y, 2), 0xffffff, 6); fw.burst({ x: P(b.x, b.y).x, y: 2, z: P(b.x, b.y).z, n: 40, color: this.journey.look.beacon, speed: 9, size: 0.5, life: 1.4, drag: 1.2 }); }
+          this.swell = Math.max(this.swell, 0.6);
           break;
-        case "won": this.camPush(P(880, 560), 1, 99); break;
+        }
+        case "stray": fw.pop(P(e.x, e.y, 0.6), 0xff9a6a, 1.6); break;
+        case "hazardField": break;
+        case "hazardHit": {
+          // It hits the hull: a flash and a bang where it struck (on the hull, never through it).
+          const sx = clamp(e.x - s.ship.pos.x + SHIP_CENTER.x, SHIP_BOX.x0, SHIP_BOX.x1), sy = clamp(e.y - s.ship.pos.y + SHIP_CENTER.y, SHIP_BOX.y0, SHIP_BOX.y1);
+          const col = e.kind === "ice" ? 0xcff2ff : e.kind === "mines" ? 0xff7a3a : 0xc8b8a0;
+          fx.explosion(P(sx, sy, 0.8), e.kind === "mines" ? 2.8 : 1.7);
+          fx.pop(P(sx, sy, 1.0), 0xffffff, e.kind === "mines" ? 5 : 3.5);
+          fx.burst({ x: X(sx), y: 0.8, z: Z(sy), n: 26, color: col, speed: 8, size: 0.6, life: 0.9, drag: 2, solid: e.kind !== "mines" });
+          this.shake(e.kind === "mines" ? 0.3 : 0.2);
+          this.flash = Math.max(this.flash, e.kind === "mines" ? 0.35 : 0.2);
+          break;
+        }
+        case "hazardDown": {
+          const at = P(e.x, e.y, 0.4);
+          const col = e.kind === "ice" ? 0xcff2ff : e.kind === "mines" ? 0xffb04a : e.kind === "debris" ? 0xd8d4cc : 0xb8a080;
+          if (e.kind === "mines") fw.explosion(at, 1.4); else fw.pop(at, col, 2.2);
+          fw.burst({ x: at.x, y: 0.6, z: at.z, n: 22, color: col, speed: 6, size: 0.35, life: 1.0, drag: 1.6, solid: e.kind !== "mines" });
+          break;
+        }
+        case "mineArmed": fw.pop(P(e.x, e.y, 0.8), 0xff3a2a, 2.4); break;
+        case "iceCrack": {
+          const at = P(e.x, e.y, 0.4);
+          fw.burst({ x: at.x, y: 0.6, z: at.z, n: 26, color: 0xe8fbff, speed: 5, size: 0.3, life: 1.1, drag: 1.4 });
+          fw.pop(at, 0xffffff, 2.6);
+          break;
+        }
+        case "frontWarn": this.front.warnUp(); this.shake(0.08); break;
         case "lost": this.shake(0.4); break;
         default: break;
       }
@@ -344,12 +403,16 @@ export class GameView {
     this.lastState = s;
     const pos = s.ship.pos;
     // The world slides under the ship.
-    this.world.position.set((SHIP_CENTER.x - pos.x) / 50, 0, (SHIP_CENTER.y - pos.y) / 50);
+    // ...and sits below the hull (everything outside is under the ship, so nothing draws through
+    // it): lowered by WORLD_SINK and nudged up the screen to keep each point in its place.
+    this.world.position.set((SHIP_CENTER.x - pos.x) / 50, -WORLD_SINK, (SHIP_CENTER.y - pos.y) / 50 - WORLD_SINK * SINK);
     this.world.visible = !!s.system || !!s.moth;
     const moved = { x: pos.x - this.lastPos.x, y: pos.y - this.lastPos.y };
     this.lastPos = { x: pos.x, y: pos.y };
     const jumpMove = Math.hypot(moved.x, moved.y) > 400; // a new system: don't streak the stars
     this.space.update(s, t, dt, this.camTarget, jumpMove ? { x: 0, y: 0 } : moved);
+    this.journey.update(s, t, dt, this.camTarget, jumpMove ? { x: 0, y: 0 } : moved, this.camera.position);
+    this.space.tint(this.journey.look.stars);
 
     const carryingWall = s.crew.some((c) => {
       if (c.carryBox === null) return false;
@@ -357,14 +420,13 @@ export class GameView {
       return !!b && (b.item === "gun" || b.item === "hatch");
     });
     this.ship.update(s, t, dt, carryingWall);
-    // At the fork the nose turns toward the lane the crew is pulling to.
-    this.ship.root.rotation.y = damp(this.ship.root.rotation.y, s.fork ? -s.fork.nose : 0, 6, dt);
     const frozen = this.breakup.active;
     this.things.update(s, t, dt, frozen);
     this.boxes.update(s, t, dt);
     this.crew.update(s, t, dt, this.o.robot, this.o.minded);
     this.power.update(s, t, dt);
     this.places.update(s, t, dt);
+    this.hazards.update(s, t, dt);
     this.outside.update(s, t, dt);
     const mothDead = s.phase === "won" && !!s.moth;
     this.moth.root.visible = !!s.moth && (s.phase === "system" || (mothDead && s.phaseTime < 3.4));
@@ -372,11 +434,11 @@ export class GameView {
     // Steering puffs from the little thrusters.
     const pf = this.ship.puff;
     if (Math.abs(pf.x) > 0.25 && Math.random() < dt * 30) {
-      const side = ShipView.thruster(pf.x > 0 ? "left" : "right");
+      const side = this.ship.thruster(pf.x > 0 ? "left" : "right");
       this.fx.burst({ x: X(side.x), y: 0.6, z: Z(side.y), n: 2, color: 0xe8e4dc, speed: 3, dir: [pf.x > 0 ? -1 : 1, 0.1, 0], spread: 0.3, size: 0.5, life: 0.5, grow: 1.2, drag: 3, solid: true });
     }
     if (pf.y > 0.25 && Math.random() < dt * 30) {
-      const n = ShipView.thruster("nose");
+      const n = this.ship.thruster("nose");
       this.fx.burst({ x: X(n.x), y: 0.6, z: Z(n.y), n: 2, color: 0xe8e4dc, speed: 3, dir: [0, 0.1, -1], spread: 0.3, size: 0.5, life: 0.5, grow: 1.2, drag: 3, solid: true });
     }
     // The wreck: the ship breaks along the power line, parts spin off, pods tumble away.
@@ -405,7 +467,7 @@ export class GameView {
 
     // The Devourer's dark edge creeps in from its side as its time runs out.
     let dev = 0.12;
-    if (s.phase === "system" && s.devourer.total) dev = 0.15 + Math.pow(1 - clamp(s.devourer.timeLeft / s.devourer.total), 2) * 1.4;
+    if (s.phase === "system" && s.devourer.total) dev = 0.15 + Math.pow(1 - clamp(s.devourer.timeLeft / s.devourer.total), 2) * 1.4 + (s.devourer.warning ? 0.5 + Math.sin(t * 9) * 0.15 : 0);
     else if (s.phase === "lost") dev = 1.8 + clamp(s.phaseTime / 4) * 3;
     else if (s.phase === "won") dev = Math.max(0, 0.3 - s.phaseTime * 0.1);
     else if (s.phase === "jump") dev = 0.25 * (1 - clamp(s.phaseTime));
@@ -413,23 +475,19 @@ export class GameView {
     this.devour = damp(this.devour, dev, 2, dt);
 
     // Jump flash.
-    this.flash = s.phase === "jump" ? Math.max(0, 1 - Math.abs(s.phaseTime - 0.5) / 0.5) : 0;
+    this.flash = s.phase === "jump" ? Math.max(0, 1 - Math.abs(s.phaseTime - 0.5) / 0.5) : Math.max(0, this.flash - dt * 2.5);
     this.placeCamera(dt, false, s);
     this.front.update(s, t, dt, this.world.worldToLocal(this.camTarget.clone()));
     this.devourDir.copy(FrontView.screenDir(s, this.camera, this.world));
 
-    // One clear goal at a time (re-picked every couple of seconds, sticky).
-    this.goalT -= dt;
-    if (s.phase !== "system" || !s.system) this.goal = -1;
-    else if (this.goalT <= 0 || !s.system.places.some((p) => p.id === this.goal && p.state !== "done" && p.state !== "eaten")) {
-      this.goalT = 2; this.goal = pickGoal(s, this.goal);
-    }
+    // One clear goal at a time: the rules pick it.
+    this.goal = s.phase === "system" && s.system ? s.system.goal : -1;
 
     const cam = this.camera;
     this.hud.update(s, {
       robot: this.o.robot, joinUrl: this.o.joinUrl(), online: this.o.online(), botLevel: this.o.botLevel(), camera: cam,
       goal: this.goal, flash: this.flash, again: this.o.again(),
-      fork: s.fork && this.space.forkBest ? { icon: this.stagePx(this.space.forkBest), nose: this.stagePx(this.ship.inner.localToWorld(P(880, 160, 1.2))) } : null,
+      fork: s.fork && this.space.forkBest ? { icon: this.stagePx(this.space.forkBest), nose: this.stagePx(this.ship.inner.localToWorld(P(SHIP_BOX.nose.x, SHIP_BOX.nose.y, 1.2))) } : null,
       toScreen: (x, y, h = 0.4) => {
         const v = this.w(x, y, h).project(cam);
         const sx = (v.x + 1) / 2 * 1920, sy = (1 - v.y) / 2 * 1080;
@@ -466,28 +524,34 @@ export class GameView {
   }
 
   private placeCamera(dt: number, snap = false, s?: GameState) {
-    // Lead: a little ahead of where the ship is going (ship-frame px from its middle).
+    // Flying: pulled well out so the ship is about a third of the screen tall, sitting low with
+    // room ahead (up the screen, along the route), plus a little lead toward where it's sliding.
     const v = s?.ship.vel ?? { x: 0, y: 0 };
     const flying = s?.phase === "system";
-    const want = new THREE.Vector2(flying ? v.x * 0.6 : 0, flying ? v.y * 0.6 : 0);
-    if (want.length() > 240) want.setLength(240);
+    const want = new THREE.Vector2(flying ? v.x * 0.5 : 0, flying ? v.y * 0.3 : 0);
+    if (want.length() > 260) want.setLength(260);
     this.lead.x = snap ? want.x : damp(this.lead.x, want.x, 1.2, dt);
     this.lead.y = snap ? want.y : damp(this.lead.y, want.y, 1.2, dt);
-    let target = P(SHIP_CENTER.x + this.lead.x, SHIP_CENTER.y + this.lead.y + 20);
-    let dist = 40;
+    const B = SHIP_BOX, H = Math.max(B.h, B.w * 0.7);
+    const ahead = s?.system?.ahead ?? { x: 0, y: -1 };
+    const fly = clamp(H * 0.106, 62, 120);
+    let target = P(B.cx + this.lead.x + ahead.x * H * 0.42, B.cy + this.lead.y + ahead.y * H * 0.62);
+    let dist = fly;
     const ph = s?.phase;
-    if (!s || ph === "lobby" || ph === "build" || ph === "launch") { target = P(SHIP_CENTER.x, SHIP_CENTER.y + 30); dist = 31; }
-    else if (ph === "fork") { target = new THREE.Vector3(0, 0, -2.8); dist = 47; } // lanes ahead and the stern both in frame
-    else if (s.moth && (ph === "system" || ph === "won")) dist = 45;
-    else if (ph === "lost") { target = P(880, 600); dist = 38; }
-    else if (ph === "jump") dist = 38;
+    if (!s || ph === "build" || ph === "launch") { target = P(B.cx, B.cy + 10); dist = clamp(H * 0.05, 30, 52); }
+    else if (ph === "lobby") { target = P(B.cx, B.cy - H * 0.22); dist = clamp(H * 0.062, 36, 60); } // the dream planet above
+    else if (ph === "fork") { target = P(B.cx, B.y0 - H * 0.3); dist = fly * 1.15; } // lanes ahead and the ship below
+    else if (s.moth && (ph === "system" || ph === "won")) dist = fly * 1.25;
+    else if (ph === "lost") { target = P(B.cx, B.cy); dist = fly * 0.85; }
+    else if (ph === "jump") dist = fly * 1.05;
+    else if (ph === "won") { target = P(B.cx, B.cy - H * 0.3); dist = fly; }
     // A short push-in for big moments (never during a tell).
     const tell = !!s?.moth?.attack && s.moth.attack.stage === "tell";
     const wantPush = this.push.until > this.time && !tell ? 1 : 0;
     this.push.k = snap ? wantPush : damp(this.push.k, wantPush, wantPush ? 3 : 1.5, dt);
     const pk = smooth(this.push.k) * this.push.amount;
     target.lerp(this.push.focus, pk * 0.22);
-    dist -= pk * 3.5;
+    dist -= pk * dist * 0.1;
     this.camTarget.lerp(target, snap ? 1 : 1 - Math.exp(-dt * 3));
     this.camDist = snap ? dist : damp(this.camDist, dist, 1.6, dt);
     const pitch = THREE.MathUtils.degToRad(56);

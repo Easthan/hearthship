@@ -66,7 +66,7 @@ void main() {
   float f1 = fract((fp.x + fp.y + wig) / 7.0);
   float l1 = 1.0 - smoothstep(0.1, 0.2, abs(f1 - 0.5));
   // Only the deepest shadows on and around the ship get a light hatch; the moon and sky stay clean.
-  float nearShip = 1.0 - smoothstep(48.0, 58.0, d0);
+  float nearShip = 1.0 - smoothstep(118.0, 134.0, d0);
   float h1 = 1.0 - smoothstep(0.06, 0.16, lum);
   c = mix(c, ink, l1 * h1 * 0.28 * hatchAmt * nearShip);
 
