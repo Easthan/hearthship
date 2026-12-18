@@ -1,6 +1,8 @@
 // The crew: one Bean per crew member in their color and accessory (robots for filler bots), with
 // a floor ring, what they carry (a box held up over their head), working animations, Shout hops
-// with a babble bubble, and a small robot badge when a bot is minding someone's character.
+// with a babble bubble, and a small robot badge when a bot is minding someone's character. Anyone a
+// bot is driving right now (`crew.byBot`) wears a small quiet chip badge by the head: a seat a person can take
+// over (a touch brighter while they hold a station, the thing a person would take).
 // Clarity aids: a tiny icon bubble over someone standing by something they can use (what their
 // button does now), and each one's helper: a soft trail of chevrons on the floor in their color
 // toward the most useful job for them (on by default; `&helpers=0` turns it off).
@@ -23,6 +25,8 @@ export const ACC_COLORS = [0xf6ecd2, 0xffd27a, 0xf6ecd2, 0xe2483c, 0, 0xff6f9a, 
 export const BEAN_SCALE = 1.4;
 /** A suit colour lifted toward white: each crew member's bright floor ring (so families find themselves). */
 const bright = (c: number) => { const k = new THREE.Color(c); const hsl = { h: 0, s: 0, l: 0 }; k.getHSL(hsl); return new THREE.Color().setHSL(hsl.h, Math.max(0.55, hsl.s), Math.max(0.62, Math.min(0.72, hsl.l + 0.3))).getHex(); };
+/** The bot marker: a small pale disc with a microchip on it (a dark die, pins, one lit dot). */
+const CHIP = `<svg viewBox="-50 -50 100 100"><circle r="44" fill="#c9ced8" stroke="#16120e" stroke-width="6"/><g stroke="#2c3038" stroke-width="5" stroke-linecap="round">${[-11, 0, 11].map((v) => `<path d="M${v} -30 V-20 M${v} 20 V30 M-30 ${v} H-20 M20 ${v} H30"/>`).join("")}</g><rect x="-20" y="-20" width="40" height="40" rx="6" fill="#3d424b"/><circle cx="0" cy="0" r="7" fill="#86f4ff"/></svg>`;
 const ZZZ = `<svg viewBox="-60 -60 120 120"><g fill="none" stroke="#f6ecd2" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M-40 10 H-12 L-40 38 H-12"/><path d="M0 -18 H22 L0 4 H22"/><path d="M30 -46 H46 L30 -30 H46"/></g></svg>`;
 /** Actions worth a bubble (the button does something here that isn't obvious already). */
 const BUBBLE: Partial<Record<ButtonAction, true>> = {
@@ -116,11 +120,11 @@ interface CrewMesh {
   bean: Bean;
   carrying: ItemKind | null;
   box: number | null;
-  cargo: number | null;
   /** The ring's ink edge and glow (hidden with the ring). */
   edges: THREE.Mesh[];
   bubble: THREE.Sprite;
   badge: THREE.Sprite;
+  chip: THREE.Sprite;
   act: THREE.Sprite;
   actIcon: string;
   actK: number;
@@ -168,6 +172,10 @@ export class CrewView {
       const badge = picture(svgTexture(`<svg viewBox="-50 -50 100 100">${MISC.bot}</svg>`, 128), 0.55, 0);
       badge.position.set(-0.6, 2.45, 0);
       root.add(badge);
+      const chip = picture(svgTexture(CHIP, 96), 0.46, 0);
+      chip.position.set(-0.58, 2.25, 0);
+      chip.renderOrder = 7;
+      root.add(chip);
       const act = picture(actionTexture("hand"), 0.62, 0);
       act.position.set(0, 2.85, 0);
       act.renderOrder = 8;
@@ -178,7 +186,7 @@ export class CrewView {
       root.add(zzz);
       const trail = new Trail(c.color);
       this.group.add(root, trail.group);
-      this.list[i] = { root, bean, carrying: null, box: null, cargo: null, edges: [edge, halo], bubble, badge, act, actIcon: "", actK: 0, trail, robot, color: c.color, zzz, idle: 0, sleep: 0 };
+      this.list[i] = { root, bean, carrying: null, box: null, edges: [edge, halo], bubble, badge, chip, act, actIcon: "", actK: 0, trail, robot, color: c.color, zzz, idle: 0, sleep: 0 };
     });
     while (this.list.length > s.crew.length) { const m = this.list.pop()!; this.group.remove(m.root, m.trail.group); }
   }
@@ -187,8 +195,6 @@ export class CrewView {
   helpers = true;
   /** The model for a carried box (set by the main view from the boxes view). */
   boxModel: (id: number) => THREE.Object3D | null = () => null;
-  /** The model for a carried cargo crate (set by the main view from the cargo view). */
-  cargoModel: (id: number) => THREE.Object3D | null = () => null;
 
   update(s: GameState, t: number, dt: number, robots: (c: Crew) => boolean, minded: (c: Crew) => boolean) {
     this.ensure(s, robots);
@@ -225,14 +231,13 @@ export class CrewView {
       if (s.phase === "won") { b.hop = Math.max(0, Math.sin(t * 6 + i)) * 0.25; b.working = 0; }
       else b.hop = 0;
       // What's in hand: a box held up over the head, or a small thing in the mittens.
-      // (A cargo crate is held up the same way, from the cargo view.)
-      if (c.carryBox !== m.box || c.carryCargo !== m.cargo || (c.carryBox === null && c.carryCargo === null && c.carrying !== m.carrying)) {
+      // (Cargo crates are never carried: they ride the overhead rail, cargo.ts.)
+      if (c.carryBox !== m.box || (c.carryBox === null && c.carrying !== m.carrying)) {
         m.box = c.carryBox;
-        m.cargo = c.carryCargo;
         m.carrying = c.carrying;
-        const boxObj = c.carryBox !== null ? this.boxModel(c.carryBox) : c.carryCargo !== null ? this.cargoModel(c.carryCargo) : null;
+        const boxObj = c.carryBox !== null ? this.boxModel(c.carryBox) : null;
         b.carry(boxObj ?? (c.carrying ? carriedItem(c.carrying) : null));
-        if (boxObj) { boxObj.position.set(0, 1.42, 0.05); boxObj.scale.setScalar(c.carryBox !== null ? 0.85 : 1); }
+        if (boxObj) { boxObj.position.set(0, 1.42, 0.05); boxObj.scale.setScalar(0.85); }
       }
       b.update(t, dt);
       // Babble bubble after a Shout.
@@ -248,9 +253,15 @@ export class CrewView {
       const am = m.act.material as THREE.SpriteMaterial;
       am.opacity = m.actK;
       m.act.scale.setScalar(0.8 * (0.6 + m.actK * 0.4) * (ready ? 1 + Math.sin(t * 6) * 0.08 : 1));
-      m.act.position.y = (c.carryBox !== null || c.carryCargo !== null ? 3.4 : 2.75) + Math.sin(t * 3 + i) * 0.04;
+      m.act.position.y = (c.carryBox !== null ? 3.4 : 2.75) + Math.sin(t * 3 + i) * 0.04;
       // A person's character that a bot is minding (phone dropped).
-      (m.badge.material as THREE.SpriteMaterial).opacity = minded(c) ? 0.95 : 0;
+      const mind = minded(c);
+      (m.badge.material as THREE.SpriteMaterial).opacity = mind ? 0.95 : 0;
+      // Bot-driven (a seat a person can take): the chip badge, quiet; brighter at a station.
+      const cm = m.chip.material as THREE.SpriteMaterial;
+      const chipOn = c.byBot && !mind && s.phase !== "lobby" && s.phase !== "won" && s.phase !== "lost" && m.sleep < 0.3;
+      cm.opacity = damp(cm.opacity, chipOn ? (c.station ? 0.95 : 0.7) : 0, 6, dt);
+      m.chip.position.y = c.carryBox !== null ? 2.95 : 2.25;
       b.ring.visible = s.phase !== "won" && s.phase !== "lost";
       for (const e of m.edges) e.visible = b.ring.visible;
       m.root.visible = !(s.phase === "lost" && i < this.podded);

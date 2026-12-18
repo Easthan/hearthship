@@ -120,11 +120,13 @@ export class GameView {
     this.breakup = new BreakUp(this.ship.root, this.ship.inner, this.fx);
     this.world.add(this.journey.group, this.landmarks.group, this.places.group, this.hazards.group, this.outside.group, this.moth.root, this.front.mesh, this.fxWorld.group);
     // A module bolting on: sparks run along the seam, a clunk, a little shake.
-    this.ship.onBolt = (pts, color) => {
+    this.ship.onBolt = (pts, color, quiet) => {
       pts.forEach((p, i) => {
         this.fx.sparks(P(p.x, p.y, 0.5), i % 2 ? 0xffe2a0 : color, 14, 4);
         this.fx.burst({ x: X(p.x), y: 0.5, z: Z(p.y), n: 4, color: 0xd8d4cc, speed: 1.5, size: 0.5, life: 0.8, grow: 1, drag: 2, solid: true });
       });
+      // (The second room of a mirrored pair: its seam sparks, but one clunk and flash for the pair.)
+      if (quiet) return;
       const mid = pts[Math.floor(pts.length / 2)];
       if (mid) this.fx.pop(P(mid.x, mid.y, 0.8), 0xffffff, 2.6);
       this.shake(0.14);
@@ -136,7 +138,6 @@ export class GameView {
     this.things.handsOf = (crew) => this.crew.head(crew).add(new THREE.Vector3(0, -0.7, 0));
     this.crew.helpers = o.helpers !== false;
     this.crew.boxModel = (id) => this.boxes.carried.get(id) ?? null;
-    this.crew.cargoModel = (id) => this.cargo.model(id);
     this.hazards.fx = this.fxWorld;
     this.placeCamera(0, true);
   }
@@ -421,13 +422,16 @@ export class GameView {
         case "drift": fw.burst({ x: P(e.x, e.y).x, y: 0.5, z: P(e.x, e.y).z, n: 8, color: e.kind === "salvage" ? 0xb8d08a : 0xe8c890, speed: 2, size: 0.4, life: 1.2, drag: 1 }); break;
         case "reel": fw.sparks(P(e.x, e.y, 0.4), 0xffe2a0, 10, 3); break;
         case "cargoAboard": {
+          // In through the hatch and hooked onto the rail (cargo.ts reels it up off the deck).
           fx.pop(P(e.x, e.y, 0.8), e.kind === "ore" ? 0xffcf5a : e.kind === "loot" ? 0x7cc8ff : 0xb8d08a, 1.8);
           fx.burst({ x: X(e.x), y: 0.3, z: Z(e.y), n: 10, color: 0xd8d4cc, speed: 1.6, size: 0.4, life: 0.7, grow: 1, drag: 2.5, solid: true });
           break;
         }
         case "fed": {
-          // A crate into the Core: it flares orange (fuel) and green (power), and the fuel tank lights.
+          // A crate lowered off the rail into the Core: a puff out of the chute, a flare orange
+          // (fuel) and green (power), and the fuel tank lights.
           const c = P(SPOTS.core.x, SPOTS.core.y, 0.9);
+          fx.burst({ x: c.x, y: 1.15, z: c.z, n: 8, color: 0xd8d4cc, speed: 1.4, size: 0.42, life: 0.7, grow: 1.2, drag: 2.5, solid: true });
           fx.pop(c, 0xffb04a, 2.6);
           fx.sparks(c, 0xffb04a, 18, 4);
           fx.sparks(c, POWER_HEX.delivery, 12, 3);
@@ -657,8 +661,10 @@ export class GameView {
     let dist = fly + (busy - fly) * ak;
     const ph = s?.phase;
     if (!s || ph === "build" || ph === "launch") {
-      // The whole ship framed, refitting as it grows (a module bolts on: SHIP_BOX grows with it).
-      target = P(B.cx, B.cy + 10); dist = Math.max(30, B.h * 0.046, B.w * 0.031);
+      // The whole ship framed, refitting as it grows (a module bolts on: SHIP_BOX grows with it),
+      // and any room ghost being held out at an attach point (a stern engine, a pair of side rooms).
+      const F = this.ship.frame, fw = F.x1 - F.x0, fh = F.y1 - F.y0;
+      target = P((F.x0 + F.x1) / 2, (F.y0 + F.y1) / 2 - 8); dist = Math.max(30, fh * 0.049, fw * 0.032);
     }
     else if (ph === "lobby") { target = P(B.cx, B.cy - H * 0.22); dist = clamp(H * 0.062, 36, 60); } // the dream planet above
     else if (ph === "fork") { target = P(B.cx, B.y0 - H * 0.3); dist = fly * 1.15; } // lanes ahead and the ship below

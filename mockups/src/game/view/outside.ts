@@ -22,6 +22,12 @@ class Raider {
   private tip: THREE.MeshBasicMaterial;
   private flame: THREE.Mesh;
   private wobble: number;
+  /** Smoothed heading (a skiff turns, it doesn't snap), its bank into the turn, and 0..1 how hard
+   *  it's burning away (a patrol giving up: `leaveTo`). */
+  private yaw: number | null = null;
+  private bank = 0;
+  private leaving = 0;
+  private trail: THREE.Mesh;
   constructor(id: number) {
     this.wobble = rnd(id) * 10;
     const red = [0xb8402f, 0x9a3a5a, 0xa8602a][id % 3];
@@ -47,6 +53,11 @@ class Raider {
     this.flame.rotation.x = -Math.PI / 2;
     this.flame.position.set(0, 0, -1.35);
     b.add(this.flame);
+    // A long faint thrust trail behind it while it burns away.
+    this.trail = onLayer1(new THREE.Mesh(new THREE.ConeGeometry(0.16, 3.2, 10, 1, true), additive(0xffc27a, 0)));
+    this.trail.rotation.x = -Math.PI / 2;
+    this.trail.position.set(0, 0, -2.9);
+    b.add(this.trail);
     const barrel = mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.6, 8), toon(PAL.metalDark), 0, -0.05, 0.95);
     barrel.rotation.x = Math.PI / 2;
     b.add(barrel);
@@ -57,18 +68,30 @@ class Raider {
     this.root.add(b);
     this.root.scale.setScalar(1.5); // read from the couch
   }
-  update(e: Enemy, t: number) {
+  update(e: Enemy, t: number, dt: number) {
     this.root.position.copy(P(e.x, e.y, 0.4));
-    this.root.rotation.y = Math.atan2(Math.cos(e.facing), Math.sin(e.facing));
+    // Turn toward its heading at a skiff's rate, banking into the turn.
+    const want = Math.atan2(Math.cos(e.facing), Math.sin(e.facing));
+    if (this.yaw === null) this.yaw = want;
+    let d = want - this.yaw;
+    d = Math.atan2(Math.sin(d), Math.cos(d));
+    const turn = Math.max(-3.2 * dt, Math.min(3.2 * dt, d * (1 - Math.exp(-dt * 5))));
+    this.yaw += turn;
+    this.root.rotation.y = this.yaw;
+    this.bank = damp(this.bank, Math.max(-0.6, Math.min(0.6, -turn / Math.max(dt, 1e-3) * 0.22)), 4, dt);
+    // Giving up the chase: full burn away, a long trail.
+    this.leaving = damp(this.leaving, e.leaveTo && e.mode !== "chase" ? 1 : 0, 2, dt);
+    (this.trail.material as THREE.MeshBasicMaterial).opacity = this.leaving * (0.32 + Math.sin(t * 25 + this.wobble) * 0.05);
+    this.trail.visible = this.leaving > 0.02;
     // Tell: the cannon glows brighter and the nose dips for raiderAim seconds before a shot.
     const tell = e.aiming ? 1 - Math.max(0, e.fireIn) / T.raiderAim : 0;
     (this.barrelGlow.material as THREE.SpriteMaterial).opacity = tell > 0 ? 0.3 + tell * 0.7 + Math.sin(t * 30) * 0.1 * tell : 0;
     this.barrelGlow.scale.setScalar(0.8 + tell * 1.6);
     this.tip.color.setHex(tell > 0 ? 0xff8a5a : 0x3a2a26);
     this.body.rotation.x = tell * 0.25 + Math.sin(t * 2 + this.wobble) * 0.06;
-    this.body.rotation.z = Math.sin(t * 1.3 + this.wobble) * 0.12;
+    this.body.rotation.z = Math.sin(t * 1.3 + this.wobble) * 0.12 * (1 - this.leaving * 0.6) + this.bank;
     this.body.position.y = Math.sin(t * 1.7 + this.wobble) * 0.12;
-    this.flame.scale.set(1, 0.8 + Math.sin(t * 40 + this.wobble) * 0.2, 1);
+    this.flame.scale.set(1 + this.leaving * 0.35, (0.8 + Math.sin(t * 40 + this.wobble) * 0.2) * (1 + this.leaving * 0.9), 1 + this.leaving * 0.35);
     const hurt = Math.max(0, 1 - e.hurt * 8);
     this.hullMat.emissive.setRGB(hurt * 0.8, hurt * 0.7, hurt * 0.6);
   }
@@ -270,7 +293,7 @@ export class OutsideView {
 
   update(s: GameState, t: number, dt: number) {
     const byId = new Map(s.enemies.map((e) => [e.id, e]));
-    this.raiders.sync(s.enemies.filter((e) => e.kind === "raider").map((e) => e.id), (v, id) => v.update(byId.get(id)!, t));
+    this.raiders.sync(s.enemies.filter((e) => e.kind === "raider").map((e) => e.id), (v, id) => v.update(byId.get(id)!, t, dt));
     // Larvae use negative keys so the factory knows which look to build.
     this.leeches.sync(s.enemies.filter((e) => e.kind !== "raider").map((e) => (e.kind === "larva" ? -e.id : e.id)),
       (v, key) => v.update(byId.get(Math.abs(key))!, s, t, dt));
