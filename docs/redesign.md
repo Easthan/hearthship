@@ -9,8 +9,9 @@ at the top of [design.md](design.md); this file is the plan for the rebuild.
 
 ## The loop, version 2
 
-**A run** is a string of star systems, about 6–8 minutes each in the slice, with a build break in
-between. The Devourer is behind you the whole way.
+**A run** is a string of many short star systems, about 2 minutes each, with a build break in between.
+A whole run is about 15–20 minutes (Ethan, 18 Dec: more short stretches, not fewer long ones). The
+Devourer is behind you the whole way.
 
 ### 1. Build break (between systems), like PlateUp's night
 - Untimed, calm. Ends when everyone is Ready.
@@ -101,3 +102,4 @@ between. The Devourer is behind you the whole way.
   fun first; variety doesn't rescue dull mechanics.
 - **Difficulty:** not easy. It should take constant effort, or it gets boring. Never brutal or unfair.
 - **Ship growth:** free-form (for now).
+- **Run length (decided 18 Dec):** more 2-minute stretches, not fewer 6–8 minute ones.
