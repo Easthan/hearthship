@@ -17,7 +17,7 @@ import { contextOf } from "./sim/crew.ts";
 import type { Act } from "./sim/crew.ts";
 import { gunWork } from "./sim/director.ts";
 import { hatchPoint, hatchWork } from "./sim/ferry.ts";
-import { HULL_REACH, NEIGHBORS4, SHIP_CENTER, hullGap, tileAt, tileCenter, tileOpen, toShip, wallSpot } from "./sim/grid.ts";
+import { HULL_REACH, NEIGHBORS4, SHIP_CENTER, TILE, hullGap, tileAt, tileCenter, tileOpen, toShip, wallSpot } from "./sim/grid.ts";
 import { cruiseVel } from "./sim/flight.ts";
 import { suggestAttach } from "./sim/hull.ts";
 import { navStep, pathLength } from "./sim/nav.ts";
@@ -54,7 +54,7 @@ export interface BotProfile {
 
 export const PROFILES: Record<BotLevel, BotProfile> = {
   toddler: { reaction: 1.5, aimErr: 0.4, dodge: 0.3, noise: 30, random: 0.5, timesSurges: 0, pilot: 0.2, flee: 3, shop: "random" },
-  easy: { reaction: 1.0, aimErr: 0.25, dodge: 0.55, noise: 14, random: 0.05, timesSurges: 0.2, pilot: 0.55, flee: 5, shop: "random" },
+  easy: { reaction: 0.8, aimErr: 0.22, dodge: 0.7, noise: 14, random: 0.05, timesSurges: 0.35, pilot: 0.65, flee: 5, shop: "random" },
   normal: { reaction: 0.45, aimErr: 0.1, dodge: 0.78, noise: 6, random: 0, timesSurges: 0.6, pilot: 0.85, flee: 7, shop: "value" },
   hard: { reaction: 0.3, aimErr: 0.05, dodge: 0.93, noise: 5, random: 0, timesSurges: 0.95, pilot: 1, flee: 8, shop: "value" },
 };
@@ -127,7 +127,8 @@ export function teamInputs(s: GameState, team: Team, dt = T.dt): Input[] {
   const out: Input[] = [];
   team.claims.clear();
   for (const b of team.brains) team.claims.set(keyOf(b.task), b.crew);
-  for (const b of team.brains) out[b.crew] = botInput(s, b, team, dt);
+  // (Marked as a bot's: a person can take a station from it, whatever its `control`.)
+  for (const b of team.brains) out[b.crew] = { ...botInput(s, b, team, dt), bot: true };
   return out;
 }
 
@@ -207,8 +208,8 @@ function candidates(s: GameState, c: Crew, b: Brain, team: Team): [Task, number]
   const out: [Task, number][] = [];
   const m = s.moth, ship = s.ship;
   if (c.carryBox !== null) return [[{ k: "place" }, 100]];
+  // (Cargo rides the overhead rail to the Core by itself: nothing to haul.)
   if (c.carryCargo !== null) out.push([{ k: "cargo", id: -1 }, 70]);
-  else if (!c.carrying) for (const x of s.cargo) if (x.carriedBy === null) out.push([{ k: "cargo", id: x.id }, 44]);
 
   // The jump: be at the lever as the ship reaches the beacon (or right away if it's open).
   const sysJ = s.system;
@@ -486,14 +487,21 @@ function dropHere(s: GameState, b: Brain, c: Crew, dt: number): Input {
   return press;
 }
 
-/** A spot to wait at, out of the way, near the middle of things (one per crew member). */
+/** A spot to wait at, out of the way (one per crew member, both halves of the ship): the open
+ *  floor tile nearest a per-crew anchor round the ship's middle, away from things' use spots. */
 function waitSpot(s: GameState, c: Crew): Vec {
-  const spots = [[3, 9], [5, 9], [3, 6], [5, 6], [2, 10], [6, 10], [3, 3], [5, 3]];
-  for (let k = 0; k < spots.length; k++) {
-    const [tx, ty] = spots[(c.id + k) % spots.length];
-    if (tileOpen(s, tx, ty)) return tileCenter(tx, ty);
+  const side = c.id % 2 ? 1 : -1, row = Math.floor(c.id / 2) - 1.5;
+  const ax = SHIP_CENTER.x + side * TILE * 1.6, ay = SHIP_CENTER.y + row * TILE * 1.2;
+  let best: Vec = { x: c.x, y: c.y }, bd = Infinity;
+  const me = tileAt(c.x, c.y);
+  for (let ty = me.ty - 8; ty <= me.ty + 8; ty++) for (let tx = me.tx - 8; tx <= me.tx + 8; tx++) {
+    if (!tileOpen(s, tx, ty)) continue;
+    const p = tileCenter(tx, ty);
+    if (s.things.some((t) => Math.hypot(t.ax - p.x, t.ay - p.y) < TILE * 0.7)) continue;
+    const d = Math.hypot(p.x - ax, p.y - ay) + s.crew.filter((o) => o.id !== c.id && Math.hypot(o.x - p.x, o.y - p.y) < 30).length * 80;
+    if (d < bd) { bd = d; best = p; }
   }
-  return { x: c.x, y: c.y };
+  return best;
 }
 
 // ------------------------------------------------------------------ placing a carried box
@@ -904,14 +912,16 @@ export type SkipTarget = "build" | "system1" | "break" | "system2" | "port" | "b
 
 /**
  * Fast-forward a game to a point in the run with bots playing every seat (people's seats too),
- * for reviewing the TV. Returns false if the run ended first. Deterministic for a given seed.
+ * for reviewing the TV. Hard bots fly it, and the hull never drops below 40% on the way (it's a
+ * review tool: a skip never loses, whatever the crew size or ?level). Returns false if the run
+ * ended first anyway. Deterministic for a given seed.
  *   build   the starter-kit build break         system1  just arrived in system 1
  *   break   the build break after system 1      system2  just arrived in system 2
  *   port    the port (a build break)            boss     just arrived in the Moth's system
  *   moth    the Moth has just arrived
  */
 export function skipTo(s: GameState, where: SkipTarget, seed = 1, maxSeconds = 1200): boolean {
-  const team = makeTeam(s, seed, s.crew.map((c) => c.id), "normal");
+  const team = makeTeam(s, seed, s.crew.map((c) => c.id), "hard");
   if (s.phase === "lobby") {
     // (Avoid importing flow.ts here: hold the button for the lobby's start instead.)
     for (let i = 0; i < 100 && s.phase === "lobby"; i++) step(s, s.crew.map(() => press));
@@ -929,10 +939,30 @@ export function skipTo(s: GameState, where: SkipTarget, seed = 1, maxSeconds = 1
       case "moth": return ph === "system" && !!s.moth?.here;
     }
   };
+  let bestD = -Infinity, stuckFor = 0, sysNode = -1;
   for (let i = 0; i < maxSeconds * 60; i++) {
     if (done()) return true;
     if (s.phase === "won" || s.phase === "lost") return false;
     step(s, teamInputs(s, team));
+    // (Wedged somewhere for 20 s, say between two giant rocks: hop ahead down the lane.)
+    if (s.phase === "system" && s.system && s.stop) {
+      if (s.stop.node !== sysNode) { sysNode = s.stop.node; bestD = -Infinity; stuckFor = 0; }
+      const d = onRoute(s.system, s.ship.pos.x, s.ship.pos.y).d;
+      if (d > bestD + 40) { bestD = d; stuckFor = 0; } else stuckFor += 1 / 60;
+      if (stuckFor > 20) {
+        const at = besideRoute(s.system, Math.min(s.system.route.length - 300, bestD + 700), 0);
+        s.ship.pos = { x: at.x, y: at.y };
+        s.ship.vel = { x: 0, y: 0 };
+        bestD += 700; stuckFor = 0;
+      }
+    }
+    if (s.ship.hull > 0 && s.ship.hull < s.ship.maxHull * 0.4) s.ship.hull = Math.ceil(s.ship.maxHull * 0.4);
+    // (...and the Devourer never quite catches a skip.)
+    const sys = s.system;
+    if (sys && s.phase === "system") {
+      const ahead = s.ship.pos.x * sys.front.nx + s.ship.pos.y * sys.front.ny - sys.front.edge;
+      if (ahead < 4 * sys.front.speed) sys.front.edge -= 4 * sys.front.speed - ahead;
+    }
   }
   return done();
 }

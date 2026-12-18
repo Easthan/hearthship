@@ -5,14 +5,15 @@
 // - drop a passenger off at the planet they point to (Delivery power, a tip),
 // - cut a crate loose from a derelict alongside (it comes aboard as cargo),
 // - and with nothing in reach, fire the grapple at a piece further out and reel it in.
-// Ore, salvage and loot come aboard as CARGO crates (GameState.cargo) just inside the hatch: carry
-// them to the Core and feed them in (crew.ts). Passengers get hungry again now and then.
+// Ore, salvage and loot come aboard as CARGO crates (GameState.cargo): they hook onto the overhead
+// cargo rail inside the hatch and ride to the Core by themselves (no floor clutter, no hauling).
+// Passengers get hungry again now and then.
 // Passengers sit on a bunk (or stand near the hatch), want a snack if there's a shelf, then want
 // to go to their planet. Nothing here can fail: grumpy passengers just tip less.
 // Flotsam is WORLD FRAME; hatches, passengers and beads are SHIP FRAME.
 
 import { makeOffers, putOnPad, thingsOf } from "./build.ts";
-import { GRID_H, GRID_W, HULL_REACH, SHIP_CENTER, TILE, clearOfHull, idx, nearestWalkable, tileAt, tileCenter, tileKind, tileOpen, toShip, toWorld } from "./grid.ts";
+import { GRID_H, GRID_W, HULL_REACH, SHIP_CENTER, TILE, clearOfHull, idx, tileAt, tileCenter, tileKind, tileOpen, toShip, toWorld } from "./grid.ts";
 import { salvageModule } from "./hull.ts";
 import { navStep } from "./nav.ts";
 import { finishPlace, markActive } from "./places.ts";
@@ -85,22 +86,38 @@ export function hatchWork(s: GameState, h: Thing): HatchWork | null {
   return far ? { kind: "reel", hold: Infinity, piece: far.id } : null;
 }
 
-/** A cargo crate lands on the floor just inside a hatch (if there's room for more). */
-export function cargoAboard(s: GameState, kind: Cargo["kind"], h: Thing): Cargo | null {
-  if (s.cargo.filter((c) => c.carriedBy === null).length >= T.cargoCap(s.crew.length)) return null;
-  // A step inside the hatch (not on the spot where you stand to work it), spread out.
-  const n = s.cargo.filter((c) => c.carriedBy === null && Math.hypot(c.x - h.ax, c.y - h.ay) < TILE * 2).length;
-  const a = h.facing + Math.PI + [0, 0.7, -0.7, 0.35, -0.35][n % 5];
-  const k = TILE * (1 + 0.35 * Math.floor(n / 5));
-  const at = clearSpot(s, h.ax + Math.cos(a) * k, h.ay + Math.sin(a) * k);
-  const c: Cargo = { id: s.nextId++, kind, x: at.x, y: at.y, carriedBy: null, look: int(s, 1, 0x7fffffff) };
+/**
+ * A cargo crate caught through a hatch hooks onto the overhead cargo rail just inside it and rides
+ * to the Core by itself (updateCargo): no crates on the floor, no hauling. The catch is the work.
+ */
+export function cargoAboard(s: GameState, kind: Cargo["kind"], h: Thing, by = -1): Cargo | null {
+  const core = s.things.find((t) => t.kind === "core");
+  const to = core ? { x: core.x, y: core.y } : { x: h.ax, y: h.ay };
+  const c: Cargo = {
+    id: s.nextId++, kind, x: h.ax, y: h.ay, carriedBy: null, look: int(s, 1, 0x7fffffff),
+    ride: 0, fromX: h.ax, fromY: h.ay, toX: to.x, toY: to.y, by,
+  };
   s.cargo.push(c);
   s.events.push({ type: "cargoAboard", cargo: c.id, kind, x: c.x, y: c.y });
   return c;
 }
-function clearSpot(s: GameState, x: number, y: number): Vec {
-  const t = tileAt(x, y);
-  return tileOpen(s, t.tx, t.ty) ? { x, y } : nearestWalkable(s, x, y);
+
+/** Crates ride the rail to the Core and drop in: Delivery power (for whoever caught it) and fuel. */
+export function updateCargo(s: GameState, dt: number) {
+  if (!s.cargo.length) return;
+  const sl = s.log.systems[s.log.systems.length - 1];
+  for (const c of s.cargo) {
+    const len = Math.max(TILE, Math.hypot(c.toX - c.fromX, c.toY - c.fromY));
+    c.ride = Math.min(1, c.ride + (dt * T.railSpeed) / len);
+    c.x = c.fromX + (c.toX - c.fromX) * c.ride;
+    c.y = c.fromY + (c.toY - c.fromY) * c.ride;
+    if (c.ride < 1) continue;
+    addBead(s, "delivery", c.by, c.toX, c.toY, T.cargoPower);
+    s.ship.fuel = Math.min(T.fuelMax, s.ship.fuel + T.cargoFuel);
+    if (sl && s.phase === "system") sl.fed++;
+    s.events.push({ type: "fed", crew: c.by, x: c.toX, y: c.toY });
+  }
+  s.cargo = s.cargo.filter((c) => c.ride < 1);
 }
 
 /** The helm is holding the ship steady while someone works the hatch (a two-person moment). */
@@ -122,7 +139,7 @@ export function doHatch(s: GameState, h: Thing, by: number, w: HatchWork) {
       sp.caught++;
       sp.progress = sp.caught / Math.max(1, sp.count);
       addBead(s, "catch", by, h.ax, h.ay, T.cargoCatch);
-      cargoAboard(s, sp.crate, h);
+      cargoAboard(s, sp.crate, h, by);
       if (sp.caught >= sp.count) finishDerelict(s);
       return;
     }
@@ -204,7 +221,7 @@ function catchPiece(s: GameState, f: Flotsam, by: number, h: Thing) {
   // Core); loose junk is worth a little less than a place's pieces.
   const cargo = f.kind === "ore" || f.kind === "salvage" || f.kind === "loot";
   addBead(s, "catch", by, h.ax, h.ay, cargo ? T.cargoCatch : f.place < 0 ? T.looseCatch : T.value.catch);
-  if (cargo) cargoAboard(s, f.kind as Cargo["kind"], h);
+  if (cargo) cargoAboard(s, f.kind as Cargo["kind"], h, by);
   s.log.catches++;
   const c = s.crew[by];
   if (c) c.stats.catches++;

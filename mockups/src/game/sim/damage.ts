@@ -23,9 +23,18 @@ export function hurt(s: GameState, dmg: number, x: number, y: number, source: Da
   if (!silent) {
     s.ship.streak = 0;
     s.log.hitsTaken++;
+    // The trouble budget: a running average of hits per minute (director.ts decays it).
+    s.director.trouble += 60 / T.troubleWindow;
+    if (sl) { sl.hits = (sl.hits ?? 0) + 1; if (s.stop && s.stop.t < 60) sl.early = (sl.early ?? 0) + 1; }
     s.events.push({ type: "hit", x, y, damage: dmg, source });
   }
 }
+
+/** Room for more trouble from outside (raiders' shots, meteors, patrols, strays)? The trouble
+ *  budget: hull hits per minute lately under the crew's cap. */
+export const troubleRoom = (s: GameState) => s.director.trouble < s.director.troubleCap * 0.8
+  // (System 1's first minute is calm: no trouble at all.)
+  && !(s.stop?.index === 1 && s.stop.t < T.calmFirst);
 
 /**
  * Something hits the hull at ship-frame (x, y): lose `dmg` hull, and maybe one small problem

@@ -14,6 +14,7 @@
 
 import { int, pick, seedRng, shuffle } from "./rng.ts";
 import type { Biome, ConditionKind, FlavourKind, GearKind, PlaceKind, RouteShape, RunFlavour, SetpieceKind } from "./types.ts";
+import { CONDITION_KINDS } from "./types.ts";
 
 export const BIOMES: readonly Biome[] = ["dustbelt", "icefield", "glowreef", "emberdrift"];
 export const FLAVOURS: readonly FlavourKind[] = ["frontier", "boneyard", "wilds", "tradelanes", "raiderreach", "squalls"];
@@ -69,6 +70,7 @@ export function dealSetpieces(seed: number, flavour: RunFlavour): SetpieceKind[]
 export function pickCondition(h: { rng: number }, flavour: RunFlavour, gentle: boolean, avoid: ConditionKind[] = []): ConditionKind {
   let pool = flavour.conditions.filter((c) => (!gentle || GENTLE.includes(c)) && !avoid.includes(c));
   if (!pool.length) pool = (gentle ? GENTLE : flavour.conditions).filter((c) => !avoid.includes(c));
+  if (!pool.length) pool = (gentle ? GENTLE : CONDITION_KINDS).filter((c) => !avoid.includes(c));
   if (!pool.length) return "clear";
   return pick(h, pool);
 }

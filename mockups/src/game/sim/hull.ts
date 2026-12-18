@@ -51,7 +51,7 @@ function keyOf(rows: readonly string[]) {
  * its own silhouette from the floor plan itself:
  *   dart    a long tapered nose, swept shoulders, a stepped stern with an engine stub
  *   barge   boxy with cut corners, one or two side sponsons (bulges), a stepped stern
- *   round   an egg: rounded nose and stern, widest a little behind the middle
+ *   round   an egg: rounded nose and stern, widest a little behind the middle (7+ wide)
  *   hauler  a narrow cockpit, angled shoulders, a wide hold, cargo pods at the stern
  *   winged  a slim body with swept wings amidships (and tail fins on some)
  * Always symmetric about the power line, so the floor stays one piece; every row at least 3
@@ -61,7 +61,8 @@ export function makeHull(seed: number, crew: number): Hull {
   const r = rngOf(seed);
   const style = HULL_STYLES[Math.floor(r() * HULL_STYLES.length)];
   const big = crew >= 6, mid = crew >= 4;
-  const iw = big ? 9 : mid ? 7 : r() < 0.35 ? 5 : 7;
+  let iw = big ? 9 : mid ? 7 : r() < 0.35 ? 5 : 7;
+  if (style === "round") iw = Math.max(7, iw); // (an egg needs the width to round off)
   const R = (big ? 13 : mid ? 12 : 10) + (r() < 0.5 ? 1 : 0);
   const L = mid ? 4 : 3; // part slots on the main line
   const max = (iw - 1) / 2;
@@ -112,8 +113,12 @@ function profile(style: HullStyle, R: number, max: number, r: () => number): num
       break;
     }
     case "round": {
-      const mid = R * (0.5 + r() * 0.1) - 0.5, half = R / 2 + 0.4;
-      for (let i = 0; i < R; i++) w[i] = Math.round(max * Math.sqrt(Math.max(0, 1 - ((i - mid) / half) ** 2)) + 0.35);
+      // An egg: a rounded nose, widest a little behind the middle, a rounder, shorter stern.
+      const at = 0.56 + r() * 0.06;
+      for (let i = 0; i < R; i++) {
+        const t = i / (R - 1), k = (t - at) / (t < at ? at + 0.06 : 1 - at + 0.06);
+        w[i] = Math.min(max, Math.round(max * Math.sqrt(Math.max(0, 1 - k * k)) + 0.2));
+      }
       break;
     }
     case "hauler": {
@@ -140,79 +145,107 @@ function profile(style: HullStyle, R: number, max: number, r: () => number): num
 
 // ------------------------------------------------------------------ attach points
 
+/** Module kinds that bolt on at the stern (on the spine), and as mirrored side rooms. */
+export const STERN_KINDS: readonly ModuleKind[] = ["engine"];
+export const SIDE_KINDS: readonly ModuleKind[] = ["deck", "gunBay", "hatchBay", "hold", "lounge", "mast"];
+
 /**
- * Where a module can bolt on: straight runs of side wall 3 tiles long (a 2 x 3 room outside
- * them), or of stern wall 3 tiles wide (a 3 x 2 room below). Recomputed whenever the ship
- * changes; `ok` is false while something on the hull is in the way (a gun or hatch on the wall
- * that would open up or be covered, or a thing that would cut the floor off).
+ * Where a module can bolt on, so the ship stays a real ship (critic v3 §5):
+ * - the STERN, on the spine: a 5 x 4 room below the stern wall, centered on the power line
+ *   (engines only; another engine can go on below an engine);
+ * - the SIDES, amidships, in MIRRORED PAIRS: a 4 x 5 room outside a straight 3-row run of the
+ *   hull's own body wall (not a wing, fin, sponson or pod, which stay as they are; not the nose
+ *   or the stern rows), at the same rows on both sides. Bolting a room onto either bolts its
+ *   twin onto the other.
+ * Recomputed whenever the ship changes; `ok` is false while something on the hull is in the way
+ * (a gun or hatch on a wall that would open up or be covered, or a thing that would cut the
+ * floor off), on either side of a pair.
  */
 export function findAttach(s: GameState): AttachPoint[] {
   const rows = s.hull.rows;
   const ch = (tx: number, ty: number) => (tx >= 0 && ty >= 0 && tx < GRID_W && ty < GRID_H ? rows[ty][tx] : "#");
   const kind = (tx: number, ty: number) => (ch(tx, ty) === "#" ? "out" : tileOfChar(ch(tx, ty)));
   const floorish = (tx: number, ty: number) => isFloor(kind(tx, ty) as never);
+  const cx = Math.floor(GRID_W / 2);
+  // The original hull (modules' rooms left out): its rows and body half-width.
+  const inModule = (tx: number, ty: number) => s.hull.modules.some((m) => tx >= m.tx && tx < m.tx + m.w && ty >= m.ty && ty < m.ty + m.h
+    && !m.door.some((d) => d.tx === tx && d.ty === ty));
+  const half: number[] = new Array(GRID_H).fill(-1);
+  for (let ty = 0; ty < GRID_H; ty++) {
+    if (!floorish(cx, ty) || inModule(cx, ty)) continue;
+    let k = 0;
+    while (floorish(cx + k + 1, ty) && !inModule(cx + k + 1, ty) && !s.hull.modules.some((m) => m.door.some((d) => d.tx === cx + k + 1 && d.ty === ty))) k++;
+    half[ty] = k;
+  }
+  const bodyRows = half.map((h, ty) => (h >= 0 ? ty : -1)).filter((ty) => ty >= 0);
+  const nose = bodyRows.length ? bodyRows[0] : 0, stern = bodyRows.length ? bodyRows[bodyRows.length - 1] : GRID_H - 1;
+  const counts = new Map<number, number>();
+  for (const ty of bodyRows) counts.set(half[ty], (counts.get(half[ty]) ?? 0) + 1);
+  let body = 0, bc = -1;
+  for (const [h, c] of counts) if (c > bc || (c === bc && h > body)) { body = h; bc = c; }
+
   const out: AttachPoint[] = [];
   const add = (side: AttachPoint["side"], tx: number, ty: number, w: number, h: number, door: { tx: number; ty: number }[]) => {
     const rot = side === "right" ? 0 : side === "stern" ? Math.PI / 2 : Math.PI;
     const mx = door.reduce((a, d) => a + tileCenter(d.tx, d.ty).x, 0) / door.length, my = door.reduce((a, d) => a + tileCenter(d.tx, d.ty).y, 0) / door.length;
-    out.push({ id: out.length, side, tx, ty, w, h, rot, door, x: mx, y: my, ok: true, why: "" });
+    const a: AttachPoint = { id: out.length, side, tx, ty, w, h, rot, door, x: mx, y: my, ok: true, why: "",
+      kinds: [...(side === "stern" ? STERN_KINDS : SIDE_KINDS)], mirror: -1 };
+    out.push(a);
+    return a;
   };
-  // Sides: rect 4 wide x 5 tall sharing the hull's wall column.
-  for (const side of ["left", "right"] as const) {
-    let last = -99;
-    for (let t0 = 0; t0 + 4 < GRID_H; t0++) {
-      if (t0 < last + 4) continue;
-      const inner = [t0 + 1, t0 + 2, t0 + 3];
-      const edge = inner.map((ty) => {
-        if (side === "right") { for (let tx = GRID_W - 1; tx >= 0; tx--) if (kind(tx, ty) !== "space") return tx; }
-        else { for (let tx = 0; tx < GRID_W; tx++) if (kind(tx, ty) !== "space") return tx; }
-        return -1;
-      });
-      const wx = edge[0];
-      if (wx < 0 || edge.some((e) => e !== wx)) continue;
-      const dir = side === "right" ? 1 : -1;
-      if (inner.some((ty) => kind(wx, ty) !== "wall" || !floorish(wx - dir, ty))) continue;
-      let fits = true;
-      for (let ty = t0; ty <= t0 + 4 && fits; ty++) for (let k = 1; k <= 3; k++) {
-        const c = kind(wx + dir * k, ty);
-        const ring = ty === t0 || ty === t0 + 4 || k === 3;
-        if (c === "out" || (ring ? c !== "space" && c !== "wall" : c !== "space")) { fits = false; break; }
-      }
-      if (!fits || kind(wx, t0) === "out" || kind(wx, t0 + 4) === "out") continue;
-      add(side, side === "right" ? wx : wx - 3, t0, 4, 5, inner.map((ty) => ({ tx: wx, ty })));
-      last = t0;
+  // A side room's spot (rect 4 wide x 5 tall sharing the body wall column), or null.
+  const sideAt = (side: "left" | "right", t0: number) => {
+    const inner = [t0 + 1, t0 + 2, t0 + 3];
+    // Amidships: clear of the nose's first two rows and the stern's last row.
+    if (inner[0] < nose + 2 || inner[2] > stern - 1) return null;
+    const dir = side === "right" ? 1 : -1;
+    // (The body's width or a tile in from it: never a wider wing, fin, sponson or pod row.)
+    const h0 = half[inner[1]];
+    if (h0 > body || h0 < body - 1) return null;
+    const wx = cx + dir * (h0 + 1);
+    // The hull's own body wall (not a wing, fin, sponson or pod), straight for three rows.
+    if (inner.some((ty) => half[ty] !== h0 || kind(wx, ty) !== "wall" || !floorish(wx - dir, ty))) return null;
+    for (let ty = t0; ty <= t0 + 4; ty++) for (let k = 1; k <= 3; k++) {
+      const c = kind(wx + dir * k, ty);
+      const ring = ty === t0 || ty === t0 + 4 || k === 3;
+      if (c === "out" || (ring ? c !== "space" && c !== "wall" : c !== "space")) return null;
     }
+    if (kind(wx, t0) === "out" || kind(wx, t0 + 4) === "out") return null;
+    return { tx: side === "right" ? wx : wx - 3, door: inner.map((ty) => ({ tx: wx, ty })) };
+  };
+  // Sides: mirrored pairs.
+  let last = -99;
+  for (let t0 = 0; t0 + 4 < GRID_H; t0++) {
+    if (t0 < last + 4) continue;
+    const L = sideAt("left", t0), R = sideAt("right", t0);
+    if (!L || !R) continue;
+    const a = add("left", L.tx, t0, 4, 5, L.door), b = add("right", R.tx, t0, 4, 5, R.door);
+    a.mirror = b.id; b.mirror = a.id;
+    last = t0;
   }
-  // Stern: rect 5 wide x 4 tall sharing the hull's bottom wall row.
+  // Stern: on the spine (rect 5 wide x 4 tall sharing the bottom wall row under the power line).
   {
-    let last = -99;
-    for (let t0 = 0; t0 + 4 < GRID_W; t0++) {
-      if (t0 < last + 4) continue;
-      const inner = [t0 + 1, t0 + 2, t0 + 3];
-      const edge = inner.map((tx) => { for (let ty = GRID_H - 1; ty >= 0; ty--) if (kind(tx, ty) !== "space") return ty; return -1; });
-      const wy = edge[0];
-      if (wy < 0 || edge.some((e) => e !== wy)) continue;
-      if (inner.some((tx) => kind(tx, wy) !== "wall" || !floorish(tx, wy - 1))) continue;
-      let fits = true;
-      for (let tx = t0; tx <= t0 + 4 && fits; tx++) for (let k = 1; k <= 3; k++) {
-        const c = kind(tx, wy + k);
-        const ring = tx === t0 || tx === t0 + 4 || k === 3;
-        if (c === "out" || (ring ? c !== "space" && c !== "wall" : c !== "space")) { fits = false; break; }
-      }
-      if (!fits) continue;
-      add("stern", t0, wy, 5, 4, inner.map((tx) => ({ tx, ty: wy })));
-      last = t0;
+    const t0 = cx - 2, inner = [cx - 1, cx, cx + 1];
+    const edge = inner.map((tx) => { for (let ty = GRID_H - 1; ty >= 0; ty--) if (kind(tx, ty) !== "space") return ty; return -1; });
+    const wy = edge[0];
+    let fits = wy >= 0 && edge.every((e) => e === wy) && inner.every((tx) => kind(tx, wy) === "wall" && floorish(tx, wy - 1));
+    for (let tx = t0; tx <= t0 + 4 && fits; tx++) for (let k = 1; k <= 3; k++) {
+      const c = kind(tx, wy + k);
+      const ring = tx === t0 || tx === t0 + 4 || k === 3;
+      if (c === "out" || (ring ? c !== "space" && c !== "wall" : c !== "space")) { fits = false; break; }
     }
+    if (fits) add("stern", t0, wy, 5, 4, inner.map((tx) => ({ tx, ty: wy })));
   }
   for (const a of out) {
-    const why = blockedWhy(s, a);
+    const why = blockedWhy(s, a.mirror !== undefined && a.mirror >= 0 ? [a, out[a.mirror]] : [a]);
     a.ok = why === ""; a.why = why;
   }
   return out;
 }
 
-/** The plan with a module merged in at an attach point (`slot`: the module's part-slot char). */
-function merged(rows: readonly string[], a: AttachPoint, slotCh: string, variant: number): { rows: string[]; tiles: { tx: number; ty: number }[]; slot: { tx: number; ty: number } } {
+/** The plan with a module merged in at an attach point (`slotCh`: the module's part-slot char,
+ *  or null for a twin, which shares its pair's slot). */
+function merged(rows: readonly string[], a: AttachPoint, slotCh: string | null, variant: number): { rows: string[]; tiles: { tx: number; ty: number }[]; slot: { tx: number; ty: number } } {
   const g = rows.map((r) => [...r]);
   const tiles: { tx: number; ty: number }[] = [];
   for (let ty = a.ty; ty < a.ty + a.h; ty++) for (let tx = a.tx; tx < a.tx + a.w; tx++) {
@@ -225,15 +258,17 @@ function merged(rows: readonly string[], a: AttachPoint, slotCh: string, variant
   const outer = tiles.filter((t) => (a.side === "right" ? t.tx === a.tx + a.w - 2 : a.side === "left" ? t.tx === a.tx + 1 : t.ty === a.ty + a.h - 2));
   const innerT = tiles.filter((t) => !outer.includes(t));
   const slot = variant === 2 && innerT.length ? innerT[Math.floor(innerT.length / 2)] : variant === 1 ? outer[outer.length - 1] : outer[0];
-  g[slot.ty][slot.tx] = slotCh;
+  if (slotCh !== null) g[slot.ty][slot.tx] = slotCh;
   return { rows: g.map((r) => r.join("")), tiles, slot };
 }
 
-/** Why a module can't bolt on here right now ("" if it can). */
-function blockedWhy(s: GameState, a: AttachPoint): AttachPoint["why"] {
+/** Why a module (or a mirrored pair) can't bolt on here right now ("" if it can). */
+function blockedWhy(s: GameState, pts: AttachPoint[]): AttachPoint["why"] {
   // A gun or hatch on a wall tile that opens up, or whose outside gets covered.
-  const trial = merged(s.hull.rows, a, "9", 0);
-  loadPlan(trial.rows, "trial");
+  let rows: readonly string[] = s.hull.rows;
+  const tiles: { tx: number; ty: number }[] = [];
+  for (const a of pts) { const m = merged(rows, a, a === pts[0] ? "9" : null, 0); rows = m.rows; tiles.push(...m.tiles); }
+  loadPlan(rows, "trial");
   let why: AttachPoint["why"] = "";
   for (const t of s.things) {
     if (!isWallKind(t.kind)) continue;
@@ -243,11 +278,14 @@ function blockedWhy(s: GameState, a: AttachPoint): AttachPoint["why"] {
   if (!why) {
     // Everything still reachable on foot (a crate in the doorway would cut the room off).
     const seen = reachableTiles(s.blocked, HELM_SEAT.tx, HELM_SEAT.ty);
-    for (const t of trial.tiles) if (!seen[idx(t.tx, t.ty)]) { why = "doorway"; break; }
+    for (const t of tiles) if (!seen[idx(t.tx, t.ty)]) { why = "doorway"; break; }
   }
   useHull(s);
   return why;
 }
+
+/** Does a module of this kind belong at this attach point? */
+export const fitsKind = (a: AttachPoint, kind: ModuleKind) => !a.kinds || a.kinds.includes(kind);
 
 /** Recompute the attach points (call when the plan or the things change). */
 export function refreshAttach(s: GameState) {
@@ -263,27 +301,46 @@ export const freeAttach = (s: GameState) => s.hull.attach.filter((a) => a.ok).le
  */
 export function attachModule(s: GameState, attachId: number, kind: ModuleKind, look: number, variant: number): ShipModule | null {
   const a = s.hull.attach.find((x) => x.id === attachId);
-  if (!a || !a.ok) return null;
-  const n = s.hull.modules.length;
-  const m = merged(s.hull.rows, a, String.fromCharCode(49 + Math.min(8, n)), variant);
+  if (!a || !a.ok || !fitsKind(a, kind)) return null;
+  const twinAt = a.mirror !== undefined && a.mirror >= 0 ? s.hull.attach.find((x) => x.id === a.mirror) ?? null : null;
+  // (Part slots: one per module, or per mirrored pair.)
+  const n = new Set(s.hull.modules.map((m) => `${m.slot.tx},${m.slot.ty}`)).size;
+  // The pair's first room is the left one (its slot is the pair's).
+  const first = twinAt && twinAt.side === "left" ? twinAt : a, second = first === a ? twinAt : a;
+  const m = merged(s.hull.rows, first, String.fromCharCode(49 + Math.min(8, n)), variant);
   const mod: ShipModule = {
-    id: s.nextId++, kind, look, variant, side: a.side, tx: a.tx, ty: a.ty, w: a.w, h: a.h, rot: a.rot,
-    door: a.door.map((d) => ({ ...d })), tiles: m.tiles, slot: m.slot,
+    id: s.nextId++, kind, look, variant, side: first.side, tx: first.tx, ty: first.ty, w: first.w, h: first.h, rot: first.rot,
+    door: first.door.map((d) => ({ ...d })), tiles: m.tiles, slot: m.slot, twin: -1,
   };
-  s.hull.rows = m.rows;
-  s.hull.key = keyOf(m.rows);
+  let rows = m.rows;
+  let twin: ShipModule | null = null;
+  if (second) {
+    const m2 = merged(rows, second, null, variant);
+    rows = m2.rows;
+    twin = {
+      id: s.nextId++, kind, look, variant, side: second.side, tx: second.tx, ty: second.ty, w: second.w, h: second.h, rot: second.rot,
+      door: second.door.map((d) => ({ ...d })), tiles: m2.tiles, slot: { ...m.slot }, twin: mod.id,
+    };
+    mod.twin = twin.id;
+  }
+  s.hull.rows = rows;
+  s.hull.key = keyOf(rows);
   s.hull.modules.push(mod);
+  if (twin) s.hull.modules.push(twin);
   useHull(s);
   refreshLayout(s);
   refreshAttach(s);
+  // What it brings (one for a pair), in the room you bolted on.
   const brings = MODULE_BRINGS[kind];
   if (brings) {
     const box: Box = newBox(s, brings, "kit");
-    const c = tileCenter(m.tiles[Math.floor(m.tiles.length / 2)].tx, m.tiles[Math.floor(m.tiles.length / 2)].ty);
+    const room = a === first ? mod : twin ?? mod;
+    const c = tileCenter(room.tiles[Math.floor(room.tiles.length / 2)].tx, room.tiles[Math.floor(room.tiles.length / 2)].ty);
     box.x = c.x; box.y = c.y;
     s.boxes.push(box);
   }
-  s.events.push({ type: "moduleOn", module: mod.id, kind, side: a.side });
+  s.events.push({ type: "moduleOn", module: mod.id, kind, side: first.side });
+  if (twin) s.events.push({ type: "moduleOn", module: twin.id, kind, side: twin.side });
   return mod;
 }
 
@@ -311,10 +368,10 @@ export const engineBoost = (s: GameState) => 1 + T.engineModule * s.hull.modules
  * The attach point a crew member carrying a module would use: the nearest one whose doorway is
  * within reach (standing inside by the wall), ok or not; null if none is near.
  */
-export function attachFor(s: GameState, x: number, y: number): AttachPoint | null {
+export function attachFor(s: GameState, x: number, y: number, kind?: ModuleKind): AttachPoint | null {
   let best: AttachPoint | null = null, bd = Infinity;
   for (const a of s.hull.attach) {
-    const d = Math.hypot(a.x - x, a.y - y) - (a.ok ? T.attachReach : 0);
+    const d = Math.hypot(a.x - x, a.y - y) - (a.ok && (!kind || fitsKind(a, kind)) ? T.attachReach : 0);
     if (Math.hypot(a.x - x, a.y - y) < T.attachReach && d < bd) { bd = d; best = a; }
   }
   return best;
@@ -322,15 +379,14 @@ export function attachFor(s: GameState, x: number, y: number): AttachPoint | nul
 
 /** The best attach point for a module kind (bots, and boxes left at the end of a break). */
 export function suggestAttach(s: GameState, kind: ModuleKind): AttachPoint | null {
-  const ok = s.hull.attach.filter((a) => a.ok);
+  const ok = s.hull.attach.filter((a) => a.ok && fitsKind(a, kind));
   if (!ok.length) return null;
   const score = (a: AttachPoint) => {
     const fwd = -(a.y - SHIP_CENTER.y) / TILE; // nearer the nose = bigger
     switch (kind) {
-      case "engine": return a.side === "stern" ? 10 : -fwd;
-      case "gunBay": return a.side === "stern" ? -5 : fwd;
-      case "hatchBay": case "lounge": case "hold": return a.side === "stern" ? 0 : -Math.abs(fwd);
-      default: return a.side === "stern" ? 1 : 0;
+      case "gunBay": return fwd + (a.side === "left" ? 0.1 : 0);
+      case "hatchBay": case "lounge": case "hold": return -Math.abs(fwd) + (a.side === "left" ? 0.1 : 0);
+      default: return a.side === "left" ? 0.1 : 0;
     }
   };
   return ok.reduce((b, a) => (score(a) > score(b) ? a : b));

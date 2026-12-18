@@ -63,8 +63,8 @@
 //            `devourer.dist` (how far the front is from the ship, px and seconds), and the
 //            journey's own things (EACH ADVENTURE IS UNIQUE, below): `system.setpiece` (the
 //            derelict is drawn from it, not from places), `system.giants`, `system.storms`,
-//            `system.fields` (hazard gaps), hazards of kind "meteor", `cargo` crates on the
-//            floor (ship frame) and `crew.carryCargo`, grapple lines (`flotsam.reel` = the
+//            `system.fields` (hazard gaps), hazards of kind "meteor", `cargo` crates riding the
+//            overhead cargo rail to the Core (ship frame), grapple lines (`flotsam.reel` = the
 //            hatch thing id reeling it in), `ship.fuel` (the burn's tank) and `ship.inStorm`.
 //   jump     the jump flash (phaseTime 0..T.jumpTime).
 //   fork     `fork` (lanes and the nose, as v1) and `map`.
@@ -97,9 +97,14 @@
 //            drifts of loose pieces cross the route ahead (event "drift"); a hatch with nothing
 //            in reach fires its grapple at a piece further out and reels it in while held
 //            (`flotsam.reel`, event "reel"); ore, salvage and loot come aboard as CARGO crates
-//            (`state.cargo`, ship frame, on the floor inside the hatch; event "cargoAboard"):
-//            carry one to the Core and tap to feed it in (Delivery power + fuel for the burn,
-//            event "fed"); seated passengers get hungry again (`passenger.hungryIn`, "hungry").
+//            (`state.cargo`, ship frame; event "cargoAboard") that hook onto the overhead cargo
+//            rail inside the hatch and ride it to the Core by themselves, dropping in there
+//            (Delivery power + fuel for the burn, event "fed"): the catch is the work, nobody
+//            hauls; seated passengers get hungry again (`passenger.hungryIn`, "hungry").
+//   THE TROUBLE BUDGET (critic v3): `director.trouble` is the crew's hull hits per minute lately
+//            and `director.troubleCap` their share; past it, raiders hold fire (keeping their
+//            standoff), meteors, patrols, strays and the Moth's larvae wait, mines sleep, fields
+//            come thinner. At most ceil(crew / 2) raiders chase at once, spread round the ship.
 //
 // DEPRECATED fields (marked @deprecated) are kept only so the v1 renderer still compiles; the
 // sim keeps them roughly in sync but nothing new should read them.
@@ -159,7 +164,9 @@ export type ButtonAction =
   | "crank" | "surge" | "lever" | "hatch" | "fire" | "weld" | "fix" | "prise"
   | "pick-box" | "buy" | "place" | "drop-box" | "pick-up-thing"
   /** Carrying cargo at the Core: feed it in. */
-  | "feed";
+  | "feed"
+  /** At a station (helm or gun): a quick tap steps off it (holding still burns / fires). */
+  | "leave";
 
 export type BotLevel = "toddler" | "easy" | "normal" | "hard";
 
@@ -174,6 +181,9 @@ export interface Input {
   /** The phone's Ready button (an edge: true on the tick it was tapped). Toggles this crew
    *  member's Ready in a build break. */
   ready?: boolean;
+  /** Set by bots.ts on the input it makes (filler bots and ?bots= stand-ins): this crew member
+   *  is driven by a bot this tick, so a person can take its station (it steps off). */
+  bot?: boolean;
 }
 export const NO_INPUT: Input = { sx: 0, sy: 0, btn: false, shout: false };
 
@@ -310,6 +320,14 @@ export interface AttachPoint {
    *  "doorway" (something inside blocks the way in). */
   ok: boolean;
   why: "" | "wallThing" | "doorway";
+  /** Which module kinds may bolt on here (a real ship: engines only at the stern on the spine,
+   *  rooms in mirrored pairs along the sides amidships). A carried module's ghost is red
+   *  (`crew.placeTile.ok` false) at a point that doesn't take its kind. */
+  kinds?: ModuleKind[];
+  /** Side points come in mirrored pairs: the matching point on the other side (its id), -1 for
+   *  the stern. Bolting a room onto either side bolts its twin onto the other too (draw both
+   *  ghosts). */
+  mirror?: number;
 }
 
 /** A module bolted onto the hull. */
@@ -327,6 +345,9 @@ export interface ShipModule {
   door: { tx: number; ty: number }[];
   tiles: { tx: number; ty: number }[];
   slot: { tx: number; ty: number };
+  /** Side rooms come in mirrored pairs: the other one's id (-1 for a stern module). The twin
+   *  shares the first one's part slot (`slot`). */
+  twin?: number;
 }
 
 /**
@@ -456,7 +477,7 @@ export interface Crew {
   carrying: ItemKind | null;
   /** A box in hand (Box id), or null. Hands hold one thing: a box, an item or a cargo crate. */
   carryBox: number | null;
-  /** A cargo crate in hand (Cargo id in `GameState.cargo`), or null. */
+  /** @deprecated Always null (cargo rides the overhead rail to the Core now). */
   carryCargo: number | null;
   /** @deprecated v1 power cells. Always null. */
   carryCell: number | null;
@@ -481,9 +502,13 @@ export interface Crew {
   /** What the button does right now (also on the phone). */
   action: ButtonAction;
   /** At a station (helm or gun): a quick tap of the button steps off it (show a "step off"
-   *  badge on the phone's button; holding still burns / fires). A person tapping a station a
-   *  filler bot holds takes it over (the bot steps off). */
+   *  badge on the phone's button; holding still burns / fires; `action` is "leave" there). A
+   *  person tapping a station a bot holds takes it over (the bot steps off): any bot, a filler
+   *  bot or a ?bots= stand-in (see `byBot`). */
   leave: boolean;
+  /** Driven by a bot right now (its input this tick came from bots.ts: a filler bot, or a
+   *  ?bots= stand-in whatever its `control`). A person can take a station from it. */
+  byBot: boolean;
   /** The most useful job for them now (helper arrow), or null. */
   helper: Helper | null;
   stats: CrewStats;
@@ -551,13 +576,23 @@ export interface Cell { id: number; socket: SocketId | null; carriedBy: number |
 export interface FloorItem { id: number; kind: Exclude<ItemKind, "cell">; x: number; y: number }
 
 /**
- * A cargo crate (SHIP FRAME) that came in through a hatch: ore (off a rock or a meteor), salvage
- * (wreckage, a derelict, a convoy's spill) or loot (a downed raider's). It lands on the floor just
- * inside the hatch. Tap it to pick it up (`Crew.carryCargo`; hands hold one thing), carry it to
- * the Core and tap there to feed it in: Delivery power, and engine fuel (`ship.fuel`). Draw it on
- * the floor at x, y, or over its carrier's head while `carriedBy` is set.
+ * A cargo crate (ore off a rock or a meteor, salvage from wreckage, a derelict or a convoy's
+ * spill, loot from a downed raider) caught through a hatch. It never lies on the floor: it hooks
+ * onto the overhead CARGO RAIL at the hatch and rides it to the Core by itself (draw a slim rail
+ * overhead from `fromX, fromY` to `toX, toY`, the crate hanging from it, above the crew), where
+ * it drops in (event "fed": Delivery power for `by`, fuel for the burn). `x, y` (SHIP FRAME) is
+ * where it is on the rail now; `ride` 0..1 how far along. Nobody carries cargo any more
+ * (`carriedBy` is always null; `crew.carryCargo` always null).
  */
-export interface Cargo { id: number; kind: "ore" | "salvage" | "loot"; x: number; y: number; carriedBy: number | null; look: number }
+export interface Cargo {
+  id: number; kind: "ore" | "salvage" | "loot"; x: number; y: number; carriedBy: number | null; look: number;
+  /** 0..1 along the rail (0 at the hatch, 1 at the Core). */
+  ride: number;
+  /** The rail's ends (SHIP FRAME): just inside the hatch, and the Core. */
+  fromX: number; fromY: number; toX: number; toY: number;
+  /** Who caught it (gets the Delivery power when it drops into the Core), -1 none. */
+  by: number;
+}
 
 // ------------------------------------------------------------------ power (as v1, SHIP FRAME)
 
@@ -596,7 +631,8 @@ export interface Surge {
   lance: boolean;
 }
 export interface JumpDrive {
-  /** Power landed this system. Boss system: damage dealt to her (the gauge is her HP, reversed). */
+  /** Power landed this system. Boss system: damage dealt to her (the gauge is her HP, reversed).
+   *  Never more than T.gaugeMax x target (the overflow past the target pays a little scrap at the jump). */
   gauge: number;
   target: number;
   full: boolean;
@@ -677,6 +713,11 @@ export interface Place {
   goal: boolean;
   /** Pulse it: it's the goal and the ship isn't there yet (stops once you're at it and working). */
   needsYou: boolean;
+  /** Moving places (whale, pod, trader): how far (px) it has swung out sideways to pass round a
+   *  giant rock, the derelict, a planet or another whale (nothing outside ever overlaps). */
+  swing?: number;
+  /** ...and how far it's swinging out to (it eases toward this). */
+  swingTo?: number;
 }
 
 /** The system's star: a big bright body in the middle (bump into it like a planet). */
@@ -805,8 +846,8 @@ export const CONDITION_KINDS: readonly ConditionKind[] = ["clear", "meteors", "i
  * distances; `x, y` its middle, WORLD FRAME). Event "setpiece" fires when the ship reaches it.
  * - "derelict": a huge dead ship beside the route (radius `r`, bigger than yours, a hard body you
  *   bump off). Pull alongside, slow, with a hatch's outside within T.salvageReach of its hull, and
- *   hold the hatch: a cargo crate comes aboard every T.salvageHold s (`GameState.cargo`, inside
- *   that hatch: carry it to the Core). `count` crates, `caught` so far, `progress` = caught /
+ *   hold the hatch: a cargo crate comes aboard every T.salvageHold s (`GameState.cargo`: it
+ *   rides the cargo rail to the Core). `count` crates, `caught` so far, `progress` = caught /
  *   count; `state` "done" when emptied (a module box as salvage), "eaten" if the dark gets it.
  *   When it's the crew's goal, `goal` is true (system.goal is -1 then and goalFor "visit"):
  *   draw the goal pin and edge marker on it; `needsYou` pulses it until you're alongside.
@@ -951,6 +992,10 @@ export interface Enemy {
   prise: number;
   /** The place it belongs to (pirates), or -1. */
   place: number;
+  /** Raiders: seconds spent chasing (a patrol gives up after T.patrolStay and flies off). */
+  chased?: number;
+  /** A patrol giving up: where it flies off to (WORLD FRAME); it's gone once well out of sight. */
+  leaveTo?: Vec;
 }
 
 export interface Shot {
@@ -1069,6 +1114,12 @@ export interface Moth {
   dark: { cockpit: number; hold: number };
   /** She's arrived (before that she's off in the dark). */
   here: boolean;
+  /** How much Lance damage she can take right now (HP): it builds up at T.mothLanceRate x her
+   *  HP per second, so no crew can burn her down in a few huge lances (the fight lasts about
+   *  60-90 s at any crew size). A lance bigger than this only does this much. */
+  lanceRoom?: number;
+  /** Seconds since she arrived. */
+  foughtFor?: number;
   /** Her size (px): her wings reach this far from her middle (bigger than the ship: scale her
    *  model by it). She always stays at least this far plus a margin outside the hull. Shots hit
    *  her body (within T.mothBody of her middle). */
@@ -1164,6 +1215,12 @@ export interface Director {
   hotTarget: number;
   /** Seconds to the next idle-hands chore check. */
   choreIn: number;
+  /** THE TROUBLE BUDGET (redesign §3, "constant effort, never brutal"): hull hits per minute
+   *  lately (a running average), and the most the crew should take (`troubleCap`, by crew size).
+   *  While `trouble` is at the cap, raiders hold their fire, meteors and patrols wait, strays
+   *  hang back: trouble comes at the same steady pace whatever the condition. */
+  trouble: number;
+  troubleCap: number;
   /** @deprecated v1 */ nextIn: number;
   /** @deprecated v1 */ passengersLeft: number;
   /** @deprecated v1 */ rockIn: number;
@@ -1315,6 +1372,14 @@ export interface SystemLog {
   setpieceDone: boolean;
   /** Cargo crates fed to the Core, pieces reeled in on the grapple. */
   fed: number;
+  /** Route progress (0..1) when the gauge filled (-1 never), and seconds from full to the jump. */
+  fullProgress?: number;
+  fullWait?: number;
+  /** Hull hits taken (hit events) and the crew size, for the trouble budget's report. */
+  hits?: number;
+  /** ...of them in its first minute. */
+  early?: number;
+  crew?: number;
 }
 
 export interface Logbook {
@@ -1378,7 +1443,7 @@ export interface GameState {
   /** Per grid tile (index ty * GRID_W + tx): 1 if a thing blocks it. Kept by build.ts. */
   blocked: number[];
   items: FloorItem[];
-  /** Cargo crates aboard (on the floor or carried): see Cargo. */
+  /** Cargo crates aboard, riding the overhead rail to the Core: see Cargo. */
   cargo: Cargo[];
   /** Parts on the power line by slot (0 = nearest the Core), derived from `things`. */
   parts: (PartId | null)[];

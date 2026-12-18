@@ -14,7 +14,7 @@ import { clearFerry } from "./ferry.ts";
 import { SHIP_CENTER } from "./grid.ts";
 import { stopIndexOf } from "./map.ts";
 import { biteLands, sweepLeft } from "./flight.ts";
-import { makeSystem } from "./places.ts";
+import { makeSystem, settlePlaces } from "./places.ts";
 import { resetPower } from "./power.ts";
 import { clearOutside } from "./threats.ts";
 import { STOP_OF_SYSTEM, T, crewFactor } from "./tuning.ts";
@@ -102,10 +102,12 @@ export function enterNode(s: GameState, node: number) {
     s.moth = null;
   }
   startDirector(s);
+  settlePlaces(s);
   s.log.systems.push({
     node, system: n.system, index, seconds: 0, flying: 0, exploring: 0, still: 0, done: {},
     places: sys.places.filter((p) => p.kind !== "planet").length, bitten: false,
     condition: sys.condition, setpiece: sys.setpiece.kind, setpieceDone: false, fed: 0, gaugeFull: false, fullAt: -1, hullLost: 0, scrap: 0,
+    fullProgress: -1, fullWait: -1, hits: 0, crew: s.crew.length,
     present: sys.places.reduce<Partial<Record<PlaceKind, number>>>((o, p) => { if (p.kind !== "planet") o[p.kind] = (o[p.kind] ?? 0) + 1; return o; }, {}),
   });
   setPhase(s, "system");
@@ -127,7 +129,7 @@ export function updateSystem(s: GameState, dt: number) {
     const at = sys.places.some((p) => p.kind !== "planet" && p.state !== "eaten"
       && Math.hypot(p.x - s.ship.pos.x, p.y - s.ship.pos.y) < p.r + (p.kind === "nebula" ? 0 : p.kind === "whale" ? 700 : 450));
     if (at) sl.exploring += dt; else if (speed > 40) sl.flying += dt; else sl.still += dt;
-    if (s.jump.full && !sl.gaugeFull) { sl.gaugeFull = true; sl.fullAt = stop.t; }
+    if (s.jump.full && !sl.gaugeFull) { sl.gaugeFull = true; sl.fullAt = stop.t; sl.fullProgress = sys.progress; }
   }
 
   if (s.ship.hull <= 0) return end(s, "lost", "hull");
@@ -172,6 +174,7 @@ export function jump(s: GameState, caught: boolean) {
     scrap += Math.min(2, Math.floor(over / 0.3));
     if (s.parts.includes("furnace")) s.ship.furnace = Math.round((j.gauge - j.target) * 0.25);
   }
+  if (sl && sl.fullAt >= 0) sl.fullWait = stop.t - sl.fullAt;
   if (caught) {
     const dmg = biteDamage(s);
     hurt(s, dmg, SHIP_CENTER.x, SHIP_CENTER.y + 300, "bite", true);
@@ -197,9 +200,8 @@ function leaveSystem(s: GameState) {
   clearFerry(s);
   s.damage = [];
   s.items = [];
-  // Cargo nobody fed in goes in the hold: a scrap for every three crates.
-  const left = s.cargo.length;
-  if (left >= 3) { const sc = Math.floor(left / 3); s.ship.scrap += sc; s.log.scrapEarned += sc; }
+  // (Crates still on the rail drop in with the jump: just the fuel.)
+  s.ship.fuel = Math.min(T.fuelMax, s.ship.fuel + T.cargoFuel * s.cargo.length);
   s.cargo = [];
   for (const c of s.crew) c.carryCargo = null;
   s.ship.inStorm = false;

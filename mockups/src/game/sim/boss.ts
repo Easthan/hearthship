@@ -1,7 +1,9 @@
 // The Lantern Moth (design §8.3), adapted to the flying ship. She arrives T.bossArrive seconds
 // into the sector's last system and stays around the ship wherever it flies. Every surge fires
 // the jump drive's Lance into her (power.ts); with her eyes open it does double. Her HP is the
-// jump gauge, reversed (surges made before she arrives hit her as she shows up, up to a third).
+// jump gauge, reversed (surges made before she arrives hit her as she shows up, up to
+// T.mothPreMax of it). A lance does at most `lanceRoom` (it builds up steadily while she's
+// here), so the fight lasts about a minute or more at any crew size.
 // The Devourer's front still comes (slowly): she must be beaten before it reaches the ship.
 //
 // Phase 1, Circling: Wing Gust (wings fold for 2 s, then she shoves the ship: steer against it)
@@ -17,6 +19,7 @@ import { hullGap, HULL_REACH, SHIP_CENTER, clearOfHull, nearestHullPoint, shipTo
 import { addBead, clutch } from "./power.ts";
 import { chance, pick, range } from "./rng.ts";
 import { spawnLarva } from "./threats.ts";
+import { troubleRoom } from "./damage.ts";
 import { T } from "./tuning.ts";
 import type { GameState, Moth, MothAttack } from "./types.ts";
 
@@ -66,6 +69,7 @@ export function startBoss(s: GameState, hp: number) {
   const m: Moth = {
     x: s.ship.pos.x - 1600, y: s.ship.pos.y - 900, facing: 0, orbit: Math.PI * 1.1, hp, maxHp: hp, phase: 1,
     attack: null, nextAttackIn: 5, eyesOpen: 0, grab: null, dust: 0, dark: { cockpit: 0, hold: 0 }, here: false, r: T.mothR,
+    lanceRoom: hp * T.mothLanceStart, foughtFor: 0,
   };
   s.moth = m;
 }
@@ -78,7 +82,7 @@ export function mothArrives(s: GameState) {
   const off = sweepSpot(m.orbit);
   const w = toWorld(s, off.x - 900, off.y - 600);
   m.x = w.x; m.y = w.y;
-  const pre = Math.min(s.jump.gauge, m.maxHp / 3);
+  const pre = Math.min(s.jump.gauge, m.maxHp * T.mothPreMax);
   m.hp = m.maxHp - pre;
   s.jump.gauge = pre;
   s.jump.full = false;
@@ -86,17 +90,23 @@ export function mothArrives(s: GameState) {
   if (pre > 0) s.events.push({ type: "lance", damage: pre, eyes: false });
 }
 
-const attackEvery = (s: GameState) => T.mothAttackEvery * (s.crew.length >= 6 ? 0.7 : s.crew.length >= 4 ? 0.85 : 1);
+/** Her blows land softer while the crew are past their share of hits lately (the trouble budget). */
+const mothDamage = (s: GameState, dmg: number) => (s.director.trouble < s.director.troubleCap ? dmg : Math.round(dmg * T.mothSoft));
+
+const attackEvery = (s: GameState) => T.mothAttackEvery * (s.crew.length >= 6 ? T.mothBigCrew : s.crew.length >= 4 ? (T.mothBigCrew + T.mothSmallCrew) / 2 : T.mothSmallCrew);
 
 function chooseAttack(s: GameState, m: Moth): MothAttack {
   if (m.phase === 1) return chance(s, 0.5) ? "gust" : "lunge";
-  if (m.phase === 2) return pick(s, ["lunge", "lunge", "dust", "larvae"] as MothAttack[]);
+  // (Larvae only while the crew have room for trouble: the trouble budget.)
+  if (m.phase === 2) return pick(s, (troubleRoom(s) ? ["lunge", "lunge", "dust", "larvae"] : ["lunge", "lunge", "dust"]) as MothAttack[]);
   return chance(s, 0.5) ? "grab" : "lunge";
 }
 
 export function updateBoss(s: GameState, dt: number) {
   const m = s.moth;
   if (!m || !m.here) return;
+  m.foughtFor = (m.foughtFor ?? 0) + dt;
+  m.lanceRoom = Math.min(m.maxHp * 0.3, (m.lanceRoom ?? 0) + m.maxHp * T.mothLanceRate * dt);
   m.eyesOpen = Math.max(0, m.eyesOpen - dt);
   m.dust = Math.max(0, m.dust - dt);
   m.dark.cockpit = m.dark.hold = m.dust;
@@ -174,7 +184,7 @@ export function updateBoss(s: GameState, dt: number) {
     case "gust": {
       const countered = a.slip >= 1.0;
       if (countered) addBead(s, "dodge", helmer, SHIP_CENTER.x, SHIP_CENTER.y);
-      else hullHit(s, SHIP_CENTER.x + a.dir * 200, SHIP_CENTER.y, T.gustDamage, "moth", { fire: 0.6 });
+      else hullHit(s, SHIP_CENTER.x + a.dir * 200, SHIP_CENTER.y, mothDamage(s, T.gustDamage), "moth", { fire: 0.6 });
       s.events.push({ type: "mothAttack", attack: "gust", countered });
       break;
     }
@@ -184,7 +194,7 @@ export function updateBoss(s: GameState, dt: number) {
       const hit = nearestHullPoint(nowShip.x + Math.cos(f) * head(), nowShip.y + Math.sin(f) * head());
       const inX = hit.x + (SHIP_CENTER.x - hit.x) * 0.12, inY = hit.y + (SHIP_CENTER.y - hit.y) * 0.12;
       if (slipped) addBead(s, "dodge", helmer, inX, inY);
-      else hullHit(s, inX, inY, T.lungeDamage, "moth", { breach: 0.7, fire: 0.3 });
+      else hullHit(s, inX, inY, mothDamage(s, T.lungeDamage), "moth", { breach: 0.7, fire: 0.3 });
       s.events.push({ type: "mothAttack", attack: "lunge", countered: slipped });
       break;
     }
@@ -224,7 +234,7 @@ function updateGrab(s: GameState, m: Moth, dt: number) {
       const by = [helm!.user!, ...cutters.slice(0, T.grabCutters(s.crew.length)).map((c) => c.id)];
       clutch(s, "grab", by, SHIP_CENTER.x, SHIP_CENTER.y);
       s.events.push({ type: "grabFree", by });
-    } else hullHit(s, SHIP_CENTER.x, shipTop() + 40, T.lungeDamage, "moth", { breach: 0.5 });
+    } else hullHit(s, SHIP_CENTER.x, shipTop() + 40, mothDamage(s, T.lungeDamage), "moth", { breach: 0.5 });
     m.grab = null;
     m.eyesOpen = free ? T.eyesWindow : 0;
     m.nextAttackIn = attackEvery(s);

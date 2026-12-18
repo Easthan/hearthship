@@ -5,7 +5,7 @@
 // or short inside: repair work, never brutal. WORLD FRAME throughout.
 
 import { addBead } from "./power.ts";
-import { hullHit } from "./damage.ts";
+import { hullHit, troubleRoom } from "./damage.ts";
 import { HULL_REACH, hullDistance, toShip } from "./grid.ts";
 import { laneHalf, onRoute, routeAt } from "./route.ts";
 import { spawnPiece } from "./ferry.ts";
@@ -36,7 +36,10 @@ function piece(s: GameState, kind: HazardKind, field: number, x: number, y: numb
 function layField(s: GameState, sys: StarSystem, d: number, shipLat: number) {
   const at = routeAt(sys, d);
   const tx = at.tx, ty = at.ty, nx = -ty, ny = tx; // along, and across (+ = right)
-  const mix = BIOME_HAZARDS[sys.biome].slice();
+  // System 1 is calm: gentle fields only (loose rocks, debris lines with a wide gap).
+  const calm = s.stop?.index === 1;
+  const mix = calm ? BIOME_HAZARDS[sys.biome].filter(([k]) => k === "rocks" || k === "debris") : BIOME_HAZARDS[sys.biome].slice();
+  if (!mix.length) mix.push(["rocks", 1]);
   if (sys.kind === "pirate") mix.push(["mines", 3]);
   const kind = weighted(s, mix);
   const field = s.nextId++;
@@ -89,8 +92,9 @@ function layField(s: GameState, sys: StarSystem, d: number, shipLat: number) {
       break;
     }
   }
-  // Small crews get thinner fields (fewer hands for the guns and the fires).
-  const keep = Math.min(1, T.hazardKeep[0] + T.hazardKeep[1] * s.crew.length);
+  // Small crews get thinner fields (fewer hands for the guns and the fires); thinner still in
+  // calm system 1, or while the crew have had their share of hits lately (the trouble budget).
+  const keep = Math.min(1, T.hazardKeep[0] + T.hazardKeep[1] * s.crew.length) * (calm ? 0.7 : 1) * troubleKeep(s);
   const kept = out.filter((h) => clearOfPlaces(h.x, h.y, h.r) && (keep >= 1 || chance(s, keep)));
   sys.hazards.push(...kept);
   if (!kept.length) return;
@@ -114,6 +118,12 @@ function layField(s: GameState, sys: StarSystem, d: number, shipLat: number) {
   s.events.push({ type: "hazardField", kind, x: at.x + nx * lat0, y: at.y + ny * lat0, field, gx: g.x, gy: g.y });
 }
 
+/** Fields laid while the crew are near their share of hits (the trouble budget) come thinner. */
+function troubleKeep(s: GameState) {
+  const d = s.director, k = d.trouble / Math.max(0.1, d.troubleCap);
+  return k < 0.6 ? 1 : Math.max(0.3, 1 - (k - 0.6) * 1.2);
+}
+
 /** Each tick in a system: lay fields ahead, move pieces, hits, near misses, clean-up. */
 export function updateHazards(s: GameState, dt: number) {
   const sys = s.system;
@@ -122,15 +132,18 @@ export function updateHazards(s: GameState, dt: number) {
   const me = onRoute(sys, ship.x, ship.y);
   const gaps = T.hazardGap[Math.min(2, s.stop.index) as 1 | 2] ?? T.hazardGap[2];
   if (sys.hazardNext <= 0) sys.hazardNext = T.hazardFirst;
-  while (sys.hazardNext < me.d + T.hazardAhead && sys.hazardNext < sys.route.length - T.hazardEnd) {
-    if (sys.hazardNext > me.d + 700) layField(s, sys, sys.hazardNext, me.lat);
+  // (Calm system 1: nothing reaches the ship in its first minute.)
+  const calm1 = s.stop.index === 1, calmWait = calm1 && s.stop.t < T.calmFirst - 5;
+  while (!calmWait && sys.hazardNext < me.d + T.hazardAhead && sys.hazardNext < sys.route.length - T.hazardEnd) {
+    if (sys.hazardNext > me.d + (calm1 ? 1200 : 700)) layField(s, sys, sys.hazardNext, me.lat);
     sys.hazardNext += range(s, gaps[0], gaps[1]) / T.hazardCrew(s.crew.length);
   }
   const helm = s.things.find((t) => t.kind === "helm");
   for (const h of sys.hazards) {
     if (h.gone) continue;
     const dx = h.x - ship.x, dy = h.y - ship.y, dist = Math.hypot(dx, dy);
-    if (h.kind === "mines" && !h.armed && dist < HULL_REACH + T.mineWake) { h.armed = true; s.events.push({ type: "mineArmed", id: h.id, x: h.x, y: h.y }); }
+    // (A mine only wakes while the crew have room for trouble: past their share it sleeps on.)
+    if (h.kind === "mines" && !h.armed && dist < HULL_REACH + T.mineWake && troubleRoom(s)) { h.armed = true; s.events.push({ type: "mineArmed", id: h.id, x: h.x, y: h.y }); }
     if (h.armed) {
       // Drifting at the ship (slower than it can fly away).
       const k = Math.min(1, dt * 1.5);

@@ -162,7 +162,7 @@ export const T = {
    *  seconds per hatch (so there's catching to do while flying between places). */
   junkEvery: 5,
   /** Loose pieces' size (px radius): they never overlap the hull. Raiders' too. */
-  pieceR: 22,
+  pieceR: 28,
   /** A piece the hull bumps rolls along it at this speed (px/s, toward an open hatch). */
   hullRoll: 160,
   raiderR: 45,
@@ -194,13 +194,13 @@ export const T = {
   hazardEnd: 900,
   hazardBehind: 1600,
   /** Bigger crews meet hazard fields more often (more guns to shoot them): the gap / this. */
-  hazardCrew: (crew: number) => 1 + 0.13 * Math.max(0, crew - 2),
+  hazardCrew: (crew: number) => 1 + 0.18 * Math.max(0, crew - 2),
   /** Hull lost to a hazard hit (mines +1). */
   hazardHit: 1,
   /** Hazards alone never take the hull below this share of max. */
   hazardFloor: 0.3,
   /** Share of a field's pieces laid: a + b x crew (capped at 1). */
-  hazardKeep: [0.45, 0.2] as [number, number],
+  hazardKeep: [0.25, 0.17] as [number, number],
   /** Debris lines leave a gap this wide; mines wake this close and drift this fast; ice cracks this close. */
   debrisGap: 820,
   mineWake: 380,
@@ -286,7 +286,7 @@ export const T = {
   maxProblems: (crew: number) => Math.max(1, crew),
   /** Small jobs for idle hands: after someone has been idle this long, and at most this often. */
   /** Places hold more for bigger crews (cloud and comet pieces, rock HP): x this. */
-  placeScale: (crew: number) => 1 + 0.15 * Math.max(0, Math.min(8, crew) - 2),
+  placeScale: (crew: number) => 1 + 0.22 * Math.max(0, Math.min(8, crew) - 2),
   /** Idle hands: after this many seconds with nothing to do, a chore may turn up beside you (chance per second). */
   choreIdle: 2.5,
   choreChance: 0.8,
@@ -299,11 +299,11 @@ export const T = {
   nebulaSight: 0.45,
 
   // ---- run and systems (§6.5, §6.6, §7)
-  startHull: 50,
+  startHull: 26,
   startScrap: 0,
   /** Jump targets by system number (before the crew factor). */
   targets: { 1: 400, 2: 560, 3: 800 } as Record<number, number>,
-  targetScale: 1.35,
+  targetScale: 1.9,
   bossHp: 1950,
   /** The Moth arrives this long after you reach the last system. */
   bossArrive: 12,
@@ -384,7 +384,7 @@ export const T = {
   driftCount: [3, 5] as [number, number],
   driftSpeed: [30, 55] as [number, number],
   /** Streams come more often with more hatches and more crew: every driftEvery / this. */
-  driftScale: (crew: number, hatches: number) => 0.55 + 0.3 * Math.min(3, hatches) + 0.22 * Math.max(0, crew - 2),
+  driftScale: (crew: number, hatches: number) => 0.55 + 0.3 * Math.min(4, hatches) + 0.32 * Math.max(0, crew - 2),
   /** Share of drifting pieces that are salvage (cargo), by condition (default `driftSalvage`). */
   driftSalvage: 0.4,
   /** Drifts in the Moth's fight, × the usual rate. */
@@ -394,10 +394,10 @@ export const T = {
   /** Pieces that come aboard as cargo (ore, salvage, loot) make this much Catch power when caught
    *  (the rest comes when the cargo is fed to the Core). */
   cargoCatch: 4,
-  /** Feeding a cargo crate into the Core: Delivery power, and seconds of engine fuel. */
+  /** A cargo crate dropping into the Core off the rail: Delivery power, and seconds of engine fuel. */
   cargoPower: 7,
   cargoFuel: 6,
-  /** Most cargo crates lying inside at once (more catches just make power). */
+  /** @deprecated (cargo rides the rail to the Core now; nothing lies inside). */
   cargoCap: (crew: number) => crew + 1,
   /** Engine fuel: the tank (seconds of full burn), what it starts at, and the burn without fuel. */
   fuelMax: 30,
@@ -409,7 +409,7 @@ export const T = {
   // ---- run variety: conditions and set-pieces (variety.ts, conditions.ts)
   /** Meteor shower: one meteor every this many seconds (x 1 / (1 + 0.08 x (crew - 2))), this fast (px/s), this big. */
   meteorEvery: [5, 8] as [number, number],
-  meteorSpeed: [150, 210] as [number, number],
+  meteorSpeed: [130, 180] as [number, number],
   meteorR: [42, 60] as [number, number],
   /** Ion storms: cells of this radius drifting across at this speed; inside: reactor heat x, power x, sight x; a spark every this often. */
   stormR: [650, 850] as [number, number],
@@ -447,6 +447,36 @@ export const T = {
   /** Island set-piece: the giant rock in the middle of the route. */
   islandR: [560, 700] as [number, number],
 
+  // ---- THE TROUBLE BUDGET (critic v3, Ethan: "constant effort, never brutal or unfair")
+  /** Hull hits per minute (a running average over `troubleWindow` s) the crew take at most, by
+   *  crew size: past it, raiders hold their fire, meteors, patrols and strays wait. So trouble
+   *  comes at one steady pace whatever the system's condition. */
+  troubleCap: (crew: number) => 0.4 + 1.0 * Math.max(1, Math.min(8, crew)),
+  troubleWindow: 30,
+  /** System 1 is calm: no hazard field reaches the ship (and no stray) in its first this many seconds. */
+  calmFirst: 60,
+  /** Raiders: at most one chasing per this many crew (rounded up); they hold off this far (px)
+   *  from the hull's edge, spread round it (never stacked); a patrol gives up after this long. */
+  raiderPerCrew: 2,
+  raiderStandoff: 320,
+  /** A raider skiff's drawn size (px from its middle): its body never comes nearer the hull. */
+  raiderBody: 140,
+  patrolStay: 40,
+  /** How far (px) a distress pod's capsule reaches from its middle (drawn bigger than T.podR). */
+  podBody: 100,
+  /** Cargo rides the overhead rail from the hatch to the Core at this speed (px/s). */
+  railSpeed: 150,
+  // ---- the jump gauge's tension (critic v3 §7)
+  /** The gauge holds at most this x its target (overflow past it is lost). */
+  gaugeMax: 1.5,
+  /** Full this long and the goal is the beacon, whatever else is about. */
+  fullLinger: 14,
+  /** The Moth: Lance damage room builds at this share of her HP per second (and starts at
+   *  `mothLanceStart`); power stored before she arrives hits her for at most `mothPreMax` of it. */
+  mothLanceRate: 1 / 55,
+  mothLanceStart: 0.1,
+  mothPreMax: 0.12,
+
   // ---- director (§3.6, §3.7, redesign §3)
   hotTarget: (crew: number) => crew,
 
@@ -459,17 +489,23 @@ export const T = {
   /** Shots hit her body within this of her middle. */
   mothBody: 200,
   mothAttackEvery: 7,
+  /** ...x this for crews of 2-3, and of 6-8 (4-5 halfway). */
+  mothSmallCrew: 0.7,
+  mothBigCrew: 0.55,
+  /** Her blows x this while the crew are past their trouble budget. */
+  mothSoft: 0.6,
   mothTell: 2,
   eyesWindow: 4,
-  gustDamage: 4,
-  lungeDamage: 5,
+  gustDamage: 8,
+  lungeDamage: 9,
   grabTime: 16,
   grabCut: 4,
   grabSettle: 50,
   grabBite: 2,
   darkTime: 14,
   grabCutters: (crew: number) => (crew >= 6 ? 2 : 1),
-  bossCrewTrim: (crew: number) => (crew >= 7 ? T.bossTrim8 : crew >= 6 ? (1 + T.bossTrim8) / 2 : crew >= 4 ? T.bossTrim4 : 1),
+  bossCrewTrim: (crew: number) => (crew >= 7 ? T.bossTrim8 : crew >= 6 ? (1 + T.bossTrim8) / 2 : crew >= 4 ? T.bossTrim4 : crew >= 3 ? (1 + T.bossTrim2) / 2 : T.bossTrim2),
+  bossTrim2: 0.8,
   bossTrim4: 1,
   bossTrim8: 1.2,
 };

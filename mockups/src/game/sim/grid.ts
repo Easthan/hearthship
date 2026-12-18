@@ -20,6 +20,9 @@ export const TILE = 56;
 export const SHIP_CENTER = { x: 880, y: 540 };
 /** Crew radius on the floor (px). */
 export const CREW_R = 16;
+/** How near (px) a crew member's middle may come to a wall or a blocking thing: they're drawn
+ *  bigger than CREW_R, and never stand in a wall's band. */
+export const WALL_CLEAR = 23;
 
 /** The canvas: room for the biggest ship plus modules on both sides and the stern. */
 export const GRID_W = 21;
@@ -191,16 +194,26 @@ export function hullGap(x: number, y: number): { d: number; nx: number; ny: numb
 /** A ship-frame point moved out (if needed) so a body of radius `need` there clears the hull. */
 export function clearOfHull(x: number, y: number, need: number): Vec {
   if (Math.hypot(x - SHIP_CENTER.x, y - SHIP_CENTER.y) > HULL_REACH + need) return { x, y };
-  let g = hullGap(x, y);
-  if (g.d >= need) return { x, y };
-  if (g.d === 0) {
-    // Inside: walk out along the ray from the ship's middle.
-    const nx = g.nx, ny = g.ny;
-    for (let k = 0; k < 40 && inHull(x, y); k++) { x += nx * TILE * 0.5; y += ny * TILE * 0.5; }
-    g = hullGap(x, y);
-    if (g.d >= need) return { x, y };
+  const x0 = x, y0 = y;
+  // (A few pushes out along the nearest hull point's normal: a long hull's corners can need more
+  // than one; inside, first walk out along the ray from the ship's middle.)
+  for (let k = 0; k < 6; k++) {
+    let g = hullGap(x, y);
+    if (g.d >= need - 0.5) return { x, y };
+    if (g.d === 0) {
+      const nx = g.nx, ny = g.ny;
+      for (let j = 0; j < 40 && inHull(x, y); j++) { x += nx * TILE * 0.5; y += ny * TILE * 0.5; }
+      g = hullGap(x, y);
+      if (g.d >= need - 0.5) return { x, y };
+    }
+    x += g.nx * (need - g.d); y += g.ny * (need - g.d);
   }
-  return { x: x + g.nx * (need - g.d), y: y + g.ny * (need - g.d) };
+  if (hullGap(x, y).d >= need - 0.5) return { x, y };
+  // Last resort: straight out from the ship's middle until clear.
+  const dx = x0 - SHIP_CENTER.x, dy = y0 - SHIP_CENTER.y, l = Math.hypot(dx, dy) || 1;
+  let r = l;
+  while (r < HULL_REACH + need + TILE && hullGap(SHIP_CENTER.x + (dx / l) * r, SHIP_CENTER.y + (dy / l) * r).d < need) r += TILE * 0.5;
+  return { x: SHIP_CENTER.x + (dx / l) * r, y: SHIP_CENTER.y + (dy / l) * r };
 }
 
 // ------------------------------------------------------------------ walking
@@ -220,7 +233,7 @@ export function walkable(s: GameState, x: number, y: number) {
     const nx = dx < 0 ? lx : dx > 0 ? TILE - lx : 0, ny = dy < 0 ? ly : dy > 0 ? TILE - ly : 0;
     // Distance from the point to that neighbor tile's rect.
     const ex = dx === 0 ? 0 : nx, ey = dy === 0 ? 0 : ny;
-    if (Math.hypot(ex, ey) < CREW_R) return false;
+    if (Math.hypot(ex, ey) < WALL_CLEAR) return false;
   }
   return true;
 }

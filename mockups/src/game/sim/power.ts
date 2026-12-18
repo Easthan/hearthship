@@ -119,14 +119,18 @@ function landSurge(s: GameState, sg: Surge) {
   const moth = s.moth;
   if (sg.lance && moth) {
     const eyes = moth.eyesOpen > 0;
-    const dmg = sg.total * (eyes ? 2 : 1);
+    // (No crew burns her down in a few huge lances: at most the room built up so far.)
+    const room = moth.lanceRoom ?? Infinity;
+    const dmg = Math.min(sg.total * (eyes ? 2 : 1), room);
+    if (moth.lanceRoom !== undefined) moth.lanceRoom = Math.max(0, room - dmg);
     moth.hp = Math.max(0, moth.hp - dmg);
     s.jump.gauge = moth.maxHp - moth.hp;
     s.events.push({ type: "lance", damage: dmg, eyes });
     s.events.push({ type: "surgeLanded", id: sg.id, total: dmg, lance: true, eyes });
   } else {
     const wasFull = s.jump.full;
-    s.jump.gauge += sg.total;
+    // (The gauge holds a little over its target; overflow past that is lost.)
+    s.jump.gauge = Math.min(s.jump.gauge + sg.total, Math.max(s.jump.gauge, s.jump.target * T.gaugeMax));
     s.jump.full = s.jump.gauge >= s.jump.target;
     s.events.push({ type: "surgeLanded", id: sg.id, total: sg.total, lance: false, eyes: false });
     if (s.jump.full && !wasFull) s.events.push({ type: "gaugeFull" });

@@ -25,16 +25,21 @@ export function makeMap(s: GameState): SectorMap {
   const fl = s.run.flavour;
   const deal = dealSetpieces(s.seed, fl);
   let k = 0;
+  // Never the same condition twice running: the fork's lanes each differ from system 1 and from
+  // each other, and the Moth's system from every lane (whichever one the crew took).
   const used: ConditionKind[] = [];
+  let first = null as ConditionKind | null;
   for (const n of map.nodes) {
     const index = stopIndexOf(map, n.id);
     if (n.system === "port") { n.condition = "clear"; n.setpiece = "none"; n.shape = "straight"; n.biome = fl.biomes[1]; continue; }
-    if (n.system === "boss") { n.condition = pickCondition(s, fl, true, ["ionStorm"]); n.setpiece = "moth"; n.shape = pick(s, SHAPES); n.biome = fl.biomes[2]; continue; }
+    if (n.system === "boss") { n.condition = pickCondition(s, fl, true, ["ionStorm", ...used]); n.setpiece = "moth"; n.shape = pick(s, SHAPES); n.biome = fl.biomes[2]; continue; }
     // System 1 gentle; the fork's lanes each different (a pirate system leans to pirate territory).
     const gentle = index === 1;
-    n.condition = !gentle && n.system === "pirate" && fl.conditions.includes("pirates") && !used.includes("pirates") ? "pirates"
-      : pickCondition(s, fl, gentle, gentle ? [] : used);
-    if (!gentle) used.push(n.condition);
+    const avoid: ConditionKind[] = gentle ? [] : first ? [...used, first] : used;
+    n.condition = !gentle && n.system === "pirate" && fl.conditions.includes("pirates") && !avoid.includes("pirates") ? "pirates"
+      : pickCondition(s, fl, gentle, avoid);
+    if (gentle) first = n.condition;
+    else used.push(n.condition);
     n.setpiece = deal[k++ % deal.length];
     n.shape = pick(s, SHAPES);
     n.biome = fl.biomes[(index - 1) % fl.biomes.length];

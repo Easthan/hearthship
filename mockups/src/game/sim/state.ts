@@ -32,7 +32,7 @@ export function makeCrew(s: GameState, id: number, spec: CrewSpec): Crew {
     x: at.x, y: at.y, facing: -Math.PI / 2, walking: false, carrying: null, carryBox: null, carryCargo: null, carryCell: null, buying: null,
     station: null, stationThing: null, job: null, working: false, hop: 0, hopV: 0, sinceShout: 99,
     btnPrev: false, btnHeld: 0, tookThisPress: false, pointer: { x: 0.5, y: 0.5 },
-    placeTile: null, placeAttach: null, action: "none", leave: false, helper: null, stats: emptyStats(),
+    placeTile: null, placeAttach: null, action: "none", leave: false, byBot: false, helper: null, stats: emptyStats(),
   };
 }
 
@@ -60,7 +60,7 @@ export function newGame(o: NewGameOptions): GameState {
     beads: [], surge: null, jump: { gauge: 0, target: 1, full: false }, devourer: { dist: 0, timeLeft: 0, total: 0, warning: false, warn: 0, clock: 0, clockTotal: 0 },
     stop: null, system: null, build: null, enemies: [], shots: [], flotsam: [], damage: [], passengers: [], moth: null,
     map: { nodes: [], current: -1, visited: [] }, fork: null,
-    director: { hotNow: 0, hotTarget: 2, choreIn: 4, nextIn: 0, passengersLeft: 0, rockIn: 0, flotsamIn: 0 },
+    director: { hotNow: 0, hotTarget: 2, trouble: 0, troubleCap: T.troubleCap(Math.max(1, o.crew.length)), choreIn: 4, nextIn: 0, passengersLeft: 0, rockIn: 0, flotsamIn: 0 },
     events: [],
     log: {
       stopsCleared: 0, biggestSurge: 0, surges: 0, surges3: 0, hitsTaken: 0, damageTaken: 0,

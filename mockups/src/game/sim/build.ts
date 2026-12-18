@@ -14,12 +14,14 @@ import {
   CORE_TILE, FIXED, GRID_H, GRID_W, HELM_SEAT, LINE_TILES, NEIGHBORS4, PAD_TILES, SHIP_CENTER, TILE, WALL_SPOTS,
   distToTile, idx, inGrid, nearestWalkable, reachableTiles, tileAt, tileCenter, tileKind, walkable as walkableAt, wallSpot,
 } from "./grid.ts";
-import { MODULE_KINDS, attachModule, holdRow, moduleBox, refreshAttach, suggestAttach } from "./hull.ts";
+import { MODULE_KINDS, attachModule, fitsKind, holdRow, moduleBox, refreshAttach, suggestAttach } from "./hull.ts";
 import { chance, int, pickWeighted } from "./rng.ts";
 import { T } from "./tuning.ts";
 import type { Box, Crew, GameState, GearKind, Input, ModuleKind, Thing, ThingKind, ThingTrait } from "./types.ts";
 
 export const WALL_KINDS: readonly ThingKind[] = ["gun", "hatch"];
+/** A wall thing's standing spot sits this far (px) back from the middle of its inside tile. */
+const STAND_BACK = 12;
 export const FLOOR_KINDS: readonly ThingKind[] = ["crank", "ammo", "snacks", "patches", "socket", "lamp", "bunk"];
 export const isWallKind = (k: ThingKind) => k === "gun" || k === "hatch";
 
@@ -34,6 +36,11 @@ export function makeThing(s: GameState, kind: ThingKind, tx: number, ty: number,
     facing = w.facing;
     const inside = tileCenter(w.ix, w.iy);
     ax = inside.x; ay = inside.y;
+    // Where you stand to use it: on the floor in front of it, a step back from the wall when
+    // there's floor behind you (never in the wall's band).
+    const bx = w.ix - Math.round(Math.cos(facing)), by = w.iy - Math.round(Math.sin(facing));
+    const k = tileKind(bx, by);
+    if (k === "floor" || k === "pad" || k === "line") { ax -= Math.cos(facing) * STAND_BACK; ay -= Math.sin(facing) * STAND_BACK; }
   } else if (kind === "helm") {
     const seat = tileCenter(HELM_SEAT.tx, HELM_SEAT.ty);
     ax = seat.x; ay = seat.y;
@@ -93,7 +100,7 @@ export function canPlace(s: GameState, kind: ThingKind, tx: number, ty: number, 
   for (const c of s.crew) if (distToTile(c.x, c.y, tx, ty) < 8) return false;
   for (const p of s.passengers) if (p.mode !== "gone" && distToTile(p.x, p.y, tx, ty) < 8) return false;
   // Not on the inside tile of a gun or hatch.
-  for (const t of others) if (isWallKind(t.kind) && Math.abs(t.ax - tileCenter(tx, ty).x) < 1 && Math.abs(t.ay - tileCenter(tx, ty).y) < 1) return false;
+  for (const t of others) if (isWallKind(t.kind)) { const a = tileAt(t.ax, t.ay); if (a.tx === tx && a.ty === ty) return false; }
   // The ship must still work with it there.
   const blocked = new Array(GRID_W * GRID_H).fill(0);
   for (const t of others) if (blocks(t)) blocked[idx(t.tx, t.ty)] = 1;
@@ -158,19 +165,28 @@ export function suggestTile(s: GameState, kind: ThingKind, moving: number | null
   }
   const dist = (tx: number, ty: number, x: number, y: number) => Math.hypot(tileCenter(tx, ty).x - x, tileCenter(tx, ty).y - y) / TILE;
   const minDist = (tx: number, ty: number, list: { x: number; y: number }[]) => list.length ? Math.min(...list.map((p) => dist(tx, ty, p.x, p.y))) : 6;
+  // Both halves of the ship get their share of stations (so a big crew spreads out): the side
+  // with fewer of this kind (and of wall things overall) scores higher.
+  const sideOf = (x: number) => (x < SHIP_CENTER.x - 1 ? -1 : x > SHIP_CENTER.x + 1 ? 1 : 0);
+  const sideCount = (k: ThingKind | null, sd: number) => others.filter((t) => (k ? t.kind === k : isWallKind(t.kind)) && sideOf(t.x) === sd).length;
+  const balance = (tx: number) => {
+    const sd = sideOf(tileCenter(tx, 0).x);
+    if (!sd) return 0;
+    return (sideCount(kind, -sd) - sideCount(kind, sd)) * 2.5 + (sideCount(null, -sd) - sideCount(null, sd)) * 0.8;
+  };
   const score = (tx: number, ty: number): number => {
     const w = wallSpot(tx, ty);
     switch (kind) {
       case "gun": {
         // The nose first (it sees where you fly), then the sides of the cockpit, away from other guns.
         const up = Math.abs(Math.atan2(Math.sin(w!.facing + Math.PI / 2), Math.cos(w!.facing + Math.PI / 2)));
-        return 10 - up * 3 - ty * 0.3 + Math.min(4, minDist(tx, ty, near("gun").map((g) => ({ x: g.x, y: g.y }))) * 0.8);
+        return 10 - up * 3 - ty * 0.3 + Math.min(4, minDist(tx, ty, near("gun").map((g) => ({ x: g.x, y: g.y }))) * 0.8) + balance(tx);
       }
       case "hatch": {
         // A side of the hold, away from other hatches and guns.
         const side = Math.abs(Math.cos(w!.facing)) > 0.9 ? 3 : 0;
         return 10 + side - Math.abs(ty - holdRow()) * 0.6 + Math.min(4, minDist(tx, ty, near("hatch").map((g) => ({ x: g.x, y: g.y }))) * 0.8)
-          - (near("gun").some((g) => Math.abs(g.tx - tx) + Math.abs(g.ty - ty) <= 1) ? 3 : 0);
+          - (near("gun").some((g) => Math.abs(g.tx - tx) + Math.abs(g.ty - ty) <= 1) ? 3 : 0) + balance(tx);
       }
       case "part": return 10 - LINE_TILES.findIndex((t) => t.tx === tx && t.ty === ty);
       case "ammo": return 10 - minDist(tx, ty, near("gun").map((g) => ({ x: g.ax, y: g.ay }))) - 0.2 * near("ammo").length;
@@ -229,7 +245,9 @@ export function putOnPad(boxes: Box[]) {
 function pickModule(s: GameState): ModuleKind {
   const has = (k: ModuleKind) => s.hull.modules.filter((m) => m.kind === k).length;
   const n = (kind: ThingKind) => s.things.filter((t) => t.kind === kind).length;
-  return pickWeighted(s, MODULE_KINDS, (k) => {
+  // (Only kinds the ship has room for: an engine needs the stern free, a room a pair of sides.)
+  const fits = MODULE_KINDS.filter((k) => s.hull.attach.some((a) => a.ok && fitsKind(a, k)));
+  return pickWeighted(s, fits.length ? fits : MODULE_KINDS, (k) => {
     const w: Record<ModuleKind, number> = {
       deck: s.crew.length >= 5 ? 2 : 1, gunBay: n("gun") < 2 ? 2 : 0.7, hatchBay: n("hatch") < 2 ? 2 : 0.7, hold: 1, lounge: 1,
       engine: has("engine") ? 0.5 : 1.5, mast: n("lamp") ? 0.4 : 1,
@@ -255,8 +273,10 @@ export function starterKit(crew: number, gear: GearKind | null = null): ThingKin
   if (crew >= 3) kit.push("snacks");
   if (crew >= 3) kit.push("hatch");
   if (crew >= 4) kit.push("gun");
+  if (crew >= 5) kit.push("hatch");
   if (crew >= 6) kit.push("hatch", "ammo");
   if (crew >= 7) kit.push("gun");
+  if (crew >= 8) kit.push("gun");
   switch (gear) {
     case "gunner": kit.push("ammo"); break;
     case "hauler": kit.push("hatch"); break;

@@ -7,8 +7,8 @@
 // follows the ship, so that's what players see).
 
 import { isWallKind } from "./build.ts";
-import { hullHit, hurt, spawnDamage } from "./damage.ts";
-import { WALL_SPOTS, TILE, clearOfHull, hullDistance, inHull, tileCenter, toShip, toWorld } from "./grid.ts";
+import { hullHit, hurt, spawnDamage, troubleRoom } from "./damage.ts";
+import { SHIP_CENTER, WALL_SPOTS, TILE, clearOfHull, hullDistance, inHull, tileCenter, toShip, toWorld } from "./grid.ts";
 import { spawnPiece } from "./ferry.ts";
 import { finishPlace, hitRock, markActive } from "./places.ts";
 import { shootHazard } from "./hazards.ts";
@@ -233,6 +233,7 @@ export function spawnLarva(s: GameState, x: number, y: number) {
 function updateStrays(s: GameState, dt: number) {
   const sys = s.system, extra = s.crew.length - 3;
   if (!sys || extra <= 0 || s.moth || !s.stop || s.stop.t < T.arrival + T.strayAfter) return;
+  if ((s.stop.index === 1 && s.stop.t < T.calmFirst) || !troubleRoom(s)) return;
   if (s.enemies.filter((e) => e.kind === "larva").length >= Math.ceil(extra / 2)) return;
   if (!chance(s, (dt * extra) / T.strayEvery)) return;
   const ahead = sys.ahead, side = chance(s, 0.5) ? 1 : -1;
@@ -242,10 +243,52 @@ function updateStrays(s: GameState, dt: number) {
   s.events.push({ type: "stray", x, y });
 }
 
+/** At most one raider chasing per two crew (rounded up). */
+export const maxChasers = (s: GameState) => Math.max(1, Math.ceil(s.crew.length / T.raiderPerCrew));
+
+/** Gap (px) from a world point to the hull's edge. */
+function hullGapWorld(s: GameState, x: number, y: number) {
+  const q = toShip(s, x, y);
+  return hullDistance(q.x, q.y);
+}
+
+/** How far the hull reaches from the ship's middle in a direction (px, ship frame). */
+function hullExtent(a: number) {
+  const cx = SHIP_CENTER.x, cy = SHIP_CENTER.y, ux = Math.cos(a), uy = Math.sin(a);
+  let r = 0;
+  for (let k = 0; k < 40; k++) { const rr = k * TILE * 0.5; if (inHull(cx + ux * rr, cy + uy * rr)) r = rr; else if (rr > r + TILE * 2) break; }
+  return r + TILE * 0.5;
+}
+
+/**
+ * Where a chasing raider holds off (WORLD FRAME): round the ship at T.raiderStandoff from the
+ * hull's edge, the chasers spread evenly round it (in the order they sit), drifting slowly round.
+ */
+function holdSpot(s: GameState, e: Enemy, all: Enemy[]): Vec {
+  const ship = s.ship.pos;
+  const chasers = all.includes(e) ? all : [...all, e];
+  const ang = (x: Enemy) => Math.atan2(x.y - ship.y, x.x - ship.x);
+  const n = chasers.length;
+  const order = chasers.slice().sort((a, b) => ang(a) - ang(b) || a.id - b.id);
+  const i = Math.max(0, order.indexOf(e));
+  const lead = order[0];
+  const base = ang(lead) + (lead.id % 2 ? 0.35 : -0.35);
+  const a = n > 1 ? base + (2 * Math.PI * i) / n : ang(e) + (e.id % 2 ? 0.35 : -0.35);
+  const R = hullExtent(a) + T.raiderStandoff;
+  return { x: ship.x + Math.cos(a) * R, y: ship.y + Math.sin(a) * R };
+}
+
 export function updateEnemies(s: GameState, dt: number) {
   const ship = s.ship.pos;
   const sys = s.system;
   updateStrays(s, dt);
+  const chasers = s.enemies.filter((e) => e.kind === "raider" && e.mode === "chase" && e.hp > 0);
+  // (Too many chasing, say after a patrol joined in: the newest goes back to wait.)
+  for (let i = chasers.length - 1; i >= 0 && chasers.length > maxChasers(s); i--) {
+    if (chasers[i].place < 0) continue;
+    chasers[i].mode = "home";
+    chasers.splice(i, 1);
+  }
   for (const e of s.enemies) {
     e.hurt += dt;
     e.aiming = false;
@@ -253,20 +296,34 @@ export function updateEnemies(s: GameState, dt: number) {
       const p = sys?.places.find((x) => x.id === e.place);
       const home = p?.home ?? { x: e.x, y: e.y };
       const toShip_ = Math.hypot(ship.x - e.x, ship.y - e.y);
-      // They come out to meet you when you cross their patch.
-      if (e.mode === "guard" && (toShip_ < T.raiderAggro || Math.hypot(ship.x - home.x, ship.y - home.y) < T.raiderSally)) {
+      // They come out to meet you when you cross their patch (at most one chasing per two crew:
+      // the rest wait at home until one is shot down).
+      if (e.mode === "guard" && (toShip_ < T.raiderAggro || Math.hypot(ship.x - home.x, ship.y - home.y) < T.raiderSally)
+        && chasers.length < maxChasers(s)) {
         e.mode = "chase";
+        chasers.push(e);
         if (p && p.state === "waiting") markActive(s, p);
       }
       if (e.mode === "chase" && e.place >= 0 && Math.hypot(ship.x - home.x, ship.y - home.y) > T.raiderLeash) e.mode = "home";
+      // A patrol gives up after a while and flies off (no patch to go home to).
+      if (e.mode === "chase") e.chased = (e.chased ?? 0) + dt;
+      if (e.mode === "chase" && e.place < 0 && (e.chased ?? 0) > T.patrolStay) {
+        e.mode = "home";
+        const ox = e.x - ship.x, oy = e.y - ship.y, ol = Math.hypot(ox, oy) || 1;
+        e.leaveTo = { x: e.x + (ox / ol) * 3000 - (sys?.ahead.x ?? 0) * 1500, y: e.y + (oy / ol) * 3000 - (sys?.ahead.y ?? -1) * 1500 };
+      }
       let tx: number, ty: number, sp = T.raiderSpeed;
       if (e.mode === "chase") {
-        // Circle the ship at a shooting distance.
-        const a = Math.atan2(e.y - ship.y, e.x - ship.x) + (e.id % 2 ? 0.5 : -0.5);
-        tx = ship.x + Math.cos(a) * T.raiderOrbit; ty = ship.y + Math.sin(a) * T.raiderOrbit;
+        // Hold off round the ship at a standoff from the hull's edge, spread evenly (never stacked).
+        const at = holdSpot(s, e, chasers);
+        tx = at.x; ty = at.y;
         e.fireIn -= dt;
+        const room = troubleRoom(s);
+        const gap = hullGapWorld(s, e.x, e.y);
+        // (Past the trouble budget they keep their distance and hold their fire.)
+        if (!room) e.fireIn = Math.max(e.fireIn, T.raiderAim + 0.5);
         e.aiming = e.fireIn < T.raiderAim;
-        if (e.fireIn <= 0 && toShip_ < T.raiderOrbit * 1.8) {
+        if (e.fireIn <= 0 && gap < T.raiderStandoff + 260) {
           e.fireIn = T.raiderFire + range(s, -1, 1);
           const ax = ship.x + range(s, -110, 110), ay = ship.y + range(s, -160, 160);
           const a2 = Math.atan2(ay - e.y, ax - e.x);
@@ -274,11 +331,19 @@ export function updateEnemies(s: GameState, dt: number) {
             life: 3, damage: T.raiderShotDamage, closest: 999 });
           s.events.push({ type: "enemyShot", x: e.x, y: e.y, angle: a2 });
         } else if (e.fireIn <= 0) e.fireIn = 0.5;
+      } else if (e.leaveTo) {
+        tx = e.leaveTo.x; ty = e.leaveTo.y;
+        e.fireIn = Math.max(e.fireIn, 2);
+        if (toShip_ > s.ship.sight + 1400) e.hp = 0;
       } else {
         // Guarding (a slow circle round home) or flying home.
         if (e.mode === "home" && Math.hypot(home.x - e.x, home.y - e.y) < 220) e.mode = "guard";
-        const a = s.time * 0.25 + e.id;
-        tx = home.x + Math.cos(a) * 170; ty = home.y + Math.sin(a) * 170;
+        // (Spread evenly round home, never on top of each other.)
+        const mates = s.enemies.filter((o) => o.kind === "raider" && o.place === e.place && o.hp > 0 && o.mode !== "chase");
+        const i = Math.max(0, mates.indexOf(e)), n = Math.max(1, mates.length);
+        const a = s.time * 0.25 + (2 * Math.PI * i) / n;
+        const R = n > 1 ? Math.max(170, T.raiderBody * 1.7 / (2 * Math.sin(Math.PI / n))) : 170;
+        tx = home.x + Math.cos(a) * R; ty = home.y + Math.sin(a) * R;
         sp = e.mode === "home" ? T.raiderSpeed : 80;
         e.fireIn = Math.max(e.fireIn, 2);
       }
@@ -287,8 +352,16 @@ export function updateEnemies(s: GameState, dt: number) {
       e.vx += ((dx / d) * Math.min(sp, d * 2) - e.vx) * k;
       e.vy += ((dy / d) * Math.min(sp, d * 2) - e.vy) * k;
       e.x += e.vx * dt; e.y += e.vy * dt;
-      // Never through the hull: they swerve round it.
-      { const q = toShip(s, e.x, e.y), c = clearOfHull(q.x, q.y, T.raiderR + T.hullClear); if (c.x !== q.x || c.y !== q.y) { const w = toWorld(s, c.x, c.y); e.x = w.x; e.y = w.y; } }
+      // Never on top of another raider...
+      for (const o of s.enemies) {
+        if (o === e || o.kind !== "raider" || o.hp <= 0) continue;
+        let ox = e.x - o.x, oy = e.y - o.y, od = Math.hypot(ox, oy);
+        if (od < 0.01) { ox = Math.cos(e.id); oy = Math.sin(e.id); od = 1; }
+        const need = T.raiderBody * 1.6;
+        if (od < need) { e.x = o.x + (ox / od) * need; e.y = o.y + (oy / od) * need; }
+      }
+      // ...and never over the hull: the skiff's whole body stays outside, with a margin.
+      { const q = toShip(s, e.x, e.y), c = clearOfHull(q.x, q.y, T.raiderBody + T.hullClear); if (c.x !== q.x || c.y !== q.y) { const w = toWorld(s, c.x, c.y); e.x = w.x; e.y = w.y; } }
       e.facing = e.mode === "chase" ? Math.atan2(ship.y - e.y, ship.x - e.x) : Math.atan2(e.vy, e.vx);
     } else if (e.mode === "approach") {
       const at = toWorld(s, e.latchX, e.latchY);

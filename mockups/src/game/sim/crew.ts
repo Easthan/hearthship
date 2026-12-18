@@ -13,7 +13,7 @@
 //   place it. In a build break, tap facing a placed thing to pick it up and move it.
 // - Cargo crates (in through a hatch): tap one to pick it up, tap at the Core to feed it in.
 
-import { attachFor, attachModule } from "./hull.ts";
+import { attachFor, attachModule, fitsKind } from "./hull.ts";
 import { canPlace, dropBox, isWallKind, nearThing, pickUpThing, placeBoxAt, placeTileFor, takeBox } from "./build.ts";
 import { finishRepair, holdFor } from "./damage.ts";
 import { hatchWork, doHatch, serve } from "./ferry.ts";
@@ -61,9 +61,10 @@ const inBuild = (s: GameState) => s.phase === "build";
 export function contextOf(s: GameState, c: Crew): { icon: ButtonIcon; act: Act; action: ButtonAction } {
   const none = { icon: "hand" as ButtonIcon, act: { k: "none" } as Act, action: "none" as ButtonAction };
   if (s.phase === "lobby" || s.phase === "won" || s.phase === "lost" || s.phase === "fork") return none;
-  if (c.station) return { icon: c.station === "gun" ? "gun" : "wheel", act: { k: "none" }, action: c.station === "gun" ? "aim" : "steer" };
-  // (A person can take a station from a filler bot: the bot steps off for them.)
-  const free = (t: Thing) => t.user === null || (c.control === "human" && t.user !== c.id && s.crew[t.user]?.control === "bot");
+  // At a station: the stick flies / aims, holding burns / fires, a quick tap steps off ("leave").
+  if (c.station) return { icon: c.station === "gun" ? "gun" : "wheel", act: { k: "none" }, action: "leave" };
+  // (A person can take a station from any bot, a filler bot or a ?bots= stand-in: it steps off.)
+  const free = (t: Thing) => t.user === null || (t.user !== c.id && canTakeOver(c, s.crew[t.user]));
 
   if (c.carryCargo !== null) {
     const core = s.things.find((t) => t.kind === "core" && !t.shorted && nearThing(c, t));
@@ -157,14 +158,14 @@ export function contextOf(s: GameState, c: Crew): { icon: ButtonIcon; act: Act; 
     const d = Math.hypot(x.x - c.x, x.y - c.y);
     if (d <= 34 && d < bestD) { bestD = d; best = { icon: x.kind, act: { k: "pickItem", id: x.id }, action: "pick-item" }; }
   }
-  for (const x of s.cargo) {
-    if (x.carriedBy !== null) continue;
-    // (A station you're at wins over a crate at your feet.)
-    const d = Math.hypot(x.x - c.x, x.y - c.y);
-    if (d <= 36 && d + 24 < bestD) { bestD = d; best = { icon: "crate", act: { k: "pickCargo", id: x.id }, action: "pick-item" }; }
-  }
+  // (Cargo crates ride the overhead rail to the Core by themselves: nothing to pick up.)
   return best;
 }
+
+/** A bot is at the controls of this crew member (a filler bot, or a stand-in driven by bots.ts). */
+export const botDriven = (c: Crew) => c.control === "bot" || c.byBot;
+/** May person `c` take a station from crew member `o`? (People take over from bots, never the other way.) */
+export const canTakeOver = (c: Crew, o: Crew | undefined) => !!o && o.id !== c.id && !botDriven(c) && botDriven(o);
 
 /** The placed (movable) thing on a neighboring tile this crew member faces, if any. */
 export function facedThing(s: GameState, c: Crew): Thing | null {
@@ -215,6 +216,7 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
 
   for (const c of s.crew) {
     const inp = inputs[c.id] ?? { sx: 0, sy: 0, btn: false, shout: false };
+    c.byBot = !!inp.bot;
     const pressed = inp.btn && !c.btnPrev, released = !inp.btn && c.btnPrev;
     const pressLen = c.btnHeld;
     c.btnHeld = inp.btn ? c.btnHeld + dt : 0;
@@ -277,9 +279,10 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
       if (box && box.item === "module") {
         box.x = c.x; box.y = c.y;
         // A module: the attach point whose doorway you stand by (its ghost shows there).
-        const a = attachFor(s, c.x, c.y);
+        // (Red where its kind doesn't belong: engines at the stern, rooms in pairs on the sides.)
+        const a = attachFor(s, c.x, c.y, box.module ?? undefined);
         c.placeAttach = a ? a.id : null;
-        c.placeTile = a ? { ...tileAt(a.x, a.y), ok: a.ok && s.phase === "build" } : null;
+        c.placeTile = a ? { ...tileAt(a.x, a.y), ok: a.ok && (!box.module || fitsKind(a, box.module)) && s.phase === "build" } : null;
       } else if (box && box.item !== "repair") { box.x = c.x; box.y = c.y; c.placeTile = placeTileFor(s, c, box.item, null); }
       else c.placeTile = null;
     } else c.placeTile = null;
@@ -341,7 +344,15 @@ export function separate(s: GameState) {
   for (let pass = 0; pass < 3; pass++) {
     for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
       const a = bodies[i], b = bodies[j];
-      if (a.firm && b.firm) continue;
+      if (a.firm && b.firm) {
+        // Two at jobs side by side (never at stations): a gentle nudge apart, never stacked.
+        if (i >= s.crew.length || j >= s.crew.length || s.crew[i].station || s.crew[j].station) continue;
+        const dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy) || 0.01;
+        if (d >= T.passSpacing) continue;
+        const k = Math.min(T.passSpacing - d, 1.2) / 2, ux = d > 0.01 ? dx / d : (i + j) % 2 ? 1 : -1, uy = d > 0.01 ? dy / d : 0.3;
+        move(a, -ux * k, -uy * k); move(b, ux * k, uy * k);
+        continue;
+      }
       if (i >= s.crew.length && j >= s.crew.length) continue; // passengers mind each other's business
       const gap = (a.moving && b.firm) || (b.moving && a.firm) ? T.squeezeSpacing
         : a.moving || b.moving ? T.passSpacing : T.crewSpacing;
@@ -376,8 +387,8 @@ function press(s: GameState, c: Crew, sx: number, sy: number) {
       if (!t) return;
       if (t.user !== null) {
         const bot = s.crew[t.user];
-        if (!bot || bot.control !== "bot" || c.control !== "human" || bot.id === c.id) return;
-        leave(s, bot); // the filler bot steps off for the person
+        if (!canTakeOver(c, bot)) return;
+        leave(s, bot!); // the bot steps off for the person
       }
       c.station = t.kind === "gun" ? "gun" : "helm"; c.stationThing = t.id; c.tookThisPress = true; c.job = null;
       t.user = c.id;

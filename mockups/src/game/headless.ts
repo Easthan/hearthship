@@ -51,6 +51,8 @@ export interface RunResult {
   systems: SystemLog[];
   bossHpLeft: number | null;
   bossSeconds: number | null;
+  /** Seconds from the Moth's arrival to the end of the fight (won or lost there), or null. */
+  mothFight: number | null;
   surges: number;
   surges3: number;
   biggestSurge: number;
@@ -141,6 +143,7 @@ export function runOne(c: RunConfig, seed: number): RunResult {
     cfg: c.id, seed, won: s.phase === "won", reachedBoss: bossT0 >= 0,
     endedAt: (s.stop?.system ?? null), endReason: s.log.endReason || "timeout", minutes: s.log.time / 60,
     systems: s.log.systems, bossHpLeft: s.moth ? s.moth.hp / s.moth.maxHp : null, bossSeconds,
+    mothFight: s.moth?.here ? s.moth.foughtFor ?? null : null,
     surges: s.log.surges, surges3: s.log.surges3, biggestSurge: s.log.biggestSurge,
     busy: busy.map((b, i) => b / Math.max(1, act[i])), longestIdle: longest,
     hotSamples: s.log.hotSamples, problemSamples, crew: n,
@@ -153,8 +156,11 @@ export function runOne(c: RunConfig, seed: number): RunResult {
 }
 
 /**
- * Busy right now: working a job, carrying something, at a station (the helm always counts: someone
- * is flying), or walking toward a job. Walking to a waiting spot is idle.
+ * Busy right now: working a job (catching at a hatch, fixing, cranking, ...), carrying something
+ * (shells, a patch, a snack, a box in a build break), at a station that has work now (the helm
+ * always counts: someone is flying), or walking toward a job. Walking to a waiting spot, or
+ * standing at a station with nothing to do, is idle. (No cargo hauling any more: crates ride the
+ * rail to the Core by themselves.)
  */
 function busyNow(s: GameState, m: Crew, task: string) {
   const st = m.stationThing !== null ? s.things.find((t) => t.id === m.stationThing) : null;
@@ -178,36 +184,51 @@ const rate = (xs: boolean[]) => (xs.length ? xs.filter(Boolean).length / xs.leng
 
 /** Written by hand after reading the numbers (kept here so reruns keep it). */
 const NOTES = `
-- **Idle fixed with real work from outside and the ship's own parts.** Short streams of loose
-  pieces drift across the ship's path every few seconds (more often with more hatches and more
-  crew); a hatch with nothing in catch reach fires its grapple at a piece further out and reels
-  it in while held; ore, salvage and loot come aboard as cargo crates on the floor inside the
-  hatch, to carry to the Core and feed in (Delivery power, and fuel for the burn, which is weaker
-  when the tank is dry); seated passengers get hungry again. Bigger crews start with a hatch and
-  a gun on each side, meet hazard fields a little more often and get bigger drifts. Busy is
-  88-94% at every Normal crew size and the median longest idle stretch is 2-6 s (was 85%/7 s at
-  2, 70%/15 s at 4, 55%/19 s at 8). Strays (larvae shed by the Devourer for big crews) are rarer
-  now that there's real work; they were mostly filler.
-- **Each run is its own.** A flavour (frontier, boneyard, wilds, tradelanes, raiderreach,
-  squalls) sets the biome order, which places are common or rare, the conditions it draws from,
-  its set-pieces and its starting gear. Each system gets a condition (clear, meteors, ion storm,
-  derelict graveyard, whale pod, trade convoy, pirate territory), a set-piece (a derelict to
-  salvage alongside, a canyon between giant rocks, an island rock splitting the lane, a leviathan
-  to sing with) and a route shape (winding, straight, S-bend, zigzag). Win rates by flavour stay
-  within about 40-55%: none is a trap.
-- **Pirate territory and meteors are the hard conditions** (about 27-35 hull lost per system vs
-  11-14 elsewhere). Patrols are gentler and rarer for 2-3 crew and where a nest is already there.
-- **The leviathan is rarely sung (15%)**: its song is long and the bots don't often commit to it
-  before the gauge is full. The derelict is emptied 57% of the time it's there (bots abandon it
-  when raiders arrive or the front gets close). Both are worth a look in play.
-- **Hard vs Normal at 4 crew** came out 62% vs 74% here (68% vs 65% in a 200-run run before the
-  last drift change): Hard bots are caught by the Moth's-system front more (bite 6.8 vs 4.1).
-  Hard is at or above Normal at 2, 6 and 8. Worth watching, not a rules problem as far as I can see.
-- **Systems run about 1.5-1.7 min** (median 97 s) with targets ×1.35; the boss system about 2 min.
-  The Moth's HP gets an extra ×1.1-1.2 for 6-8 crew (T.bossCrewTrim) so 8 Normal sits at ~58%.
-- **Easy big crews (6-8 Easy) often die in system 2** (reach boss ~50%): many slow hands and a lot
-  of traffic. Fine for Easy bots; real players of that size will cover each other.
-- **Hot things + problems ≤ crew** is often over: "hot" counts every station that has work right
+- **The trouble budget (critic v3 §1).** \`director.trouble\` is the crew's hull hits per minute
+  lately (a 30 s running average) and \`director.troubleCap\` their share (0.4 + 1 per crew
+  member). Past 80% of it raiders hold fire (keeping their standoff), meteors, patrols, strays
+  and the Moth's larvae wait, mines sleep, hazard fields come thinner, and the Moth's blows land
+  at 60%. At most one raider per two crew chases at once; they hold off 320 px from the hull's
+  edge, spread evenly round the ship, and never overlap the hull or each other; a patrol gives
+  up after 40 s. Meteors are slower (130-180 px/s) and announced as they spawn, well off the
+  lane. Hits per crew member per minute now sit at about 0.7-1.6 in every condition (was
+  0.3-2.7), and pirate and meteor systems lose about the same hull as the rest (see the
+  table). System 1 is calm: no field reaches the ship and nothing fires in its first minute
+  (gentle fields only after that, thinner); a few systems still take one hit there (an ore rock
+  bumped into, or a slow piece).
+- **Cargo rides a rail (§3).** Caught ore, salvage and loot hook onto an overhead rail inside the
+  hatch and ride to the Core by themselves (\`Cargo.ride\`, \`fromX..toY\`), dropping in for
+  Delivery power and fuel. Nothing lies on the floor and nobody hauls. Busy is now measured
+  without hauling: catching at hatches, guns, the helm, repairs, shells and snacks. Big crews got
+  a little more outside work to stay at 80%+: a fourth hatch from 5 crew, a fourth gun at 8,
+  more frequent drifts with more hatches and hands, and more pieces in clouds. Busy is 93% at 2,
+  84-88% at 4-6 and 80-83% at 8.
+- **Outside stays outside (§2).** Every moving place (whales, pods, traders, comets) eases its
+  path out round giant rocks, the derelict, planets, ore rocks, the pirates' nest and earlier
+  whales, and if squeezed between the ship and something solid it slides round the ship to the
+  nearest clear spot. clearOfHull now really clears a long hull's corners (it could land a body
+  back over the hull before). Pods reach 100 px, pieces 28 px; graveyard wrecks sit outside the
+  ship's reach and drift aside with their parallax. A scratch check over 60 min of play at 4 and
+  8 crew found no overlaps left except whales for a handful of frames.
+- **Modules make a real ship (§5).** Engines bolt on only at the stern, on the spine (and stack);
+  rooms bolt on in mirrored pairs at the same rows on both sides, amidships, against the body's
+  own wall (never a wing, fin, sponson or pod). Winged and barge ships therefore often have no
+  side pairs (only engines): that is the price of keeping wings and sponsons. Round hulls are a
+  real egg (7+ wide).
+- **Gauge tension (§7).** The gauge holds at most 1.5x its target; full for 14 s and the goal is
+  the beacon. It fills about 75% of the way along the route, and the jump follows about 15 s
+  later. Targets are x1.9 (systems run about 1.4-1.7 min). The Moth's Lance does at most the
+  room built up (10% of her HP to start, then 1/55 of it a second), and power banked before she
+  arrives hits her for 12% at most, so her fight is about 60-75 s (median) at every crew size.
+- **Win rates.** Start hull 26; the Moth hits harder (gust 8, lunge 9) and more often for 2-3
+  and 6-8 crews, and has 0.8x HP for 2 crew. The Easy bot was nudged up (it fell to ~13% once
+  the trouble budget took the early systems' danger away): Easy bots react in 0.8 s, dodge 70%.
+  Losses now come mostly in the Moth's system (the run is three systems and the port repairs
+  between); system 2 takes none of the 2-crew losses, 5-11% at 4-6 and 21-30% at 8 (was 35%
+  overall). 2 Easy / Normal / Hard win 20% / 58% / 72%.
+- **Hard vs Normal at 8 crew** is a tie within noise (63% vs 64%; Hard dies a little more often
+  in system 2). Hard is above Normal at 2, 4 and 6.
+- **Hot things + problems <= crew** is often over: "hot" counts every station that has work right
   now, and there is nearly always work now. Problems alone stay within crew size.
 `;
 
@@ -240,8 +261,8 @@ export function report(results: RunResult[], runs: number, seconds: number): str
   // Systems.
   L.push(`## Systems: time, places, the Devourer`, ``,
     `Per system played (all crews except toddlers). Flying = moving between places; exploring = at a place (inside its zone); still = sitting still elsewhere. Caught = the Devourer's front reached the ship (a bite, then a jump anyway; in the boss system it keeps biting every few seconds until her hull or yours is gone).`, ``,
-    `| System | Played | Seconds, median | Flying | Exploring | Still | Places there | Places done | Gauge filled | Filled at, median s | Caught | Hull lost | Scrap |`,
-    `|---|---|---|---|---|---|---|---|---|---|---|---|---|`);
+    `| System | Played | Seconds, median | Flying | Exploring | Still | Places there | Places done | Gauge filled | Filled at, median s | Route done when full, median | Full → jump, median s | Caught | Hull lost | Scrap |`,
+    `|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|`);
   const adults = results.filter((r) => !r.cfg.includes("toddler"));
   const sysAll = adults.flatMap((r) => r.systems);
   const sysKey = (x: SystemLog) => (x.system === "boss" ? "3: the Moth's" : `${x.index}: ${x.system}`);
@@ -250,7 +271,7 @@ export function report(results: RunResult[], runs: number, seconds: number): str
     const ss = sysAll.filter((x) => sysKey(x) === k);
     const tot = (x: SystemLog) => Math.max(1, x.flying + x.exploring + x.still);
     const done = ss.map((x) => Object.values(x.done).reduce((a, b) => a + (b ?? 0), 0));
-    L.push(`| ${k} | ${ss.length} | ${f0(quantile(ss.map((x) => x.seconds), 0.5))} | ${pct(mean(ss.map((x) => x.flying / tot(x))))} | ${pct(mean(ss.map((x) => x.exploring / tot(x))))} | ${pct(mean(ss.map((x) => x.still / tot(x))))} | ${f1(mean(ss.map((x) => x.places)))} | ${f1(mean(done))} | ${pct(rate(ss.map((x) => x.gaugeFull)))} | ${f0(quantile(ss.filter((x) => x.fullAt >= 0).map((x) => x.fullAt), 0.5))} | ${pct(rate(ss.map((x) => x.bitten)))} | ${f1(mean(ss.map((x) => x.hullLost)))} | ${f1(mean(ss.map((x) => x.scrap)))} |`);
+    L.push(`| ${k} | ${ss.length} | ${f0(quantile(ss.map((x) => x.seconds), 0.5))} | ${pct(mean(ss.map((x) => x.flying / tot(x))))} | ${pct(mean(ss.map((x) => x.exploring / tot(x))))} | ${pct(mean(ss.map((x) => x.still / tot(x))))} | ${f1(mean(ss.map((x) => x.places)))} | ${f1(mean(done))} | ${pct(rate(ss.map((x) => x.gaugeFull)))} | ${f0(quantile(ss.filter((x) => x.fullAt >= 0).map((x) => x.fullAt), 0.5))} | ${pct(quantile(ss.filter((x) => (x.fullProgress ?? -1) >= 0).map((x) => x.fullProgress!), 0.5))} | ${f0(quantile(ss.filter((x) => (x.fullWait ?? -1) >= 0).map((x) => x.fullWait!), 0.5))} | ${pct(rate(ss.map((x) => x.bitten)))} | ${f1(mean(ss.map((x) => x.hullLost)))} | ${f1(mean(ss.map((x) => x.scrap)))} |`);
   }
   L.push(``);
 
@@ -269,6 +290,21 @@ export function report(results: RunResult[], runs: number, seconds: number): str
   for (const k of [...new Set(sys12.map((x) => x.condition))].sort()) {
     const ss = sys12.filter((x) => x.condition === k);
     L.push(`| ${k} | ${ss.length} | ${f0(quantile(ss.map((x) => x.seconds), 0.5))} | ${pct(rate(ss.map((x) => x.bitten)))} | ${f1(mean(ss.map((x) => x.hullLost)))} | ${f1(mean(ss.map((x) => x.fed)))} |`);
+  }
+  // The trouble budget: hits per crew member per minute, by condition and crew size (Normal).
+  const hpm = (x: SystemLog) => (x.hits ?? 0) / Math.max(1, x.crew ?? 1) / Math.max(0.25, x.seconds / 60);
+  const conds = [...new Set(sys12.filter((x) => x.index >= 2).map((x) => x.condition))].sort();
+  L.push(``, `The trouble budget: hull hits per crew member per minute (mean over systems), Normal crews; and hull lost per system, all crews (excl. toddlers). Conditions are system 2 on; system 1 (calm, any condition) and the Moth's system have their own rows.`, ``,
+    `| Condition | 2 | 4 | 6 | 8 | Hull lost / system |`, `|---|---|---|---|---|---|`);
+  const normal = (n: number) => results.filter((r) => r.cfg === `${n}-normal`).flatMap((r) => r.systems);
+  for (const k of ["system 1", ...conds, "the Moth's"]) {
+    const pick_ = (x: SystemLog) => (k === "the Moth's" ? x.system === "boss" : k === "system 1" ? x.system !== "boss" && x.index === 1
+      : x.system !== "boss" && x.index >= 2 && x.condition === k);
+    L.push(`| ${k} | ${[2, 4, 6, 8].map((n) => f1(mean(normal(n).filter(pick_).map(hpm)))).join(" | ")} | ${f1(mean(sysAll.filter(pick_).map((x) => x.hullLost)))} |`);
+  }
+  {
+    const s1 = sysAll.filter((x) => x.index === 1 && x.system !== "boss");
+    L.push(``, `System 1 (calm): hull lost ${f1(mean(s1.map((x) => x.hullLost)))} per system on average; ${pct(rate(s1.map((x) => x.hullLost > 0)))} of them lose any; ${pct(rate(s1.map((x) => (x.early ?? 0) > 0)))} take a hit in their first minute.`);
   }
   L.push(``, `| Set-piece | Played | Done (derelict emptied, leviathan's song sung, canyon/island flown) | Seconds, median | Caught |`, `|---|---|---|---|---|`);
   for (const k of [...new Set(sysAll.map((x) => x.setpiece))].sort()) {
@@ -310,6 +346,8 @@ export function report(results: RunResult[], runs: number, seconds: number): str
   lossRow("all", losses);
   for (const [id, rs] of by) lossRow(id, rs.filter((r) => !r.won));
   const bosses = results.filter((r) => r.reachedBoss);
+  const fights = (rs: RunResult[]) => rs.filter((r) => r.mothFight !== null).map((r) => r.mothFight!);
+  L.push(``, `The Moth's fight (her arrival to the end), seconds: ${[...by.keys()].filter((k) => !k.includes("toddler")).map((k) => { const f = fights(by.get(k)!); return `${k} ${f0(quantile(f, 0.5))} (${f0(quantile(f, 0.1))}–${f0(quantile(f, 0.9))})`; }).join("; ")}.`);
   L.push(``, `Boss: reached in ${bosses.length} runs, beaten in ${bosses.filter((r) => r.won).length}; on a loss she had ${pct(mean(bosses.filter((r) => !r.won).map((r) => r.bossHpLeft ?? 1)))} HP left on average.`, ``);
 
   // Building.

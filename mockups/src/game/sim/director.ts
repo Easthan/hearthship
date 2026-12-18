@@ -56,12 +56,17 @@ export function updateHeat(s: GameState) {
  * scrap at the hatch, passengers, pirates who come out to meet you, traders.)
  */
 export function updateDirector(s: GameState, dt: number) {
-  void dt;
-  s.director.hotTarget = T.hotTarget(s.crew.length);
+  const d = s.director;
+  d.hotTarget = T.hotTarget(s.crew.length);
+  // The trouble budget's running average decays (hurt() in damage.ts adds each hit).
+  d.trouble = Math.max(0, d.trouble - (d.trouble * dt) / T.troubleWindow);
+  d.troubleCap = T.troubleCap(s.crew.length);
 }
 
 export function startDirector(s: GameState) {
   const d = s.director;
+  d.trouble = 0;
+  d.troubleCap = T.troubleCap(s.crew.length);
   d.choreIn = 4;
   d.hotTarget = T.hotTarget(s.crew.length);
   d.hotNow = 0;
@@ -105,7 +110,6 @@ export function openJobs(s: GameState): JobSpot[] {
     }
   }
   for (const b of s.boxes) if (b.carriedBy === null && b.from === "trader" && s.ship.scrap >= b.price) add("buy", b.x, b.y, b.id, 3);
-  for (const x of s.cargo) if (x.carriedBy === null) add("cargo", x.x, x.y, x.id, 5);
   for (const b of s.boxes) if (b.carriedBy === null && b.state === "owned") add("box", b.x, b.y, b.id, 3);
   return out;
 }

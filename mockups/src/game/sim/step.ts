@@ -8,7 +8,7 @@ import { syncCompat } from "./compat.ts";
 import { updateCrew } from "./crew.ts";
 import { updateDamage } from "./damage.ts";
 import { updateDirector, updateHeat, updateHelpers } from "./director.ts";
-import { updateFlotsam, updatePassengers } from "./ferry.ts";
+import { updateCargo, updateFlotsam, updatePassengers } from "./ferry.ts";
 import { updateFlight, updateFront } from "./flight.ts";
 import { endBuild, updateFork, updateJump, updateLaunch, updateLobby, updateSystem } from "./flow.ts";
 import { useHull } from "./grid.ts";
@@ -59,6 +59,7 @@ export function step(s: GameState, inputs: readonly Input[], dt: number = T.dt) 
       updateHazards(s, dt);
       updateFlotsam(s, dt);
       updatePassengers(s, dt);
+      updateCargo(s, dt);
       updateBoss(s, dt);
       updateDamage(s, dt);
       updatePower(s, dt);

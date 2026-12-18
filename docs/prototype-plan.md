@@ -210,3 +210,16 @@ Each helper adds a dated line here when it finishes a chunk.
   (`action` "leave"; optional field, so it is backward compatible). Top bar: one nut per scrap in rows of ten. End
   cards: icons, not tallies. Dream planet at the end of the launch map; no warp streaks docked.
   `hs.play()` resumes after `hs.step`. Checked at 1600x900 on seeds 1, 3, 6, 7, 9, 21 at 2/4/8 crew.
+- 18 Dec 2026: Rules v2, fourth pass: critic v3 rules fixes (`sim/`, `bots.ts`, `headless.ts`).
+  A trouble budget (`director.trouble` / `troubleCap`: hits per minute lately vs the crew's share)
+  holds raiders' fire, meteors, patrols, strays, larvae and mines and thins fields; hits per crew
+  member per minute now 0.7-1.6 in every condition, pirate/meteor systems lose ~14 hull like the
+  rest, system 1 is calm (nothing in its first minute). At most one raider per two crew chases,
+  holding off 320 px from the hull, spread round it, never stacked. Cargo rides an overhead rail
+  to the Core (no floor crates, no hauling); busy re-measured honestly: 93% at 2, 80-88% at 4-8.
+  Moving places swing round giants/planets/derelicts/whales and never overlap the hull
+  (clearOfHull fixed for long hulls). Modules: engines at the stern on the spine, rooms in mirrored
+  pairs amidships; round hulls are eggs. Crew stand off walls, side-balanced stations. Gauge capped
+  at 1.5x, full for 14 s means go; Moth fight 60-75 s. People take stations from any bot (`byBot`),
+  `action` "leave" at a station. No condition twice running. Skips never lose. 2 Easy/Normal/Hard
+  win 20/58/72%.

@@ -19,7 +19,8 @@
 import { spawnPiece } from "./ferry.ts";
 import { onRoute, routeAt, laneHalf } from "./route.ts";
 import { chance, int, range } from "./rng.ts";
-import { spawnPatrol } from "./threats.ts";
+import { troubleRoom } from "./damage.ts";
+import { maxChasers, spawnPatrol } from "./threats.ts";
 import { T } from "./tuning.ts";
 import type { Flotsam, GameState, Hazard, StarSystem } from "./types.ts";
 
@@ -61,6 +62,8 @@ export function updateConditions(s: GameState, dt: number) {
   if (sys.condIn > 0) return;
   switch (sys.condition) {
     case "meteors": {
+      // (The trouble budget: while the crew have had their share of hits, the next one waits.)
+      if (!troubleRoom(s)) { sys.condIn = 1.5; break; }
       sys.condIn = range(s, T.meteorEvery[0], T.meteorEvery[1]) / (1 + 0.08 * Math.max(0, s.crew.length - 2));
       if (!s.moth && me.d < sys.route.length - 900) meteor(s, sys, me.d);
       break;
@@ -81,6 +84,8 @@ export function updateConditions(s: GameState, dt: number) {
       const nest = sys.places.some((p) => p.kind === "pirates" && p.state !== "done" && p.state !== "eaten");
       sys.condIn = T.patrolEvery * T.patrolSmall(s.crew.length) * (nest ? T.patrolNest : 1) * range(s, 0.8, 1.2);
       const patrolling = s.enemies.some((e) => e.kind === "raider" && e.place < 0);
+      const chasing = s.enemies.filter((e) => e.kind === "raider" && e.mode === "chase").length;
+      if (!troubleRoom(s) || chasing >= maxChasers(s)) { sys.condIn = 6; break; }
       if (s.stop.index >= 2 && !s.moth && !patrolling && s.ship.hull > s.ship.maxHull * 0.4 && me.d < sys.route.length - 1500) {
         const e = spawnPatrol(s, sys);
         s.events.push({ type: "patrol", id: e.id, x: e.x, y: e.y });
