@@ -19,7 +19,10 @@ export const ACCESSORIES: Exclude<Accessory, "none">[] = ["scarf", "antenna", "b
 /** Accessory colors, the same as the portraits (icons.ts): cream scarf, gold antenna bulb, cream
  *  beanie, red propeller cap, green sprout, pink bow, pink headphones, brass goggles. */
 export const ACC_COLORS = [0xf6ecd2, 0xffd27a, 0xf6ecd2, 0xe2483c, 0, 0xff6f9a, 0xff6f9a, 0xeab24c];
-export const BEAN_SCALE = 1.0;
+/** The crew are drawn 1.4x life size (and what they hold with them), so they read at the flying zoom. */
+export const BEAN_SCALE = 1.4;
+/** A suit colour lifted toward white: each crew member's bright floor ring (so families find themselves). */
+const bright = (c: number) => { const k = new THREE.Color(c); const hsl = { h: 0, s: 0, l: 0 }; k.getHSL(hsl); return new THREE.Color().setHSL(hsl.h, Math.max(0.55, hsl.s), Math.max(0.62, Math.min(0.72, hsl.l + 0.3))).getHex(); };
 const ZZZ = `<svg viewBox="-60 -60 120 120"><g fill="none" stroke="#f6ecd2" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M-40 10 H-12 L-40 38 H-12"/><path d="M0 -18 H22 L0 4 H22"/><path d="M30 -46 H46 L30 -30 H46"/></g></svg>`;
 /** Actions worth a bubble (the button does something here that isn't obvious already). */
 const BUBBLE: Partial<Record<ButtonAction, true>> = {
@@ -113,6 +116,9 @@ interface CrewMesh {
   bean: Bean;
   carrying: ItemKind | null;
   box: number | null;
+  cargo: number | null;
+  /** The ring's ink edge and glow (hidden with the ring). */
+  edges: THREE.Mesh[];
   bubble: THREE.Sprite;
   badge: THREE.Sprite;
   act: THREE.Sprite;
@@ -142,23 +148,37 @@ export class CrewView {
       const root = new THREE.Group();
       bean.root.scale.setScalar(BEAN_SCALE);
       root.add(bean.root);
+      // Their bright ring on the floor: a thick band in a lifted suit colour, an ink edge, a glow.
+      const ringCol = bright(c.color);
+      bean.ring.geometry.dispose();
+      bean.ring.geometry = new THREE.RingGeometry(0.5, 0.68, 40);
+      (bean.ring.material as THREE.MeshBasicMaterial).color.setHex(ringCol);
+      (bean.ring.material as THREE.MeshBasicMaterial).opacity = 1;
+      const edge = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.68, 0.72, 40), new THREE.MeshBasicMaterial({ color: 0x16120e, transparent: true, opacity: 0.8, depthWrite: false })));
+      edge.rotation.x = -Math.PI / 2;
+      edge.position.y = 0.07;
+      bean.ring.parent?.add(edge);
+      const halo = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.72, 0.86, 40), new THREE.MeshBasicMaterial({ color: ringCol, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending })));
+      halo.rotation.x = -Math.PI / 2;
+      halo.position.y = 0.065;
+      bean.ring.parent?.add(halo);
       const bubble = picture(svgTexture(bubbleSvg(c.color), 128), 0.9, 0);
-      bubble.position.set(0.55, 2.0, 0);
+      bubble.position.set(0.75, 2.8, 0);
       root.add(bubble);
       const badge = picture(svgTexture(`<svg viewBox="-50 -50 100 100">${MISC.bot}</svg>`, 128), 0.55, 0);
-      badge.position.set(-0.45, 1.75, 0);
+      badge.position.set(-0.6, 2.45, 0);
       root.add(badge);
       const act = picture(actionTexture("hand"), 0.62, 0);
-      act.position.set(0, 2.05, 0);
+      act.position.set(0, 2.85, 0);
       act.renderOrder = 8;
       root.add(act);
       root.position.copy(P(c.x, c.y));
       const zzz = picture(svgTexture(ZZZ, 128), 0.9, 0);
-      zzz.position.set(0.4, 1.3, 0);
+      zzz.position.set(0.55, 1.8, 0);
       root.add(zzz);
       const trail = new Trail(c.color);
       this.group.add(root, trail.group);
-      this.list[i] = { root, bean, carrying: null, box: null, bubble, badge, act, actIcon: "", actK: 0, trail, robot, color: c.color, zzz, idle: 0, sleep: 0 };
+      this.list[i] = { root, bean, carrying: null, box: null, cargo: null, edges: [edge, halo], bubble, badge, act, actIcon: "", actK: 0, trail, robot, color: c.color, zzz, idle: 0, sleep: 0 };
     });
     while (this.list.length > s.crew.length) { const m = this.list.pop()!; this.group.remove(m.root, m.trail.group); }
   }
@@ -167,6 +187,8 @@ export class CrewView {
   helpers = true;
   /** The model for a carried box (set by the main view from the boxes view). */
   boxModel: (id: number) => THREE.Object3D | null = () => null;
+  /** The model for a carried cargo crate (set by the main view from the cargo view). */
+  cargoModel: (id: number) => THREE.Object3D | null = () => null;
 
   update(s: GameState, t: number, dt: number, robots: (c: Crew) => boolean, minded: (c: Crew) => boolean) {
     this.ensure(s, robots);
@@ -179,7 +201,7 @@ export class CrewView {
       const tl = tileAt(c.x, c.y);
       const k0 = tileKind(tl.tx, tl.ty - 1);
       const gap = c.y - (GRID_Y0 + tl.ty * TILE);
-      const push = k0 === "wall" || k0 === "space" ? Math.max(0, 30 - gap) : 0;
+      const push = k0 === "wall" || k0 === "space" ? Math.max(0, 40 - gap) : 0;
       m.root.position.copy(P(c.x, c.y + push, 0.06 + c.hop / 50));
       // In the lobby, anyone standing still dozes off under the dream planet: lies down, Zzz.
       m.idle = c.walking || c.carryBox !== null ? 0 : m.idle + dt;
@@ -190,7 +212,7 @@ export class CrewView {
       b.root.position.set(-side * m.sleep * 0.45, m.sleep * 0.12, 0);
       const zm = m.zzz.material as THREE.SpriteMaterial;
       zm.opacity = m.sleep > 0.6 ? 0.85 * (0.7 + Math.sin(t * 2 + i) * 0.3) : 0;
-      m.zzz.position.set(-side * 0.6 + Math.sin(t * 1.3 + i) * 0.1, 1.2 + ((t * 0.25 + i * 0.3) % 1) * 0.7, 0);
+      m.zzz.position.set(-side * 0.85 + Math.sin(t * 1.3 + i) * 0.1, 1.7 + ((t * 0.25 + i * 0.3) % 1) * 0.9, 0);
       m.zzz.scale.setScalar(1.3);
       if (c.station === "helm") b.faceYaw(Math.PI);
       else if (c.station === "gun") {
@@ -208,18 +230,20 @@ export class CrewView {
       if (s.phase === "won") { b.hop = Math.max(0, Math.sin(t * 6 + i)) * 0.25; b.working = 0; }
       else b.hop = 0;
       // What's in hand: a box held up over the head, or a small thing in the mittens.
-      if (c.carryBox !== m.box || (c.carryBox === null && c.carrying !== m.carrying)) {
+      // (A cargo crate is held up the same way, from the cargo view.)
+      if (c.carryBox !== m.box || c.carryCargo !== m.cargo || (c.carryBox === null && c.carryCargo === null && c.carrying !== m.carrying)) {
         m.box = c.carryBox;
+        m.cargo = c.carryCargo;
         m.carrying = c.carrying;
-        const boxObj = c.carryBox !== null ? this.boxModel(c.carryBox) : null;
+        const boxObj = c.carryBox !== null ? this.boxModel(c.carryBox) : c.carryCargo !== null ? this.cargoModel(c.carryCargo) : null;
         b.carry(boxObj ?? (c.carrying ? carriedItem(c.carrying) : null));
-        if (boxObj) { boxObj.position.set(0, 1.42, 0.05); boxObj.scale.setScalar(0.85); }
+        if (boxObj) { boxObj.position.set(0, 1.42, 0.05); boxObj.scale.setScalar(c.carryBox !== null ? 0.85 : 1); }
       }
       b.update(t, dt);
       // Babble bubble after a Shout.
       const bm = m.bubble.material as THREE.SpriteMaterial;
       bm.opacity = c.sinceShout < 1.3 ? Math.min(1, (1.3 - c.sinceShout) * 3) : 0;
-      m.bubble.position.y = 2.0 + Math.min(0.2, c.sinceShout * 0.4);
+      m.bubble.position.y = 2.8 + Math.min(0.25, c.sinceShout * 0.5);
       // What the button does here (a small icon over them), once they've stopped by something.
       const ready = s.phase === "build" && c.helper?.kind === "ready" && !s.build?.ready[c.id];
       const show = (BUBBLE[c.action] && !c.walking) || ready;
@@ -228,11 +252,12 @@ export class CrewView {
       m.actK = damp(m.actK, show && bm.opacity < 0.1 ? 1 : 0, show ? 8 : 12, dt);
       const am = m.act.material as THREE.SpriteMaterial;
       am.opacity = m.actK;
-      m.act.scale.setScalar(0.62 * (0.6 + m.actK * 0.4) * (ready ? 1 + Math.sin(t * 6) * 0.08 : 1));
-      m.act.position.y = (c.carryBox !== null ? 2.55 : 2.0) + Math.sin(t * 3 + i) * 0.04;
+      m.act.scale.setScalar(0.8 * (0.6 + m.actK * 0.4) * (ready ? 1 + Math.sin(t * 6) * 0.08 : 1));
+      m.act.position.y = (c.carryBox !== null || c.carryCargo !== null ? 3.4 : 2.75) + Math.sin(t * 3 + i) * 0.04;
       // A person's character that a bot is minding (phone dropped).
       (m.badge.material as THREE.SpriteMaterial).opacity = minded(c) ? 0.95 : 0;
       b.ring.visible = s.phase !== "won" && s.phase !== "lost";
+      for (const e of m.edges) e.visible = b.ring.visible;
       m.root.visible = !(s.phase === "lost" && i < this.podded);
       m.trail.update(s, c, t, dt, this.helpers && (s.phase === "system" || s.phase === "build"));
     });
@@ -246,6 +271,6 @@ export class CrewView {
   /** World position of a crew member's head (for effects). */
   head(i: number) {
     const m = this.list[i];
-    return m ? m.root.position.clone().add(new THREE.Vector3(0, 1.4, 0)) : new THREE.Vector3();
+    return m ? m.root.position.clone().add(new THREE.Vector3(0, 1.4 * BEAN_SCALE, 0)) : new THREE.Vector3();
   }
 }

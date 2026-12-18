@@ -348,6 +348,8 @@ export class ThingsView {
       if (th.fixed) continue;
       seen.add(th.id);
       let v = this.views.get(th.id);
+      // (A new run can reuse an id for a different kind of thing: build it afresh.)
+      if (v && (v.t.kind !== th.kind || (th.kind === "part" && v.t.part !== th.part))) { this.group.remove(v.root, v.ring); this.views.delete(th.id); v = undefined; }
       if (!v) {
         v = new ThingView(th, this.fresh.has(th.id));
         this.fresh.delete(th.id);

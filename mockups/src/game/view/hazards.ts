@@ -6,12 +6,38 @@
 // - mines: round shells with stubby studs and a light: a slow amber wink asleep, then a fast red
 //   blink and a warning ring once armed (they drift at you)
 // - ice: faceted pale slabs that crack into shards when you come near
+// - meteor: a dark rock with molten cracks, a fiery tail streaming behind it and embers; before it
+//   reaches the lane a red warning streak runs ahead of it along its path
+// Each field's intended way through (`system.fields`) is marked by two small buoy lights at the
+// gap's edges (green, softly blinking), sliding with a debris line.
 // Telegraphs and hits are effects in index.ts (near-miss streaks, hit flash, bursts).
 import * as THREE from "three";
-import { glow, mesh, onLayer1, toon } from "../../three/kit";
+import { glow, mesh, onLayer1, PAL, toon } from "../../three/kit";
 import type { GameState, Hazard } from "../sim/types.ts";
 import { type BiomeLook, biomeLook, rng } from "./biomes";
+import type { Fx } from "./fx";
 import { Keyed, P, additive, clamp } from "./common";
+
+let tailTex: THREE.Texture | null = null;
+/** A soft streak: bright at v = 1 (the head end), fading along and across. */
+function tailTexture() {
+  if (tailTex) return tailTex;
+  const c = document.createElement("canvas");
+  c.width = 64; c.height = 256;
+  const g = c.getContext("2d")!;
+  const img = g.createImageData(64, 256);
+  for (let y = 0; y < 256; y++) for (let x = 0; x < 64; x++) {
+    const along = 1 - y / 255;
+    const across = 1 - Math.abs(x / 31.5 - 1);
+    const a = Math.pow(Math.max(0, across), 1.2 + (1 - along) * 2.5) * Math.pow(along, 1.4);
+    const i = (y * 64 + x) * 4;
+    img.data[i] = img.data[i + 1] = img.data[i + 2] = 255;
+    img.data[i + 3] = Math.round(a * 255);
+  }
+  g.putImageData(img, 0, 0);
+  tailTex = new THREE.CanvasTexture(c);
+  return tailTex;
+}
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
 function lumpy(seed: number, detail = 1) {
@@ -35,6 +61,23 @@ function lumpy(seed: number, detail = 1) {
   return g;
 }
 
+let dashTex: THREE.Texture | null = null;
+/** Dashes along v (repeat 6), soft across. */
+function dashTexture() {
+  if (dashTex) return dashTex;
+  const c = document.createElement("canvas");
+  c.width = 16; c.height = 64;
+  const g = c.getContext("2d")!;
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 16; x++) {
+    const a = (y % 32 < 18 ? 1 : 0) * (1 - Math.abs(x / 7.5 - 1));
+    g.fillStyle = `rgba(255,255,255,${a})`; g.fillRect(x, y, 1, 1);
+  }
+  dashTex = new THREE.CanvasTexture(c);
+  dashTex.wrapS = dashTex.wrapT = THREE.RepeatWrapping;
+  dashTex.repeat.set(1, 6);
+  return dashTex;
+}
+
 class HazardMesh {
   root = new THREE.Group();
   body = new THREE.Group();
@@ -42,7 +85,12 @@ class HazardMesh {
   private lightGlow: THREE.Sprite | null = null;
   private warn: THREE.Mesh | null = null;
   private born = 0;
+  private age = 0;
+  private trail: THREE.Group | null = null;
+  private streak: THREE.Mesh | null = null;
   private spinAxis: THREE.Vector3;
+  /** Meteors: where embers fell off this frame (the view's fx drops them). */
+  embers: { x: number; y: number }[] = [];
   constructor(public h: Hazard, look: BiomeLook) {
     const r = rng(h.look);
     const R = h.r / 50;
@@ -141,6 +189,38 @@ class HazardMesh {
         }
         break;
       }
+      case "meteor": {
+        // A dark rock with molten cracks and a hot glow.
+        const m = mesh(lumpy(h.look, 1), toon(0x4a3a34, 0xff5a1a, 0.18));
+        m.scale.set(R, R * 0.9, R);
+        b.add(m);
+        for (let i = 0; i < 4; i++) {
+          const c = onLayer1(new THREE.Mesh(new THREE.BoxGeometry(R * (0.8 + r() * 0.5), 0.06, 0.1), additive(0xffa040, 0.95)));
+          c.position.set((r() - 0.5) * R * 0.6, R * 0.72, (r() - 0.5) * R * 0.6);
+          c.rotation.y = r() * 3;
+          b.add(c);
+        }
+        const hot = glow(0xff7a2a, R * 3.2, 0.55);
+        this.root.add(hot);
+        // The tail: two fiery ribbons streaming back along its path (pointing -Z of `trail`).
+        this.trail = new THREE.Group();
+        for (const [w, len, col, op] of [[R * 2.2, R * 9, 0xff5a1a, 0.6], [R * 1.0, R * 6, 0xffe2a0, 0.75]] as const) {
+          const geo = new THREE.PlaneGeometry(w, len);
+          geo.rotateX(-Math.PI / 2);
+          geo.translate(0, 0, len / 2 - 0.2);
+          const tm = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: tailTexture(), color: col, transparent: true, opacity: op, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+          tm.layers.set(1);
+          this.trail.add(tm);
+        }
+        this.trail.position.y = 0.3;
+        this.root.add(this.trail);
+        // The warning streak: a long red dashed line ahead along its path, there before it arrives.
+        this.streak = onLayer1(new THREE.Mesh(new THREE.PlaneGeometry(0.5, 1), new THREE.MeshBasicMaterial({ map: dashTexture(), color: 0xff5a3a, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending })));
+        this.streak.geometry.rotateX(-Math.PI / 2);
+        this.streak.geometry.translate(0, 0, -0.5);
+        this.root.add(this.streak);
+        break;
+      }
     }
     // Drawn a little bigger than their hit size, so they read from the couch.
     b.scale.multiplyScalar(1.3);
@@ -151,6 +231,21 @@ class HazardMesh {
     this.born = Math.min(1, this.born + dt / 0.6);
     this.root.position.copy(P(h.x, h.y, 0.2));
     this.root.scale.setScalar(0.2 + 0.8 * this.born);
+    this.age += dt;
+    if (h.kind === "meteor" && this.trail && this.streak) {
+      // Tail behind it, along its flight; the warning streak ahead, fading once it's on its way in.
+      const yaw = Math.atan2(h.vx, h.vy);
+      this.trail.rotation.y = yaw + Math.PI;
+      this.trail.scale.setScalar(1 / (0.2 + 0.8 * this.born));
+      const sp = Math.hypot(h.vx, h.vy) || 1, len = sp * 6 / 50;
+      this.streak.rotation.y = yaw + Math.PI;
+      this.streak.scale.set(1.2, 1, len / (0.2 + 0.8 * this.born));
+      const warnK = clamp(1 - (this.age - 2.2) / 1.2);
+      (this.streak.material as THREE.MeshBasicMaterial).opacity = warnK * (0.45 + Math.sin(t * 14) * 0.25);
+      const map = (this.streak.material as THREE.MeshBasicMaterial).map!;
+      map.offset.y = -t * 1.5;
+      if (Math.random() < dt * 40) this.embers.push({ x: h.x, y: h.y });
+    }
     if (h.kind !== "debris") this.body.rotateOnAxis(this.spinAxis, dt * 0.3 * (h.spin || 0.5));
     else this.body.rotation.y += dt * 0.1 * h.spin;
     if (h.kind === "mines" && this.light && this.lightGlow && this.warn) {
@@ -169,18 +264,28 @@ class HazardMesh {
   }
 }
 
-/** The debris line's gap gate: two soft green lights either side of the way through. */
-class Gate {
+/** A field's way through: two buoys at the gap's edges, lit like a harbour mouth (red on the
+ *  left, green on the right as you fly up the lane), blinking together. */
+class Buoys {
   root = new THREE.Group();
-  /** Faint warning links between neighbouring pieces: the line reads as a wall, the gap as a door. */
-  links: THREE.Mesh[] = [];
-  a = glow(0x63f08a, 2.6, 0.7);
-  b = glow(0x63f08a, 2.6, 0.7);
-  band: THREE.Mesh;
+  lights: THREE.Sprite[] = [];
+  posts: THREE.Group[] = [];
   constructor() {
-    this.band = onLayer1(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), additive(0x63f08a, 0.12)));
-    this.band.rotation.x = -Math.PI / 2;
-    this.root.add(this.a, this.b, this.band);
+    for (let i = 0; i < 2; i++) {
+      const col = i ? 0x63f08a : 0xff5a4a;
+      const p = new THREE.Group();
+      p.add(mesh(new THREE.CylinderGeometry(0.22, 0.34, 1.6, 10), toon(0x3a3a44), 0, 0.4, 0));
+      for (let k = 0; k < 2; k++) p.add(mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.18, 10), toon(PAL.hazard), 0, 0.1 + k * 0.5, 0));
+      const bulb = mesh(new THREE.SphereGeometry(0.26, 12, 8), new THREE.MeshBasicMaterial({ color: col }), 0, 1.35, 0);
+      bulb.castShadow = false;
+      p.add(bulb);
+      const l = glow(col, 3.6, 0.7);
+      l.position.y = 1.35;
+      p.add(l);
+      this.root.add(p);
+      this.posts.push(p);
+      this.lights.push(l);
+    }
   }
 }
 
@@ -188,7 +293,9 @@ export class HazardsView {
   group = new THREE.Group();
   private list: Keyed<HazardMesh>;
   private byId = new Map<number, Hazard>();
-  private gates = new Map<number, Gate>();
+  private gates = new Map<number, Buoys>();
+  /** Effects in the world (meteor embers), set by the main view. */
+  fx: Fx | null = null;
   private look: BiomeLook = biomeLook(null);
 
   constructor() {
@@ -203,48 +310,25 @@ export class HazardsView {
     const live = sys.hazards.filter((h) => !h.gone);
     this.byId = new Map(live.map((h) => [h.id, h]));
     this.list.sync(live.map((h) => h.id), (v, id) => v.update(this.byId.get(id)!, s, t, dt));
-    // Debris gaps: per field, the widest space between neighbours across the route.
-    const fields = new Map<number, Hazard[]>();
-    for (const h of live) if (h.kind === "debris") { const f = fields.get(h.field) ?? []; f.push(h); fields.set(h.field, f); }
-    const nx = -sys.ahead.y, ny = sys.ahead.x;
-    for (const [id, pieces] of fields) {
-      if (pieces.length < 3) continue;
-      const lat = (h: Hazard) => h.x * nx + h.y * ny;
-      const sorted = pieces.slice().sort((a, b) => lat(a) - lat(b));
-      let best = -1, bw = 0;
-      for (let i = 1; i < sorted.length; i++) { const w = lat(sorted[i]) - lat(sorted[i - 1]); if (w > bw) { bw = w; best = i; } }
-      if (best < 0 || bw < 300) continue;
-      let g = this.gates.get(id);
-      if (!g) { g = new Gate(); this.gates.set(id, g); this.group.add(g.root); }
-      const a = sorted[best - 1], b = sorted[best];
-      g.a.position.copy(P(a.x + nx * (a.r + 20), a.y + ny * (a.r + 20), 0.5));
-      g.b.position.copy(P(b.x - nx * (b.r + 20), b.y - ny * (b.r + 20), 0.5));
-      const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-      g.band.position.copy(P(mx, my, 0.05));
-      g.band.scale.set((bw - a.r - b.r) / 50, 1.4, 1);
-      g.band.rotation.z = -Math.atan2(ny, nx);
-      const pulse = 0.55 + Math.sin(t * 4) * 0.25;
-      (g.a.material as THREE.SpriteMaterial).opacity = (g.b.material as THREE.SpriteMaterial).opacity = pulse;
-      g.root.userData.seen = t;
-      // Links along the wall (not across the gap).
-      while (g.links.length < sorted.length - 1) {
-        const m = onLayer1(new THREE.Mesh(new THREE.PlaneGeometry(1, 1), additive(0xff8a4a, 0.16)));
-        m.rotation.x = -Math.PI / 2;
-        g.links.push(m); g.root.add(m);
+    // Each field's way through: buoys at the gap's two edges (sliding with a debris line).
+    const seen = new Set<number>();
+    for (const f of sys.fields) {
+      seen.add(f.id);
+      let g = this.gates.get(f.id);
+      if (!g) { g = new Buoys(); this.gates.set(f.id, g); this.group.add(g.root); }
+      for (let i = 0; i < 2; i++) {
+        const sd = i ? 1 : -1;
+        g.posts[i].position.copy(P(f.gx + f.nx * sd * f.width / 2, f.gy + f.ny * sd * f.width / 2, 0.3));
+        g.posts[i].position.y += Math.sin(t * 1.4 + i * 2 + f.id) * 0.08;
+        (g.lights[i].material as THREE.SpriteMaterial).opacity = (t * 0.8 + f.id * 0.13) % 1 < 0.5 ? 0.85 : 0.25;
       }
-      g.links.forEach((m, i) => {
-        const a2 = sorted[i], b2 = sorted[i + 1];
-        m.visible = !!b2 && i + 1 !== best && Math.hypot(b2.x - a2.x, b2.y - a2.y) < 300;
-        if (!m.visible) return;
-        m.position.copy(P((a2.x + b2.x) / 2, (a2.y + b2.y) / 2, 0.08));
-        const l = Math.hypot(b2.x - a2.x, b2.y - a2.y) / 50;
-        m.scale.set(l, 0.35, 1);
-        m.rotation.z = -Math.atan2(b2.y - a2.y, b2.x - a2.x);
-        (m.material as THREE.MeshBasicMaterial).opacity = 0.12 + Math.sin(t * 3 + i) * 0.04;
-      });
     }
-    for (const [id, g] of this.gates) if (!fields.has(id) || g.root.userData.seen !== t) { this.group.remove(g.root); this.gates.delete(id); }
-    void clamp;
+    for (const [id, g] of this.gates) if (!seen.has(id)) { this.group.remove(g.root); this.gates.delete(id); }
+    // Meteors shed embers.
+    for (const v of this.list.map.values()) {
+      for (const e of v.embers) this.fx?.burst({ x: P(e.x, e.y).x + (Math.random() - 0.5) * 0.6, y: 0.4, z: P(e.x, e.y).z + (Math.random() - 0.5) * 0.6, n: 1, color: Math.random() < 0.5 ? 0xffa040 : 0xff5a1a, speed: 0.6, size: 0.45, life: 0.9, grow: -0.6, drag: 1 });
+      v.embers.length = 0;
+    }
   }
 
   clear() { this.list.clear(); for (const g of this.gates.values()) this.group.remove(g.root); this.gates.clear(); }

@@ -378,11 +378,12 @@ class WhaleView extends PlaceView {
   private rings: { m: THREE.Mesh; t: number }[] = [];
   private ringT = 0;
   private yaw = 0;
+  private k = 1;
   constructor(p: Place) {
     super(p);
     const skin = toon(0x4a78c8), belly = toon(0xbfe0ff), dark = toon(0x3a5fa8);
     this.spots = new THREE.MeshBasicMaterial({ color: 0x5ff0d8 });
-    const k = (p.r / 50) / 3.4; // about 2.6 r nose to flukes: far bigger than the ship
+    const k = this.k = (p.r / 50) / 3.4; // about 2.6 r nose to flukes: far bigger than the ship
     const whale = new THREE.Group();
     whale.scale.setScalar(k);
     this.body.add(whale);
@@ -473,8 +474,8 @@ class WhaleView extends PlaceView {
     if (p.state === "done") this.doneT = this.doneT < 0 ? 0 : this.doneT + dt;
     this.rings = this.rings.filter((r) => {
       r.t += dt / 2.6;
-      r.m.scale.setScalar(3 + r.t * 9);
-      (r.m.material as THREE.MeshBasicMaterial).opacity = (1 - r.t) * 0.6;
+      r.m.scale.setScalar((1.6 + r.t * 2.4) * this.k);
+      (r.m.material as THREE.MeshBasicMaterial).opacity = (1 - r.t) * 0.2;
       if (r.t >= 1) { this.root.remove(r.m); return false; }
       return true;
     });
@@ -624,7 +625,7 @@ class PlanetView extends PlaceView {
     const sinkBy = R + 0.8;
     this.body.position.copy(sunk(0, 0, sinkBy)).sub(P(0, 0));
     // The drop-off ring: on the ship's plane, round where the hatch must reach.
-    this.dest = onLayer1(new THREE.Mesh(new THREE.RingGeometry(1, 1.08, 72), this.destMat));
+    this.dest = onLayer1(new THREE.Mesh(new THREE.RingGeometry(1, 1.02, 128), this.destMat));
     this.dest.rotation.x = -Math.PI / 2;
     this.dest.position.y = 0.1;
     const rr = (p.r + T.dropReach * 0.8) / 50;
@@ -716,84 +717,75 @@ export class PlacesView {
   }
 
   /**
-   * A soft docking ring on the water-line of pods and traders (it fills as the hatch comes in
-   * slow and close: "match speed here"), a pacing band round the whale (glows while you keep
-   * pace), and a chase ring round the comet.
+   * ONE guide at a time, on the goal only: a slim ring where the hatch has to come to (pods,
+   * traders, comets), brightening as you come in and turning green-gold once you're there and
+   * matched; for the whale, a slim arc on your side of it at the pacing distance.
    */
   private guide(v: PlaceView, p: Place, s: GameState, hatch: { x: number; y: number; has: boolean }, t: number, dt: number) {
     const kind = p.kind;
-    const want = s.phase === "system" && p.state !== "done" && p.state !== "eaten" && (kind === "pod" || kind === "trader" || kind === "whale" || kind === "comet");
+    const isGoal = s.system?.goal === p.id;
+    const want = isGoal && s.phase === "system" && p.state !== "done" && p.state !== "eaten" && (kind === "pod" || kind === "trader" || kind === "whale" || kind === "comet");
     if (!want) { if (v.ring) v.ring.root.visible = false; return; }
     if (!v.ring) { v.ring = new GuideRing(kind === "whale"); v.root.add(v.ring.root); }
     const g = v.ring;
     g.root.visible = true;
     const d = Math.hypot(hatch.x - p.x, hatch.y - p.y);
     const slow = Math.hypot(s.ship.vel.x, s.ship.vel.y) < 160;
-    let r0 = 0, r1 = 0, k = 0, ok = false;
-    if (kind === "pod") { r1 = T.boardReach; r0 = r1 - 26; k = clamp(1 - (d - T.boardReach) / 700); ok = d < T.boardReach && slow; }
-    else if (kind === "trader") { r1 = p.r + T.dockReach; r0 = r1 - 30; k = clamp(1 - (d - r1) / 800); ok = d < r1 && slow; }
-    else if (kind === "comet") { r1 = p.r + T.catchReach + 60; r0 = r1 - 22; k = clamp(1 - (d - r1) / 900); ok = d < r1; }
-    else { r0 = T.whalePace[0]; r1 = T.whalePace[1]; const dd = Math.hypot(s.ship.pos.x - p.x, s.ship.pos.y - p.y); k = dd < r0 ? 0.6 : clamp(1 - (dd - r1) / 900); ok = !!p.pacing; }
-    const isGoal = s.system?.goal === p.id;
-    g.root.visible = isGoal || ok || (kind !== "whale" && k > 0.5);
-    g.update(r0, r1, k * (isGoal ? 1 : 0.6), ok, t, dt);
+    let r1 = 0, k = 0, ok = false;
+    if (kind === "pod") { r1 = T.boardReach; k = clamp(1 - (d - T.boardReach) / 700); ok = d < T.boardReach && slow; }
+    else if (kind === "trader") { r1 = p.r + T.dockReach; k = clamp(1 - (d - r1) / 800); ok = d < r1 && slow; }
+    else if (kind === "comet") { r1 = p.r + T.catchReach + 60; k = clamp(1 - (d - r1) / 900); ok = d < r1; }
+    else { r1 = (T.whalePace[0] + T.whalePace[1]) / 2; const dd = Math.hypot(s.ship.pos.x - p.x, s.ship.pos.y - p.y); k = clamp(1 - Math.abs(dd - r1) / 900); ok = !!p.pacing; }
+    // The whale's arc faces the ship.
+    g.face = Math.atan2(s.ship.pos.y - p.y, s.ship.pos.x - p.x);
+    g.update(r1, k, ok, t, dt);
   }
 }
 
-/** A flat guide ring on the place (inner/outer radius px): faint far off, brighter as you come in,
- *  full and green-gold when you're there and matched. */
+/** A slim guide ring on the goal place (radius px): faint far off, brighter as you come in, full and
+ *  green-gold when you're there and matched. `arc`: just an arc on the ship's side (the whale). */
 class GuideRing {
   root = new THREE.Group();
-  private band: THREE.Mesh;
   private edge: THREE.Mesh;
   private ticks: THREE.Mesh[] = [];
   private on = 0;
-  private inner = 0.9;
-  constructor(private wide: boolean) {
-    this.band = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.9, 1, 96), additive(0x86f4ff, 0.1)));
-    this.edge = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.985, 1, 128), additive(0xffffff, 0.5)));
-    for (const m of [this.band, this.edge]) { m.rotation.x = -Math.PI / 2; this.root.add(m); }
-    // Little arrow ticks round it, pointing in (dock here).
-    const n = wide ? 10 : 12;
+  /** Which way the arc faces (screen angle), for the whale. */
+  face = 0;
+  constructor(private arc: boolean) {
+    const geo = arc ? new THREE.RingGeometry(0.975, 1, 64, 1, -0.6, 1.2) : new THREE.RingGeometry(0.985, 1, 128);
+    this.edge = onLayer1(new THREE.Mesh(geo, additive(0xffffff, 0.5)));
+    this.edge.rotation.x = -Math.PI / 2;
+    this.root.add(this.edge);
+    // A few small arrow ticks pointing in (come in here).
+    const n = arc ? 3 : 6;
     for (let i = 0; i < n; i++) {
       const sh = new THREE.Shape();
-      sh.moveTo(0, 0); sh.lineTo(0.5, 0.9); sh.lineTo(-0.5, 0.9); sh.closePath();
+      sh.moveTo(0, 0); sh.lineTo(0.35, 0.6); sh.lineTo(-0.35, 0.6); sh.closePath();
       const m = onLayer1(new THREE.Mesh(new THREE.ShapeGeometry(sh), additive(0xffffff, 0.5)));
       m.rotation.x = -Math.PI / 2;
-      m.userData.a = (i / n) * Math.PI * 2;
+      m.userData.a = arc ? (i - 1) * 0.45 : (i / n) * Math.PI * 2;
       this.ticks.push(m);
       this.root.add(m);
     }
     this.root.position.y = 0.06;
   }
-  update(r0: number, r1: number, k: number, ok: boolean, t: number, dt: number) {
+  update(r1: number, k: number, ok: boolean, t: number, dt: number) {
     this.on = damp(this.on, ok ? 1 : 0, 5, dt);
-    const R1 = r1 / 50, R0 = r0 / 50;
-    this.band.scale.setScalar(R1);
-    // Reshape the band to the inner radius (RingGeometry is 0.9..1).
-    this.band.scale.set(R1, R1, 1);
-    const inner = R0 / R1;
-    if (Math.abs(inner - this.inner) > 0.005) {
-      this.inner = inner;
-      this.band.geometry.dispose();
-      this.band.geometry = new THREE.RingGeometry(inner, 1, 96);
-    }
-    const col = new THREE.Color(0x86f4ff).lerp(new THREE.Color(0xa8ffb0), this.on);
-    const bm = this.band.material as THREE.MeshBasicMaterial;
-    bm.color.copy(col);
-    bm.opacity = (0.03 + k * 0.08 + this.on * 0.16) * (this.wide ? 0.5 : 1) * (1 + Math.sin(t * 4) * 0.1 * this.on);
+    const R1 = r1 / 50;
+    // (The arc's ring is drawn round +X in its plane; turn it to face the ship: screen angle -> plane.)
+    this.edge.rotation.z = this.arc ? -this.face : 0;
     this.edge.scale.set(R1, R1, 1);
+    const col = new THREE.Color(0x86f4ff).lerp(new THREE.Color(0xa8ffb0), this.on);
     const em = this.edge.material as THREE.MeshBasicMaterial;
     em.color.copy(col);
-    em.opacity = 0.15 + k * 0.45 + this.on * 0.3;
-    const spin = t * (this.wide ? 0.05 : 0.25);
+    em.opacity = 0.2 + k * 0.4 + this.on * 0.3;
+    const spin = this.arc ? 0 : t * 0.2;
     for (const m of this.ticks) {
-      const a = m.userData.a + spin, rr = R1 + 0.9 - Math.abs(Math.sin(t * 3)) * 0.4 * (1 - this.on);
+      const a = m.userData.a + spin + (this.arc ? this.face : 0), rr = R1 + 0.7 - Math.abs(Math.sin(t * 3)) * 0.3 * (1 - this.on);
       m.position.set(Math.cos(a) * rr, 0, Math.sin(a) * rr);
       m.rotation.z = -a - Math.PI / 2;
-      m.scale.setScalar(this.wide ? 1.1 : 0.9);
       (m.material as THREE.MeshBasicMaterial).color.copy(col);
-      (m.material as THREE.MeshBasicMaterial).opacity = (0.1 + k * 0.6) * (1 - this.on * 0.4) * (this.wide ? 0.5 : 1);
+      (m.material as THREE.MeshBasicMaterial).opacity = (0.15 + k * 0.55) * (1 - this.on * 0.5);
     }
   }
 }

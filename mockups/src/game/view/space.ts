@@ -8,7 +8,8 @@ import * as THREE from "three";
 import { glow, mesh, PAL, toon } from "../../three/kit";
 import { moon } from "../../three/env";
 import type { GameState } from "../sim/types.ts";
-import { SYSTEM_ICONS } from "../ui/icons.ts";
+import { BIOME_ICONS, CONDITION_ICONS, SETPIECE_ICONS, SYSTEM_ICONS } from "../ui/icons.ts";
+import type { MapNode } from "../sim/types.ts";
 import { P, damp, picture, svgTexture } from "./common";
 import { biomeLook, rng } from "./biomes";
 import { sunk } from "./journey";
@@ -268,7 +269,7 @@ export class SpaceView {
         geo.rotateX(-Math.PI / 2);
         const ribbon = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x86f4ff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
         ribbon.layers.set(1);
-        const icon = picture(svgTexture(`<svg viewBox="-60 -60 120 120"><circle r="56" fill="#15121a" stroke="#f6ecd2" stroke-width="5"/><g transform="scale(.95)">${SYSTEM_ICONS[kind]}</g></svg>`, 256), 3.0);
+        const icon = picture(svgTexture(laneBadge(s.map.nodes[lane.node], kind), 384), 3.0);
         const ring = glow(0x86f4ff, 5, 0.5);
         this.lanes.add(ribbon, icon, ring);
         this.laneList.push({ ribbon, icon, ring, angle: lane.angle, node: lane.node });
@@ -295,14 +296,29 @@ export class SpaceView {
       l.ribbon.scale.set(on ? 2.6 : 1.0, 1, L / 4);
       const end = nose.clone().add(new THREE.Vector3(Math.sin(a) * L * 0.95, 1.0, -Math.cos(a) * L * 0.95));
       l.icon.position.copy(end);
-      l.icon.scale.setScalar((on ? 5.2 + Math.sin(t * 5) * 0.2 : 3.4) * (L / 9));
+      l.icon.scale.setScalar((on ? 7.4 + Math.sin(t * 5) * 0.25 : 4.8) * (L / 9));
       (l.icon.material as THREE.SpriteMaterial).opacity = on ? 1 : 0.45;
       l.ring.position.copy(end);
-      (l.ring.material as THREE.SpriteMaterial).opacity = on ? 0.75 : 0.08;
+      (l.ring.material as THREE.SpriteMaterial).opacity = on ? 0.3 : 0.04;
       l.ring.scale.setScalar(9 * (L / 9));
       if (on) this.forkBest = end.clone();
     }
   }
+}
+
+/** A lane's badge: the system's icon in a ring of its biome's colour, with small badges for its
+ *  biome (top), its condition (bottom left) and its set-piece (bottom right), so you can see
+ *  what a lane holds before you pick it. */
+function laneBadge(n: MapNode, kind: keyof typeof SYSTEM_ICONS) {
+  const ring = "#" + biomeLook(n.biome).lane.toString(16).padStart(6, "0");
+  const small = (body: string, x: number, y: number, fill = "#15121a") =>
+    `<g transform="translate(${x} ${y})"><circle r="31" fill="${fill}" stroke="#f6ecd2" stroke-width="4.5"/><g transform="scale(.52)">${body}</g></g>`;
+  const cond = n.condition !== "clear" ? (CONDITION_ICONS as Record<string, string>)[n.condition] : "";
+  const sp = n.setpiece !== "none" ? (SETPIECE_ICONS as Record<string, string>)[n.setpiece] : "";
+  const bio = (BIOME_ICONS as Record<string, string>)[n.biome] ?? "";
+  return `<svg viewBox="-90 -90 180 180"><circle r="56" fill="#15121a" stroke="${ring}" stroke-width="9"/><circle r="50" fill="none" stroke="#f6ecd2" stroke-width="2.5"/>` +
+    `<g transform="scale(.9)">${SYSTEM_ICONS[kind]}</g>` +
+    (bio ? small(bio, 0, -60, "#221d2a") : "") + (cond ? small(cond, -54, 46) : "") + (sp ? small(sp, 54, 46) : "") + `</svg>`;
 }
 
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));

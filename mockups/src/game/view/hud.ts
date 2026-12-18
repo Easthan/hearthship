@@ -11,7 +11,7 @@
 import * as THREE from "three";
 import { T } from "../sim/tuning.ts";
 import type { BotLevel, Crew, GameState } from "../sim/types.ts";
-import { MISC, PLACE_ICONS, SYSTEM_ICONS, BUTTON_ICONS, portraitSvg } from "../ui/icons.ts";
+import { MISC, SETPIECE_ICONS, PLACE_ICONS, SYSTEM_ICONS, BUTTON_ICONS, portraitSvg } from "../ui/icons.ts";
 import { qrSvg } from "../ui/qr.ts";
 import { ACCESSORIES } from "./crew";
 import { clamp, hexStr } from "./common";
@@ -265,6 +265,15 @@ export class Hud {
       const e = edge(sp);
       const icon = (PLACE_ICONS as Record<string, string>)[p.kind] ?? MISC.star;
       out += `<i class="pm goal" style="left:${e.x}px;top:${e.y}px"><b style="transform:rotate(${e.a}deg) translateX(48px)"></b><span>${svg(icon)}</span></i>`;
+    }
+    // The derelict set-piece as the goal (it isn't a place).
+    const sp = sys.setpiece;
+    if (sp.kind === "derelict" && sp.goal && sp.state !== "done" && sp.state !== "eaten") {
+      const p = ctx.toScreen(sp.x, sp.y, 0.5);
+      if (!p.on) {
+        const e = edge(p);
+        out += `<i class="pm goal" style="left:${e.x}px;top:${e.y}px"><b style="transform:rotate(${e.a}deg) translateX(48px)"></b><span>${svg(SETPIECE_ICONS.derelict)}</span></i>`;
+      }
     }
     for (const en of s.enemies) {
       if (!(en.kind === "raider" && en.mode === "chase") && !(en.kind === "larva" && en.mode === "approach")) continue;

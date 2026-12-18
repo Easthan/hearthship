@@ -72,7 +72,7 @@ function thoughtCanvas() {
 }
 
 /** Draw a thought bubble: what they want, a rim that drains with patience, grumpy clouds. */
-function drawThought(c: HTMLCanvasElement, want: Passenger["want"], patience: number, grumpy: boolean) {
+function drawThought(c: HTMLCanvasElement, want: Passenger["want"], patience: number, grumpy: boolean, peckish = false) {
   const g = c.getContext("2d")!;
   g.clearRect(0, 0, 128, 128);
   g.lineJoin = "round"; g.lineCap = "round";
@@ -81,7 +81,7 @@ function drawThought(c: HTMLCanvasElement, want: Passenger["want"], patience: nu
   for (const [x, y, r] of [[30, 116, 6], [40, 104, 9]]) { g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill(); g.stroke(); }
   g.beginPath(); g.arc(70, 56, 42, 0, Math.PI * 2); g.fillStyle = grumpy ? "#d8c0c0" : "#f6ecd2"; g.fill(); g.stroke();
   // Patience rim.
-  if (want && !grumpy) {
+  if (want && !grumpy && !peckish) {
     g.strokeStyle = patience > 0.35 ? "#63d97a" : "#ff8a3a"; g.lineWidth = 8;
     g.beginPath(); g.arc(70, 56, 36, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * patience); g.stroke();
   }
@@ -110,6 +110,8 @@ class PassengerMesh {
   private bubble: THREE.Sprite;
   private key = "";
   private prev = new THREE.Vector3();
+  /** 0..1 a bounce on the thought bubble (they just got hungry). */
+  pop = 0;
   constructor(p: Passenger) {
     this.model = alien(p.species, p.id);
     this.model.scale.setScalar(1.15);
@@ -130,10 +132,15 @@ class PassengerMesh {
     body.rotation.z = moving ? Math.sin(t * 10 + ph) * 0.1 : (!p.happy ? Math.sin(t * 20) * 0.03 : 0);
     const want = p.mode === "gone" ? null : p.want;
     const grumpy = !p.happy && p.mode !== "boarding";
-    const key = `${want}|${grumpy}|${Math.round(p.patience * 20)}`;
-    if (key !== this.key) { this.key = key; drawThought(this.thought.c, want, p.patience, grumpy); this.thought.tex.needsUpdate = true; }
-    this.bubble.visible = !!want || grumpy;
-    this.bubble.scale.setScalar(1.1 + (want && p.patience < 0.3 ? Math.sin(t * 8) * 0.08 : 0));
+    // Getting peckish: a few seconds before they want a snack again, a small sandwich thought.
+    const peckish = !want && !grumpy && p.mode === "seated" && p.hungryIn > 0 && p.hungryIn < 6;
+    const key = `${want ?? (peckish ? "peckish" : null)}|${grumpy}|${Math.round(p.patience * 20)}`;
+    if (key !== this.key) { this.key = key; drawThought(this.thought.c, want ?? (peckish ? "snack" : null), peckish ? 1 : p.patience, grumpy, peckish); this.thought.tex.needsUpdate = true; }
+    this.bubble.visible = !!want || grumpy || peckish;
+    this.pop = Math.max(0, this.pop - 1 / 60 * 2.5);
+    const wob = peckish ? 0.65 + Math.sin(t * 5) * 0.05 : 1.1 + (want && p.patience < 0.3 ? Math.sin(t * 8) * 0.08 : 0);
+    this.bubble.scale.setScalar(wob * (1 + Math.sin(this.pop * Math.PI) * 0.45));
+    (this.bubble.material as THREE.SpriteMaterial).opacity = peckish ? 0.75 : 1;
   }
 }
 const damp1 = (a: number, b: number) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * 0.1;
@@ -145,6 +152,8 @@ export class FerryView {
   constructor() {
     this.passengers = new Keyed(this.group, (id) => new PassengerMesh(this.byId.get(id)!));
   }
+  /** A passenger just got hungry again (event "hungry"): their snack bubble pops up. */
+  hungry(id: number) { const v = this.passengers.map.get(id); if (v) v.pop = 1; }
   update(s: GameState, t: number) {
     this.byId = new Map(s.passengers.map((p) => [p.id, p]));
     this.passengers.sync(s.passengers.filter((p) => p.mode !== "gone").map((p) => p.id), (v, id) => v.update(this.byId.get(id)!, t));

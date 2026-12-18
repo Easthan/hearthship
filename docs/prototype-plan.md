@@ -181,3 +181,20 @@ Each helper adds a dated line here when it finishes a chunk.
   pirate territory), a set-piece (derelict, canyon between giant rocks, island, leviathan) and a
   route shape. Hulls get tapered noses, sponsons, wings and stepped sterns; hazard fields expose
   their gap. 2 Normal wins 47%, 2 Easy 23%, 8 Normal 58% (`docs/sim-report.md`).
+- 18 Dec 2026: TV picture v4 (`mockups/src/game/view/`, `ui/icons.ts`, `three/ink.ts`). Draws
+  the rules v2 third pass: giant rocks (lumpy, low, darker than small rocks, in each biome's
+  style), ion storm cells (dark thunderheads with forked lightning; the hull crackles and tints
+  blue inside one), the derelict set-piece as a big cold wreck of its class (freighter, liner,
+  miner, warship), broken in two, with blinking emergency lights, venting gas, its crates on deck,
+  a slim gold ring when it's the goal and a tether from the salvaging hatch. Meteors have fiery
+  tails and a red dashed warning streak ahead of them. Field gaps get a red and a green buoy.
+  Canyon lanes narrow. Inside: cargo crates (ore, salvage, loot) on the floor and carried, a fuel
+  tank at the stern (weak, coughing flames when dry), a sandwich thought before a passenger gets
+  hungry, grapple lines out to reeled pieces. Each condition sets the sky's tint and adds far
+  props (falling meteors, storm flashes, dead hulks, whale lights, convoy lights, pirate beacons).
+  Fork lanes show biome, condition and set-piece badges. Decluttered: one slim guide ring at a
+  time, slim goal ring, smaller whale song rings, at most two scenery bodies (dimmed), crew 1.4x
+  with bright rings, lighter Devourer wash. Hull mesh follows a chamfered outline. Checked on
+  screen at 1600x900: all four wreck classes, canyon, island, ion storm, meteors, graveyard,
+  convoy, pirates, whales, fork, dock, crews 2/4/8. Built but not watched: the fed, hungry and
+  derelictDone moments, a derelict being eaten.

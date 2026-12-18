@@ -11,6 +11,8 @@ import { glow } from "../../three/kit";
 import type { BotLevel, Crew, GameEvent, GameState } from "../sim/types.ts";
 import { P, POWER_HEX, X, Z, clamp, damp, smooth } from "./common";
 import { BoxesView } from "./boxes";
+import { CargoView } from "./cargo";
+import { LandmarksView } from "./landmarks";
 import { BreakUp, NO_BREAK } from "./breakup";
 import { CrewView } from "./crew";
 import { DamageView } from "./damage";
@@ -64,6 +66,8 @@ export class GameView {
   damage = new DamageView(this.fx);
   ferry = new FerryView();
   hazards = new HazardsView();
+  cargo = new CargoView();
+  landmarks = new LandmarksView(this.fxWorld);
   journey: JourneyView;
   space: SpaceView;
   hud: Hud;
@@ -105,11 +109,11 @@ export class GameView {
     s.add(key);
     s.add(this.ship.root);
     // Everything inside rides the ship.
-    const inside = [this.things.group, this.boxes.group, this.crew.group, this.power.group, this.damage.group, this.ferry.group, this.fx.group];
+    const inside = [this.things.group, this.boxes.group, this.cargo.group, this.crew.group, this.power.group, this.damage.group, this.ferry.group, this.fx.group];
     this.ship.inner.add(...inside);
-    for (const g of [this.boxes.group, this.crew.group, this.power.group, this.damage.group, this.ferry.group, this.fx.group]) g.userData[NO_BREAK] = true;
+    for (const g of [this.boxes.group, this.cargo.group, this.crew.group, this.power.group, this.damage.group, this.ferry.group, this.fx.group]) g.userData[NO_BREAK] = true;
     this.breakup = new BreakUp(this.ship.root, this.ship.inner, this.fx);
-    this.world.add(this.journey.group, this.places.group, this.hazards.group, this.outside.group, this.moth.root, this.front.mesh, this.fxWorld.group);
+    this.world.add(this.journey.group, this.landmarks.group, this.places.group, this.hazards.group, this.outside.group, this.moth.root, this.front.mesh, this.fxWorld.group);
     // A module bolting on: sparks run along the seam, a clunk, a little shake.
     this.ship.onBolt = (pts, color) => {
       pts.forEach((p, i) => {
@@ -124,9 +128,11 @@ export class GameView {
     s.add(this.world);
     this.moth.root.visible = false;
     this.hud = new Hud(stage);
-    this.things.handsOf = (crew) => this.crew.head(crew).add(new THREE.Vector3(0, -0.5, 0));
+    this.things.handsOf = (crew) => this.crew.head(crew).add(new THREE.Vector3(0, -0.7, 0));
     this.crew.helpers = o.helpers !== false;
     this.crew.boxModel = (id) => this.boxes.carried.get(id) ?? null;
+    this.crew.cargoModel = (id) => this.cargo.model(id);
+    this.hazards.fx = this.fxWorld;
     this.placeCamera(0, true);
   }
 
@@ -379,6 +385,51 @@ export class GameView {
         }
         case "frontWarn": this.front.warnUp(); this.shake(0.08); break;
         case "lost": this.shake(0.4); break;
+        // ---- the journey's own moments
+        case "setpiece": {
+          // Arriving at the system's signature moment: the camera leans toward it, the light swells.
+          const at = this.w(e.x, e.y, 0.5);
+          if (e.kind === "derelict") { fw.pop(P(e.x, e.y, 1.5), 0x8affc8, 6); fw.burst({ x: P(e.x, e.y).x, y: 1.2, z: P(e.x, e.y).z, n: 30, color: 0x8affc8, speed: 5, size: 0.5, life: 1.6, drag: 1.2 }); }
+          if (e.kind !== "moth") this.camPush(at, 0.5, 1.6);
+          this.swell = Math.max(this.swell, 0.5);
+          break;
+        }
+        case "derelictDone": {
+          // The wreck emptied: a gold burst there, its scrap streaming in, a cheer.
+          const at = P(e.x, e.y, 1);
+          fw.burst({ x: at.x, y: 1.2, z: at.z, n: 50, color: 0xffd27a, speed: 9, size: 0.5, life: 1.4, drag: 1.5 });
+          fw.burst({ x: at.x, y: 1.2, z: at.z, n: 20, color: 0x8affc8, speed: 5, size: 0.4, life: 1.2, drag: 2 });
+          this.fly(this.w(e.x, e.y, 1), () => P(SPOTS.core.x, SPOTS.core.y, 1.2), 0xffd27a, 10, 1.1);
+          this.swell = Math.max(this.swell, 0.9);
+          this.shake(0.08);
+          break;
+        }
+        case "meteor": fw.pop(P(e.x, e.y, 0.6), 0xff7a2a, 3); break;
+        case "patrol": fw.pop(P(e.x, e.y, 0.6), 0xff5a3a, 2.4); fw.sparks(P(e.x, e.y, 0.6), 0xff8a5a, 12, 4); break;
+        case "storm": {
+          // Into a storm cell: a crackle all round the hull, a cold flash.
+          for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; fx.sparks(P(SHIP_BOX.cx + Math.cos(a) * SHIP_BOX.w * 0.45, SHIP_BOX.cy + Math.sin(a) * SHIP_BOX.h * 0.45, 0.6), 0xcfe8ff, 8, 4); }
+          this.ship.zap = 1;
+          this.shake(0.06);
+          break;
+        }
+        case "drift": fw.burst({ x: P(e.x, e.y).x, y: 0.5, z: P(e.x, e.y).z, n: 8, color: e.kind === "salvage" ? 0xb8d08a : 0xe8c890, speed: 2, size: 0.4, life: 1.2, drag: 1 }); break;
+        case "reel": fw.sparks(P(e.x, e.y, 0.4), 0xffe2a0, 10, 3); break;
+        case "cargoAboard": {
+          fx.pop(P(e.x, e.y, 0.8), e.kind === "ore" ? 0xffcf5a : e.kind === "loot" ? 0x7cc8ff : 0xb8d08a, 1.8);
+          fx.burst({ x: X(e.x), y: 0.3, z: Z(e.y), n: 10, color: 0xd8d4cc, speed: 1.6, size: 0.4, life: 0.7, grow: 1, drag: 2.5, solid: true });
+          break;
+        }
+        case "fed": {
+          // A crate into the Core: it flares orange (fuel) and green (power), and the fuel tank lights.
+          const c = P(SPOTS.core.x, SPOTS.core.y, 0.9);
+          fx.pop(c, 0xffb04a, 2.6);
+          fx.sparks(c, 0xffb04a, 18, 4);
+          fx.sparks(c, POWER_HEX.delivery, 12, 3);
+          this.ship.fuelFlash = 1;
+          break;
+        }
+        case "hungry": this.ferry.hungry(e.passenger); break;
         default: break;
       }
     }
@@ -411,6 +462,7 @@ export class GameView {
     this.lastPos = { x: pos.x, y: pos.y };
     const jumpMove = Math.hypot(moved.x, moved.y) > 400; // a new system: don't streak the stars
     this.space.update(s, t, dt, this.camTarget, jumpMove ? { x: 0, y: 0 } : moved);
+    this.journey.flavourLook = s.run?.flavour?.look ?? 0;
     this.journey.update(s, t, dt, this.camTarget, jumpMove ? { x: 0, y: 0 } : moved, this.camera.position);
     this.space.tint(this.journey.look.stars);
 
@@ -423,10 +475,12 @@ export class GameView {
     const frozen = this.breakup.active;
     this.things.update(s, t, dt, frozen);
     this.boxes.update(s, t, dt);
+    this.cargo.update(s, t, dt);
     this.crew.update(s, t, dt, this.o.robot, this.o.minded);
     this.power.update(s, t, dt);
     this.places.update(s, t, dt);
     this.hazards.update(s, t, dt);
+    this.landmarks.update(s, t, dt);
     this.outside.update(s, t, dt);
     const mothDead = s.phase === "won" && !!s.moth;
     this.moth.root.visible = !!s.moth && (s.phase === "system" || (mothDead && s.phaseTime < 3.4));
@@ -441,17 +495,24 @@ export class GameView {
       const n = this.ship.thruster("nose");
       this.fx.burst({ x: X(n.x), y: 0.6, z: Z(n.y), n: 2, color: 0xe8e4dc, speed: 3, dir: [0, 0.1, -1], spread: 0.3, size: 0.5, life: 0.5, grow: 1.2, drag: 3, solid: true });
     }
+    // Inside an ion storm: little arcs crackle along the hull's edge.
+    if (s.phase === "system" && s.ship.inStorm && this.ship.silhouette.length && Math.random() < dt * 9) {
+      const sil = this.ship.silhouette, i = Math.floor(Math.random() * sil.length), a = sil[i], b = sil[(i + 1) % sil.length], k = Math.random();
+      const p = P(a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, 0.5);
+      this.fx.sparks(p, Math.random() < 0.5 ? 0xcfe8ff : 0x9ab8ff, 8, 3.5);
+      if (Math.random() < 0.3) this.fx.pop(p, 0xb8d8ff, 1.2);
+    }
     // The wreck: the ship breaks along the power line, parts spin off, pods tumble away.
     if (s.phase === "lost") {
       if (!this.breakup.active) {
         this.breakup.start(this.things.movers(), this.crew.positions(s));
-        this.power.group.visible = this.damage.group.visible = this.ferry.group.visible = this.boxes.group.visible = false;
+        this.power.group.visible = this.damage.group.visible = this.ferry.group.visible = this.boxes.group.visible = this.cargo.group.visible = false;
       }
       this.crew.podded = this.breakup.update(s.phaseTime, dt);
     } else if (this.breakup.active) {
       this.breakup.reset();
       this.crew.podded = 0;
-      this.power.group.visible = this.damage.group.visible = this.ferry.group.visible = this.boxes.group.visible = true;
+      this.power.group.visible = this.damage.group.visible = this.ferry.group.visible = this.boxes.group.visible = this.cargo.group.visible = true;
     }
     this.damage.update(s, t, dt);
     this.ferry.update(s, t);
@@ -467,7 +528,8 @@ export class GameView {
 
     // The Devourer's dark edge creeps in from its side as its time runs out.
     let dev = 0.12;
-    if (s.phase === "system" && s.devourer.total) dev = 0.15 + Math.pow(1 - clamp(s.devourer.timeLeft / s.devourer.total), 2) * 1.4 + (s.devourer.warning ? 0.5 + Math.sin(t * 9) * 0.15 : 0);
+    // (Kept to the screen's edge: it never washes over the hull. The world's dark front does the rest.)
+    if (s.phase === "system" && s.devourer.total) dev = 0.12 + Math.pow(1 - clamp(s.devourer.timeLeft / s.devourer.total), 2) * 0.55 + (s.devourer.warning ? 0.25 + Math.sin(t * 9) * 0.08 : 0);
     else if (s.phase === "lost") dev = 1.8 + clamp(s.phaseTime / 4) * 3;
     else if (s.phase === "won") dev = Math.max(0, 0.3 - s.phaseTime * 0.1);
     else if (s.phase === "jump") dev = 0.25 * (1 - clamp(s.phaseTime));

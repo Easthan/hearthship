@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { Gnawer3D, glow, mesh, onLayer1, PAL, shade, toon } from "../../three/kit";
 import { SHIP_CENTER, toWorld } from "../sim/grid.ts";
+import { hatchPoint } from "../sim/ferry.ts";
 import { SINK, WORLD_SINK } from "./journey";
 import { T } from "../sim/tuning.ts";
 import type { Enemy, Flotsam, GameState, Shot } from "../sim/types.ts";
@@ -205,6 +206,43 @@ class FlotsamMesh {
   }
 }
 
+// ------------------------------------------------------------------ grapple lines
+
+/** A hatch's grapple line out to a piece it's reeling in: a taut cable with a little claw, and a
+ *  glint running back along it toward the ship. */
+class Grapple {
+  root = new THREE.Group();
+  private cable: THREE.Mesh;
+  private claw: THREE.Group;
+  private glint = glow(0xfff0c0, 0.7, 0.9);
+  private out = 0;
+  constructor() {
+    this.cable = onLayer1(new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 1, 6), new THREE.MeshBasicMaterial({ color: 0xe8dcc0 })));
+    this.claw = new THREE.Group();
+    for (let i = 0; i < 3; i++) {
+      const f = mesh(new THREE.BoxGeometry(0.06, 0.06, 0.32), toon(PAL.hazard), 0, 0, 0);
+      f.position.set(Math.cos(i * 2.1) * 0.14, Math.sin(i * 2.1) * 0.14, 0.05);
+      f.rotation.set(Math.sin(i * 2.1) * 0.5, -Math.cos(i * 2.1) * 0.5, 0);
+      this.claw.add(f);
+    }
+    this.root.add(this.cable, this.claw, this.glint);
+  }
+  update(from: THREE.Vector3, to: THREE.Vector3, t: number, dt: number) {
+    // It shoots out first, then pulls taut.
+    this.out = Math.min(1, this.out + dt / 0.25);
+    const end = from.clone().lerp(to, this.out);
+    const len = from.distanceTo(end);
+    this.cable.position.copy(from).add(end).multiplyScalar(0.5);
+    this.cable.scale.set(1, Math.max(0.01, len), 1);
+    const dir = end.clone().sub(from).normalize();
+    if (len > 1e-4) this.cable.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+    this.claw.position.copy(end);
+    if (len > 1e-4) this.claw.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir.negate());
+    const k = 1 - ((t * 1.6) % 1);
+    this.glint.position.copy(from).lerp(end, k);
+  }
+}
+
 // ------------------------------------------------------------------ all of it
 
 /** Everything outside, in the WORLD FRAME (this group lives in the view's world group). */
@@ -214,6 +252,7 @@ export class OutsideView {
   private leeches: Keyed<Leech>;
   private shots: Keyed<ShotMesh>;
   private flotsam: Keyed<FlotsamMesh>;
+  private grapples: Keyed<Grapple>;
   private shotsById = new Map<number, Shot>();
   private flotById = new Map<number, Flotsam>();
 
@@ -223,6 +262,7 @@ export class OutsideView {
     this.leeches = new Keyed(g, (id) => new Leech(id < 0));
     this.shots = new Keyed(g, (id) => new ShotMesh(this.shotsById.get(id)!));
     this.flotsam = new Keyed(g, (id) => new FlotsamMesh(this.flotById.get(id)!));
+    this.grapples = new Keyed(g, () => new Grapple());
   }
 
   update(s: GameState, t: number, dt: number) {
@@ -235,7 +275,17 @@ export class OutsideView {
     this.shots.sync(s.shots.map((x) => x.id), (v, id) => v.update(this.shotsById.get(id)!));
     this.flotById = new Map(s.flotsam.map((x) => [x.id, x]));
     this.flotsam.sync(s.flotsam.map((x) => x.id), (v, id) => v.update(this.flotById.get(id)!, t));
+    // Grapple lines: from the hatch's outside (lifted to the deck) to each piece being reeled in.
+    const reeled = s.phase === "system" ? s.flotsam.filter((f) => f.reel >= 0 && s.things.some((h) => h.id === f.reel)) : [];
+    this.grapples.sync(reeled.map((f) => f.id), (v, id) => {
+      const f = this.flotById.get(id)!;
+      const h = s.things.find((x) => x.id === f.reel)!;
+      const p = hatchPoint(s, h);
+      const from = P(p.x, p.y, WORLD_SINK + 0.35);
+      from.z += WORLD_SINK * SINK;
+      v.update(from, P(f.x, f.y, 0.35), t, dt);
+    });
   }
 
-  clear() { this.raiders.clear(); this.leeches.clear(); this.shots.clear(); this.flotsam.clear(); }
+  clear() { this.raiders.clear(); this.leeches.clear(); this.shots.clear(); this.flotsam.clear(); this.grapples.clear(); }
 }

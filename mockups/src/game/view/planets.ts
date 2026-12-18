@@ -493,6 +493,13 @@ export class Planet {
     }
   }
 
+  /** Push it back into the distance: darker, its halo fainter (scenery far below the route). */
+  dim(k: number) {
+    for (const m of this.mats) { m.color.multiplyScalar(k); m.emissiveIntensity *= k; }
+    (this.halo.material as THREE.SpriteMaterial).opacity *= k;
+    for (const kid of this.kids) kid.dim(k);
+  }
+
   dispose() {
     for (const d of this.owned) d.dispose();
     for (const m of this.mats) m.dispose();

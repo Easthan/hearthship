@@ -771,6 +771,77 @@ export const MISC: Record<string, string> = {
     hl(-12, -22, 2.5, 6, -20)),
 };
 
+// ------------------------------------------------------------------ what a system is like (the fork's badges)
+
+/** A system's condition (ConditionKind), as a badge. "clear" has none. */
+export const CONDITION_ICONS: Record<"meteors" | "ionStorm" | "graveyard" | "whales" | "convoy" | "pirates", string> = {
+  // A meteor: a dark rock with a fiery tail.
+  meteors: ink(
+    `<path d="M-44 -40 C-20 -20 -4 -6 10 4 C0 -6 -14 -26 -30 -44 Z" fill="${ORANGE}"/>` +
+    `<path d="M-40 -20 C-20 -6 -6 2 6 10 C-2 2 -18 -12 -34 -26 Z" fill="${YEL}" stroke-width="3.5"/>` +
+    `<path d="${blob(16, 16, [22, 25, 20, 24, 21, 26])}" fill="#6a5248"/>` +
+    `<path d="M6 10 L16 18 L26 12 M14 26 L20 18" fill="none" stroke="${ORANGE}" stroke-width="3.5"/>` + hl(8, 6, 5, 2.5, -30)),
+  // An ion storm: a dark cloud with a bolt.
+  ionStorm: ink(
+    `<path d="M-38 10 C-48 10 -48 -8 -34 -10 C-34 -28 -12 -32 -4 -20 C2 -34 28 -32 28 -14 C44 -14 44 10 30 10 Z" fill="#4a4a8a"/>` +
+    `<path d="M4 2 L-10 26 L2 26 L-6 46 L16 18 L4 18 L12 2 Z" fill="${GLOW}" stroke-width="3.5"/>` + hl(-18, -14, 7, 3, -10)),
+  // A graveyard: a broken hull half, cold green light.
+  graveyard: ink(
+    `<path d="M-42 18 L-30 -14 L6 -14 L0 -4 L10 4 L2 12 L8 18 Z" fill="#7a8088"/>` +
+    `<path d="M14 -6 L40 -6 L44 18 L18 18 L24 10 L14 4 L20 -2 Z" fill="#6a7078"/>` +
+    `<circle cx="-20" cy="2" r="4" fill="#8affc8" stroke-width="2.5"/><circle cx="-6" cy="2" r="4" fill="#2a3038" stroke-width="2.5"/>` +
+    `<path d="M-44 28 H44" fill="none" stroke-width="3.5"/>` + sparkle(32, -28, 7, "#8affc8")),
+  // A whale pod: two whales, one behind the other.
+  whales: ink(
+    `<path d="M-6 -22 C-2 -34 24 -36 32 -24 C38 -14 30 -4 14 -4 C2 -4 -6 -10 -6 -22 Z" fill="#3f68b0"/>` +
+    `<path d="M-6 -22 C-14 -28 -18 -20 -12 -16 Z" fill="#3f68b0" stroke-width="3"/>` +
+    `<path d="M-40 12 C-46 0 -36 -8 -30 4 C-28 -6 -20 -8 -22 6 C-6 -12 34 -8 38 16 C40 32 18 40 -6 36 C-24 32 -32 22 -34 14 Z" fill="#4f7fd0"/>` +
+    `<circle cx="22" cy="14" r="3.5" fill="${INK}" stroke="none"/><circle cx="-4" cy="6" r="3" fill="${TEAL}" stroke-width="2.5"/><circle cx="8" cy="2" r="2.6" fill="${TEAL}" stroke-width="2.5"/>`),
+  // A convoy: three cargo boxes in a line, with running lights.
+  convoy: ink(
+    `<rect x="-44" y="-8" width="24" height="20" rx="3" fill="${RED}"/><rect x="-12" y="-8" width="24" height="20" rx="3" fill="#3a7ab8"/><rect x="20" y="-8" width="24" height="20" rx="3" fill="#e9b43a"/>` +
+    `<path d="M-20 2 H-12 M12 2 H20" fill="none" stroke-width="4"/>` +
+    `<circle cx="-32" cy="-20" r="5" fill="#ffd27a" stroke-width="2.5"/><circle cx="0" cy="-20" r="5" fill="#ffd27a" stroke-width="2.5"/><circle cx="32" cy="-20" r="5" fill="#ffd27a" stroke-width="2.5"/>` +
+    motion("M-40 28 H40")),
+  // Pirate territory: the flag.
+  pirates: ink(pirateFlag()),
+};
+
+/** A system's set-piece (SetpieceKind), as a badge. "none" has none. */
+export const SETPIECE_ICONS: Record<"derelict" | "canyon" | "island" | "leviathan" | "moth", string> = {
+  // A derelict: a long dead ship, broken in the middle, one cold light on.
+  derelict: ink(
+    `<path d="M-46 -4 L-30 -16 L-4 -16 L-8 -6 L0 2 L-6 14 L-34 14 Z" fill="#7a8088"/>` +
+    `<path d="M8 -18 L40 -14 L48 0 L38 14 L6 14 L12 4 L4 -6 Z" fill="#6a7078" transform="rotate(8)"/>` +
+    `<rect x="-36" y="-10" width="10" height="8" rx="2" fill="#8a5a3a" stroke-width="3"/><rect x="18" y="-8" width="10" height="8" rx="2" fill="#8a5a3a" stroke-width="3"/>` +
+    `<circle cx="-18" cy="2" r="4" fill="#8affc8" stroke-width="2.5"/>` + sparkle(28, -32, 7, "#8affc8")),
+  // A canyon: two rock walls and the lane between them.
+  canyon: ink(
+    `<path d="${blob(-30, 0, [18, 24, 20, 26, 18, 22])}" fill="#a88f7a"/>` +
+    `<path d="${blob(30, 0, [20, 22, 26, 18, 24, 20])}" fill="#9a8270"/>` +
+    `<path d="M0 40 V-40" fill="none" stroke="${GLOW}" stroke-width="5" stroke-dasharray="8 8"/>`),
+  // An island: one big rock, the lane splitting round it.
+  island: ink(
+    `<path d="M0 44 C0 30 -30 24 -34 0 C-30 -24 0 -30 0 -44 M0 44 C0 30 30 24 34 0 C30 -24 0 -30 0 -44" fill="none" stroke="${GLOW}" stroke-width="5" stroke-dasharray="8 8"/>` +
+    `<path d="${blob(0, 0, [20, 23, 19, 24, 21, 22])}" fill="#a88f7a"/>` + hl(-6, -8, 6, 3, -20)),
+  // A leviathan: one huge whale filling the badge.
+  leviathan: ink(
+    `<path d="M-48 -8 C-56 -24 -42 -34 -36 -16 C-34 -30 -22 -32 -26 -14 C-6 -38 46 -32 48 4 C50 30 20 42 -8 36 C-30 32 -40 16 -42 4 Z" fill="#3a5fa8"/>` +
+    `<path d="M-8 36 C12 38 34 30 44 14 C30 20 8 22 -14 20 Z" fill="#a8d4ff" stroke-width="3.5"/>` +
+    `<circle cx="28" cy="2" r="4.5" fill="${INK}" stroke="none"/><circle cx="27" cy="0.5" r="1.6" fill="#fff" stroke="none"/>` +
+    `<circle cx="-6" cy="-14" r="4" fill="${TEAL}" stroke-width="2.5"/><circle cx="10" cy="-20" r="3.5" fill="${TEAL}" stroke-width="2.5"/><circle cx="-20" cy="-6" r="3" fill="${TEAL}" stroke-width="2.5"/>`),
+  // The Moth's system.
+  moth: STOP_ICONS.boss,
+};
+
+/** A biome (sector 1's four), as a small badge. */
+export const BIOME_ICONS: Record<"dustbelt" | "icefield" | "glowreef" | "emberdrift", string> = {
+  dustbelt: ink(`<path d="${blob(0, 4, [30, 34, 28, 33, 30, 35, 29, 32])}" fill="#d8a86a"/>` + `<path d="M-24 0 C-8 -6 8 6 24 0 M-20 14 C-6 10 8 18 20 12" fill="none" stroke="#a8784a" stroke-width="4"/>` + hl(-12, -14, 6, 3, -20)),
+  icefield: ink(`<polygon points="0,-44 14,-8 0,44 -14,-8" fill="#cff2ff"/><polygon points="-30,-20 -18,0 -30,24 -40,0" fill="#a8d8ff" stroke-width="3.5"/><polygon points="30,-20 40,0 30,24 18,0" fill="#a8d8ff" stroke-width="3.5"/>` + hl(-4, -18, 3, 8, 10)),
+  glowreef: ink(`<path d="M-6 40 C-6 20 -26 10 -26 -10 C-26 -22 -16 -22 -14 -12 C-12 -4 -6 0 -4 -6 C-6 -24 2 -40 12 -34 C20 -30 12 -14 8 -4 C14 -10 26 -14 26 -2 C26 14 6 20 6 40 Z" fill="#3ab8c8"/>` + sparkle(-30, -34, 7, "#ff8ac8") + sparkle(32, -30, 6, "#9affb8")),
+  emberdrift: ink(flame(1, 0, -1)),
+};
+
 // ------------------------------------------------------------------ crew portraits
 
 export type Accessory = "antenna" | "scarf" | "beanie" | "propeller" | "sprout" | "bow" | "headphones" | "goggles";

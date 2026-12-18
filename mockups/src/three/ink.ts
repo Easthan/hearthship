@@ -83,7 +83,7 @@ void main() {
   float ex = devourAmt * (0.11 + vnoise(vec2(ev * 5.0, time * 0.15)) * 0.09 + sin(ev * 14.0 + time * 0.7) * 0.008 + sin(time * 0.4) * 0.006);
   float m = smoothstep(ex - 0.05, ex + 0.005, eu);
   float glow = exp(-abs(eu - ex - 0.01) * 38.0) * m;
-  c = mix(devour, c, m) + devourGlow * glow * 0.35 * devourAmt;
+  c = mix(devour, c, m) + devourGlow * glow * 0.22 * devourAmt;
 
   // Vignette
   vec2 q = vUv - 0.5;

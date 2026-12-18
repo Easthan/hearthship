@@ -140,6 +140,38 @@ function roundShape<Q extends THREE.Path = THREE.Shape>(pts: [number, number][],
   return path;
 }
 
+/**
+ * The ship's real outer silhouette: the tile outline with its little stair steps cut into slopes
+ * (each inner corner chamfered by up to a tile along both edges), so a tapered nose, a stepped
+ * stern, a sponson or an egg reads as its own shape and not a staircase. The deck inside keeps
+ * the tiles; only the shell round it follows the slopes.
+ */
+function silhouette(pts: [number, number][]): [number, number][] {
+  const n = pts.length;
+  if (n < 4) return pts;
+  const cross = (i: number) => {
+    const a = pts[(i - 1 + n) % n], p = pts[i], b = pts[(i + 1) % n];
+    return (p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]);
+  };
+  const concave = pts.map((_, i) => cross(i) < 0);
+  const out: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const p = pts[i];
+    if (!concave[i]) { out.push(p); continue; }
+    const ia = (i - 1 + n) % n, ib = (i + 1) % n, a = pts[ia], b = pts[ib];
+    const la = Math.hypot(p[0] - a[0], p[1] - a[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const da = Math.min(TILE, la * (concave[ia] ? 0.5 : 1)), db = Math.min(TILE, lb * (concave[ib] ? 0.5 : 1));
+    out.push([p[0] + ((a[0] - p[0]) / la) * da, p[1] + ((a[1] - p[1]) / la) * da]);
+    out.push([p[0] + ((b[0] - p[0]) / lb) * db, p[1] + ((b[1] - p[1]) / lb) * db]);
+  }
+  // Drop repeats (a chamfer that ran the whole way to its neighbour) and points on a straight run.
+  const dd = out.filter((p, i) => { const q = out[(i + 1) % out.length]; return Math.hypot(p[0] - q[0], p[1] - q[1]) > 1; });
+  return dd.filter((p, i) => {
+    const a = dd[(i - 1 + dd.length) % dd.length], b = dd[(i + 1) % dd.length];
+    return Math.abs((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) > 1;
+  });
+}
+
 function slab(shape: THREE.Shape, depth: number, mat: THREE.Material, yBase: number, bevel = 0) {
   const geo = new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 2, curveSegments: 8 });
   const m = mesh(geo, mat);
@@ -228,6 +260,17 @@ export class ShipView {
   /** Steering puffs this frame: which side is puffing (for the fx), set by update. */
   puff = { x: 0, y: 0 };
   private lastVel = { x: 0, y: 0 };
+  /** The hull's outer silhouette (layout px, clockwise), as built: for effects along the hull. */
+  silhouette: [number, number][] = [];
+  /** The engine fuel tank on the stern: its fill (scaled 0..1 along x) and its lamp. */
+  private fuelFill: THREE.Mesh | null = null;
+  private fuelMat = new THREE.MeshBasicMaterial({ color: 0xffb04a });
+  private fuelLamp = glow(0xffb04a, 1.1, 0.6);
+  private fuelK = 0.4;
+  /** 0..1 a flash on the fuel tank (cargo fed in), and the ion storm's crackle on the hull. */
+  fuelFlash = 0;
+  zap = 0;
+  private zapMat = new THREE.MeshBasicMaterial({ color: 0x9ad8ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
 
   constructor() {
     this.root.position.copy(P(880, 540));
@@ -295,7 +338,8 @@ export class ShipView {
 
     // ---- hull: a dark belly, the plated shell round the cabin (low, with panel seams), a thin
     // crisp cabin wall round the deck with a trim lip, the deck
-    const hullPts = outline(solid), floorPts = outline(floorNoDoor);
+    const hullPts = silhouette(outline(solid)), floorPts = outline(floorNoDoor);
+    this.silhouette = hullPts;
     if (hullPts.length < 3 || floorPts.length < 3) return;
     const roundR = style === "round" ? 48 : style === "barge" ? 14 : style === "dart" ? 34 : style === "winged" ? 30 : 22;
     g.add(slab(roundShape(grow(hullPts, 14), roundR + 4), 0.36, bellyMat, -0.46, 0.05));
@@ -460,6 +504,11 @@ export class ShipView {
     this.dim.position.y = 1.7;
     this.dim.renderOrder = 5;
     g.add(this.dim);
+    // The ion storm's crackle: a cold blue sheen over the hull that flickers while inside a cell.
+    const zap = onLayer1(new THREE.Mesh(veil.clone(), this.zapMat));
+    zap.position.y = WALL_H + 0.08;
+    zap.renderOrder = 6;
+    g.add(zap);
 
     // Steering thrusters: the nose and the middle of each side.
     const midRow = Math.round((SHIP_BOX.cy - GRID_Y0) / TILE - 0.5);
@@ -577,6 +626,31 @@ export class ShipView {
         this.addEngine(g, x, ry1, 0.36, mount, noz, true);
       }
       void oy;
+    }
+    // The fuel tank: a fat capsule clamped across the stern wall above the engines, with a lit
+    // window along its top that shows how much burn is left (no numbers).
+    {
+      const cx = (span0 + span1) / 2, cy = sternY - TILE * 0.62, len = Math.min(1.5, Math.max(0.8, (span1 - span0) / 50 * 0.55));
+      const tank = new THREE.Group();
+      tank.position.copy(P(cx, cy, WALL_H + 0.2));
+      const body = mesh(new THREE.CapsuleGeometry(0.2, len, 6, 14), toon(shade(this.look.trim, 1.25)));
+      body.rotation.z = Math.PI / 2;
+      tank.add(body);
+      for (const k of [-0.36, 0.36]) tank.add(mesh(new THREE.TorusGeometry(0.205, 0.035, 6, 18), toon(PAL.metalDark), k * len, 0, 0).rotateY(Math.PI / 2));
+      tank.add(mesh(new THREE.BoxGeometry(len * 0.86, 0.05, 0.14), toon(0x1a1720), 0, 0.19, 0));
+      const fill = new THREE.Mesh(new THREE.BoxGeometry(len * 0.8, 0.04, 0.09), this.fuelMat);
+      fill.geometry.translate(len * 0.4, 0, 0);
+      fill.position.set(-len * 0.4, 0.215, 0);
+      onLayer1(fill);
+      tank.add(fill);
+      this.fuelFill = fill;
+      // A flame badge on its end (what it's for) and a little lamp that blinks red when it's dry.
+      const badge = mesh(new THREE.ConeGeometry(0.08, 0.2, 8), toon(0xff8a3a), len * 0.5 + 0.2, 0.05, 0);
+      badge.rotation.z = -Math.PI / 2;
+      tank.add(badge);
+      this.fuelLamp.position.set(-len * 0.5 - 0.22, 0.1, 0);
+      tank.add(this.fuelLamp);
+      g.add(tank);
     }
     // The two exhaust lights sit by the outermost engines.
     const l = this.engines[0], rr = this.engines[this.engines.length - 1];
@@ -1193,9 +1267,12 @@ export class ShipView {
     const flying = inSystem || s.phase === "jump";
     const up = clamp(-ay / 300);
     const base = s.phase === "lobby" || s.phase === "build" ? 0.18 : flying ? 0.3 + ship.thrust * 0.45 : 0.3;
-    const flame = (base + up * 0.9) * (ship.burning ? 1.5 : 1) + this.boost * 1.6;
+    // An empty tank: the burn is weak and the flames cough and sputter.
+    const dry = ship.fuel <= 0.05;
+    const flame = (base + up * 0.9) * (ship.burning ? (dry ? 1.12 : 1.5) : 1) + this.boost * 1.6;
     this.engines.forEach((e, i) => {
-      const k = flame * (0.85 + noise1(t * 14 + i * 9, 3) * 0.3) * (e.side ? 1.15 : 1);
+      const cough = dry && ship.burning && flying ? 0.55 + (noise1(t * 22 + i * 5, 7) > 0.55 ? 0 : 0.45) : 1;
+      const k = flame * cough * (0.85 + noise1(t * 14 + i * 9, 3) * 0.3) * (e.side ? 1.15 : 1);
       e.flame.scale.set(1 + this.boost * 0.4, 1 + this.boost * 0.4, Math.max(0.05, k));
     });
     this.exLights.forEach((l, i) => { l.intensity = (1.5 + noise1(t * 12, i + 1) * 1.5) * (0.4 + flame); });
@@ -1205,6 +1282,20 @@ export class ShipView {
       b.m.color.setHex(on ? b.on : b.off);
       (b.s.material as THREE.SpriteMaterial).opacity = on ? 0.85 : 0.08;
     }
+    // The fuel window: amber while there's fuel, blinking red once it runs low; a flash when fed.
+    const fuelF = clamp(ship.fuel / T.fuelMax);
+    this.fuelK = damp(this.fuelK, fuelF, 3, dt);
+    this.fuelFlash = Math.max(0, this.fuelFlash - dt * 1.5);
+    if (this.fuelFill) { this.fuelFill.scale.x = Math.max(0.02, this.fuelK); this.fuelFill.visible = this.fuelK > 0.01; }
+    const low = fuelF < 0.2, blink = Math.sin(t * 7) > 0;
+    this.fuelMat.color.setHex(this.fuelFlash > 0.05 ? 0xfff2c0 : low ? 0xff5a3a : 0xffb04a);
+    const lm = this.fuelLamp.material as THREE.SpriteMaterial;
+    lm.color.setHex(low ? 0xff4a3a : 0xffb04a);
+    lm.opacity = (low ? (blink ? 0.9 : 0.1) : 0.35) + this.fuelFlash * 0.6;
+    this.fuelLamp.scale.setScalar(1.1 + this.fuelFlash * 2.5);
+    // The ion storm's crackle.
+    this.zap = damp(this.zap, ship.inStorm && inSystem ? 1 : 0, 3, dt);
+    this.zapMat.opacity = this.zap * (0.05 + Math.max(0, noise1(t * 18, 11) - 0.45) * 0.5);
     for (const l of this.mastLamps) (l.material as THREE.SpriteMaterial).opacity = 0.6 + Math.sin(t * 2) * 0.12;
 
     const dust = (s.moth?.dust ?? 0) > 0;
