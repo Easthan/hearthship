@@ -99,7 +99,8 @@ export function openJobs(s: GameState): JobSpot[] {
     switch (t.kind) {
       case "helm": add("helm", t.ax, t.ay, t.id, 10); break;
       case "gun": if (t.hot) add("gun", t.ax, t.ay, t.id, 7.5); break;
-      case "hatch": if (t.heat > 0) add("hatch", t.ax, t.ay, t.id, v + 0.5); break;
+      // (Two can hold a hatch's line: it comes in faster. The second only once nothing better's open.)
+      case "hatch": if (t.heat > 0) add("hatch", t.ax, t.ay, t.id, v + 0.5, t.heat >= 1 ? 2 : 1); break;
       case "crank": if (s.ship.needle > 0.25) add("crank", t.x, t.y, t.id, 2 + s.ship.needle * 6); break;
       case "core": if (t.hot) add("core", t.x, t.y, t.id, 6); break;
       case "lever": if (t.hot) add("lever", t.x, t.y, t.id, 9.5); break;
@@ -172,7 +173,7 @@ export function updateHelpers(s: GameState) {
     let best: { c: Crew; j: JobSpot; v: number } | null = null;
     for (const c of free) for (const j of jobs) {
       if ((taken.get(j) ?? 0) >= j.hands) continue;
-      const v = j.value - Math.hypot(j.x - c.x, j.y - c.y) / 120;
+      const v = j.value - Math.hypot(j.x - c.x, j.y - c.y) / 120 - ((taken.get(j) ?? 0) > 0 ? 6 : 0);
       if (!best || v > best.v) best = { c, j, v };
     }
     if (!best) break;

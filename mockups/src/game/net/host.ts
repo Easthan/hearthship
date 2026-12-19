@@ -14,6 +14,7 @@ interface Phone {
   sx: number; sy: number; btn: boolean;
   shout: number; shoutSeen: number;
   ready: number; readySeen: number;
+  leave: number; leaveSeen: number;
   seq: number;
   last: number;
   rtt: number;
@@ -71,6 +72,7 @@ export class Host {
       if (crew < 0) { this.send({ k: "full", to: m.id }); return; }
       // Taps already counted on the phone before it joined don't count.
       p = { id: m.id, crew, sx: 0, sy: 0, btn: false, shout: m.shout, shoutSeen: m.shout, ready: m.ready, readySeen: m.ready,
+        leave: m.leave ?? 0, leaveSeen: m.leave ?? 0,
         seq: -1, last: this.now, rtt: 0, sent: "", sentAt: -9, gone: false };
       this.phones.set(m.id, p);
     }
@@ -78,6 +80,7 @@ export class Host {
     p.seq = m.seq;
     this.alive(p);
     p.sx = m.sx; p.sy = m.sy; p.btn = m.btn; p.shout = m.shout; p.ready = m.ready;
+    if (m.leave !== undefined) p.leave = m.leave;
   };
 
   private alive(p: Phone) {
@@ -92,9 +95,9 @@ export class Host {
   input(crew: number): Input | null {
     for (const p of this.phones.values()) {
       if (p.crew !== crew || p.gone) continue;
-      const shout = p.shout > p.shoutSeen, ready = p.ready > p.readySeen;
-      p.shoutSeen = p.shout; p.readySeen = p.ready;
-      return { sx: p.sx, sy: p.sy, btn: p.btn, shout, ready };
+      const shout = p.shout > p.shoutSeen, ready = p.ready > p.readySeen, leave = p.leave > p.leaveSeen;
+      p.shoutSeen = p.shout; p.readySeen = p.ready; p.leaveSeen = p.leave;
+      return { sx: p.sx, sy: p.sy, btn: p.btn, shout, ready, leave };
     }
     return null;
   }
@@ -126,6 +129,7 @@ export class Host {
         full: stop && s.jump.full && s.stop?.system !== "boss",
         ready: s.phase === "build" && s.build ? s.build.ready[p.crew] ?? false : null,
         action: c.action,
+        canLeave: c.leave,
         hold: +this.game.hold(p.crew).toFixed(2),
       };
       const key = JSON.stringify({ ...msg, timer: msg.timer === null ? null : Math.round(msg.timer * 60), gauge: msg.gauge === null ? null : Math.round(msg.gauge * 60) });

@@ -5,9 +5,10 @@
 // app never breaks on them; it falls back to a plain hand.
 
 /** Phone -> TV. `in` goes out whenever a thumb moves (at most 60 a second) and as a keep-alive.
- *  `shout` and `ready` are counters: each tap adds one, so a lost packet never loses a tap. */
+ *  `shout`, `ready` and `leave` are counters: each tap adds one, so a lost packet never loses a
+ *  tap. `leave`: the small "step off" button, shown while `canLeave` (optional: older apps). */
 export type PadMsg =
-  | { k: "in"; id: string; seq: number; sx: number; sy: number; btn: boolean; shout: number; ready: number }
+  | { k: "in"; id: string; seq: number; sx: number; sy: number; btn: boolean; shout: number; ready: number; leave?: number }
   | { k: "ping"; id: string; n: number; t0: number; rtt: number }
   | { k: "bye"; id: string };
 
@@ -24,8 +25,11 @@ export interface PadState {
   ready: boolean | null;
   /** A hold in progress (buying, launching, flying again), 0..1. */
   hold: number;
-  /** What the button does right now, by name (newer TVs only; "leave": a tap steps off a station). */
+  /** What the button does right now, by name (newer TVs only). */
   action?: string;
+  /** At a station (helm or gun): show the small "step off" button (its taps go in `leave`). The
+   *  big button there always acts (steer/burn, fire). Newer TVs only. */
+  canLeave?: boolean;
 }
 
 /** TV -> phone. */

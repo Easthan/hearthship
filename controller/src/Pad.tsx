@@ -123,8 +123,12 @@ export function Pad({ url, id, debug, onLeave }: { url: string; id: string; debu
   const ready = readyFlash ?? st?.ready ?? null;
   const bs = g.btn.size;
   const portraitXml = useMemo(() => portrait(st?.color ?? DEFAULT_COLOR, st?.acc ?? "antenna"), [st?.color, st?.acc]);
+  // (An older TV says "leave" at a station: the step-off badge, as before. A newer one sends
+  // canLeave: the big button always acts there, and stepping off is its own small button.)
   const leave = st?.action === "leave";
   const iconXml = useMemo(() => (leave ? stationIcon : lineIcon)(icon, PAPER, 6, 1.25), [icon, leave]);
+  const stepOffXml = useMemo(() => lineIcon("leave", PAPER, 6, 0.9), []);
+  const [stepDown, setStepDown] = useState(false);
   const carryXml = useMemo(() => (st?.carry ? lineIcon(st.carry, INK, 6) : null), [st?.carry]);
   const meH = win.height * 0.26, meW = win.height * 0.22, meTop = win.height * 0.14;
 
@@ -214,6 +218,18 @@ export function Pad({ url, id, debug, onLeave }: { url: string; id: string; debu
       </View>
     </GestureDetector>
 
+      {/* Step off a station: a small button of its own (outside the touch surface, so it gets the
+          tap), never the big one, so tapping to shoot never walks you off the gun. */}
+      {st?.canLeave ? (
+        <Pressable
+          onPressIn={() => { feel.tap(); setStepDown(true); link.current?.tapLeave(); }}
+          onPressOut={() => setStepDown(false)}
+          hitSlop={10}
+          style={[styles.stepOff, { right: insets.right + 18, bottom: insets.bottom + 14 }, stepDown ? { backgroundColor: mix(pc, NIGHT, 0.4) } : null]}>
+          <SvgXml xml={stepOffXml} width={34} height={34} />
+        </Pressable>
+      ) : null}
+
       {/* Cards over the pad sit outside the touch surface, so their one button gets the tap. */}
         {/* The ship's full. */}
         {status === "full" ? (
@@ -273,6 +289,8 @@ const styles = StyleSheet.create({
   ready: { position: "absolute", width: 96, height: 56, borderRadius: 28, backgroundColor: "rgba(21,18,26,0.9)",
     borderWidth: 3, borderColor: "rgba(232,220,192,0.7)", alignItems: "center", justifyContent: "center" },
   readyOk: { backgroundColor: "#63d97a", borderColor: INK },
+  stepOff: { position: "absolute", width: 68, height: 52, borderRadius: 26, backgroundColor: "rgba(21,18,26,0.9)",
+    borderWidth: 2.5, borderColor: "rgba(232,220,192,0.75)", alignItems: "center", justifyContent: "center" },
   holding: { position: "absolute", width: 56, height: 56, borderRadius: 14, borderWidth: 2.5, borderStyle: "dashed",
     borderColor: "rgba(232,220,192,0.22)" },
   holdingOn: { borderStyle: "solid", borderColor: INK, backgroundColor: PAPER },

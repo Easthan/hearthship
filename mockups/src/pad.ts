@@ -52,7 +52,7 @@ const BUZZ: Record<Buzz, number | number[]> = { tick: 12, hit: 45, big: [70, 50,
 
 // ------------------------------------------------------------------ sending
 let seq = Date.now();
-let sx = 0, sy = 0, btn = false, shout = 0, ready = 0;
+let sx = 0, sy = 0, btn = false, shout = 0, ready = 0, leave = 0;
 let lastSend = 0, pending = 0;
 const send = (m: LagPad | GamePad) => hot?.send(LAG ? "hs:pad" : PAD_CHANNEL, m);
 function sendIn() {
@@ -60,7 +60,7 @@ function sendIn() {
   if (now - lastSend < 15) { if (!pending) pending = window.setTimeout(() => { pending = 0; sendIn(); }, 16); return; }
   lastSend = now;
   const base = { k: "in" as const, id, seq: seq++, sx: +sx.toFixed(3), sy: +sy.toFixed(3), btn, shout };
-  send(LAG ? base : { ...base, ready });
+  send(LAG ? base : { ...base, ready, leave });
 }
 // Keep-alive, so the TV knows you're still here even with thumbs still.
 setInterval(() => { if (joined && performance.now() - lastSend > (sx || sy || btn ? 100 : 1000)) sendIn(); }, 50);
@@ -142,9 +142,12 @@ function onGame(m: GameTv) {
     $("pad").style.setProperty("--pc", hex);
     $("me").innerHTML = portraitSvg(hex, m.acc);
   }
-  // At a station a tap steps off (holding still burns / fires): the station's icon with a step-off badge.
+  // At a station the big button always acts (a tap fires / gives a short burn); stepping off is
+  // its own small button (critic v4 §9). (An older TV still says "leave": the badge, as before.)
   const body = BUTTON_ICONS[m.icon] ?? BUTTON_ICONS.hand;
   drawBtn(m.action === "leave" ? stationIcon(body) : body);
+  stepOff.classList.toggle("on", !!m.canLeave);
+  stepOff.style.display = m.canLeave ? "grid" : "none";
   setHold(m.hold);
   if (m.carry !== gCarry) {
     if (gCarry !== undefined) tick(20);
@@ -203,6 +206,25 @@ addEventListener("pointermove", (e) => {
   }
   knob.style.transform = `translate(${dx}px, ${dy}px)`;
   sx = dx / RAD; sy = dy / RAD;
+  sendIn();
+});
+
+// The small "step off" button (at a station only): leaving is a deliberate tap of its own, away
+// from the big button, so tapping to shoot never walks you off the gun.
+const stepOff = document.createElement("div");
+stepOff.id = "stepoff";
+stepOff.setAttribute("style", [
+  "position:absolute", "right:calc(env(safe-area-inset-right) + 18px)", "bottom:calc(env(safe-area-inset-bottom) + 14px)",
+  "width:68px", "height:52px", "border-radius:26px", "background:rgba(21,18,26,.9)", "border:2.5px solid rgba(246,236,210,.75)",
+  "display:none", "place-items:center", "touch-action:none", "user-select:none", "-webkit-user-select:none", "z-index:5",
+].join(";"));
+stepOff.innerHTML = `<svg viewBox="-34 -34 68 68" style="width:34px;height:34px;pointer-events:none"><g fill="none" stroke="#f6ecd2" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" transform="scale(.9)">${BUTTON_ICONS.leave}</g></svg>`;
+$("pad").appendChild(stepOff);
+stepOff.addEventListener("pointerdown", () => {
+  leave++;
+  stepOff.style.background = "color-mix(in srgb, var(--pc) 60%, #15121a)";
+  setTimeout(() => { stepOff.style.background = "rgba(21,18,26,.9)"; }, 120);
+  tick(10);
   sendIn();
 });
 

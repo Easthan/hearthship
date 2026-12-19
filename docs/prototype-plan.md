@@ -223,3 +223,14 @@ Each helper adds a dated line here when it finishes a chunk.
   at 1.5x, full for 14 s means go; Moth fight 60-75 s. People take stations from any bot (`byBot`),
   `action` "leave" at a station. No condition twice running. Skips never lose. 2 Easy/Normal/Hard
   win 20/58/72%.
+- 18 Dec 2026: Rules v2, fifth pass: critic v4 fixes (`sim/`, `bots.ts`, `headless.ts`, `pad.ts`,
+  `net/`, `controller/`). The ship never stops: solid bodies turn it round their middle and up the
+  route, progress only ever goes up (`onRouteNear`), and stopped time is reported (0-4% on Normal,
+  6% for 2 Easy). The Moth's blows are smaller and more often (3-4 hull), told 2 s ahead with where
+  they land (`attack.at`), and each leaves a mark (`moth.marks`). Every hand has work: drifts come
+  from the side whose hatches are empty, two on a line reel 1.6x faster; busy 93-97%, longest idle
+  1-3 s at every crew size. Rooms go on in pairs on every hull (guns and hatches in the way move
+  out to the new wall), engines stop at two. Crew keep 50 px apart; scenery and solid bodies stay
+  off the hull. Stepping off a station is its own small button (`Input.leave`, pad `#stepoff`,
+  Q, Y/Triangle), never the big one. Wins: 2 Easy/Normal/Hard 33/78/74%, 8 Normal 67%; 4 Normal at
+  84% is above the 55-75% aimed for, and the Moth still takes 67% of all losses.

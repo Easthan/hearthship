@@ -13,9 +13,9 @@
 //
 // Everything here is SHIP FRAME tiles on grid.ts's fixed canvas. The plan is `state.hull.rows`.
 
-import { isWallKind, newBox, putOnPad, refreshLayout } from "./build.ts";
+import { blocks, isWallKind, makeThing, newBox, putOnPad, refreshLayout } from "./build.ts";
 import {
-  GRID_H, GRID_W, HELM_SEAT, PAD_TILES, SHIP_CENTER, TILE, idx, isFloor, loadPlan, reachableTiles, tileCenter, tileOfChar, useHull, wallSpot,
+  GRID_H, GRID_W, HELM_SEAT, PAD_TILES, SHIP_CENTER, TILE, WALL_SPOTS, idx, isFloor, loadPlan, reachableTiles, tileCenter, tileOfChar, useHull, wallSpot,
 } from "./grid.ts";
 import { T } from "./tuning.ts";
 import type { AttachPoint, Box, GameState, Hull, HullStyle, ModuleKind, ShipModule, ThingKind } from "./types.ts";
@@ -196,35 +196,60 @@ export function findAttach(s: GameState): AttachPoint[] {
   // A side room's spot (rect 4 wide x 5 tall sharing the body wall column), or null.
   const sideAt = (side: "left" | "right", t0: number) => {
     const inner = [t0 + 1, t0 + 2, t0 + 3];
-    // Amidships: clear of the nose's first two rows and the stern's last row.
-    if (inner[0] < nose + 2 || inner[2] > stern - 1) return null;
+    // Well clear of the nose (no hammerheads: pairs go amidships to aft, see below).
+    if (inner[0] < nose + Math.max(3, Math.round((stern - nose) * 0.3)) || inner[2] > stern) return null;
     const dir = side === "right" ? 1 : -1;
-    // (The body's width or a tile in from it: never a wider wing, fin, sponson or pod row.)
-    const h0 = half[inner[1]];
-    if (h0 > body || h0 < body - 1) return null;
+    // (The body's width or a tile in from it, or the outer wall of a sponson, pod or wing: critic
+    // v4 §4, so every hull style has somewhere to grow.)
+    const h0 = Math.max(...inner.map((ty) => half[ty]));
+    if (h0 < body - 1) return null;
     const wx = cx + dir * (h0 + 1);
-    // The hull's own body wall (not a wing, fin, sponson or pod), straight for three rows.
-    if (inner.some((ty) => half[ty] !== h0 || kind(wx, ty) !== "wall" || !floorish(wx - dir, ty))) return null;
+    // A run of the hull's wall three rows long, straight or with one row a tile in (a short
+    // sponson's end, a wing's taper): that row's own wall opens up too, into the doorway.
+    const door: { tx: number; ty: number }[] = [];
+    for (const ty of inner) {
+      const hr = half[ty];
+      if (hr === h0) {
+        if (kind(wx, ty) !== "wall" || !floorish(wx - dir, ty)) return null;
+        door.push({ tx: wx, ty });
+      } else if (hr === h0 - 1) {
+        if (kind(wx - dir, ty) !== "wall" || !floorish(wx - 2 * dir, ty)) return null;
+        const c = kind(wx, ty);
+        if (c !== "wall" && c !== "space") return null;
+        // (Opening that wall must not open the hull to space: every tile round it stays closed.)
+        for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const nx = wx - dir + dx, ny = ty + dy;
+          const inRect = ny >= t0 && ny <= t0 + 4 && (nx - wx) * dir >= 0 && (nx - wx) * dir <= 3;
+          if (!inRect && (kind(nx, ny) === "space" || kind(nx, ny) === "out")) return null;
+        }
+        door.push({ tx: wx - dir, ty }, { tx: wx, ty });
+      } else return null;
+    }
+    // The room's own tiles: its inside open space (or the hull's own wall, which opens up), its
+    // ring space or wall.
     for (let ty = t0; ty <= t0 + 4; ty++) for (let k = 1; k <= 3; k++) {
       const c = kind(wx + dir * k, ty);
-      const ring = ty === t0 || ty === t0 + 4 || k === 3;
-      if (c === "out" || (ring ? c !== "space" && c !== "wall" : c !== "space")) return null;
+      if (c !== "space" && c !== "wall") return null;
     }
-    if (kind(wx, t0) === "out" || kind(wx, t0 + 4) === "out") return null;
-    return { tx: side === "right" ? wx : wx - 3, door: inner.map((ty) => ({ tx: wx, ty })) };
+    if (kind(wx, t0) === "out" || kind(wx, t0 + 4) === "out" || kind(wx, t0) === "floor" || kind(wx, t0 + 4) === "floor") return null;
+    return { tx: side === "right" ? wx : wx - 3, door };
   };
-  // Sides: mirrored pairs.
-  let last = -99;
-  for (let t0 = 0; t0 + 4 < GRID_H; t0++) {
-    if (t0 < last + 4) continue;
-    const L = sideAt("left", t0), R = sideAt("right", t0);
-    if (!L || !R) continue;
+  // Sides: mirrored pairs, amidships to aft first (critic v4 §4: not bolted on the shoulders
+  // right behind the nose, which makes a cross or a hammerhead), as many as fit without overlap.
+  const fitsAt: number[] = [];
+  for (let t0 = 0; t0 + 4 < GRID_H; t0++) if (sideAt("left", t0) && sideAt("right", t0)) fitsAt.push(t0);
+  const aft = nose + (stern - nose) * T.pairAt;
+  fitsAt.sort((p, q) => Math.abs(p + 2 - aft) - Math.abs(q + 2 - aft) || q - p);
+  const chosen: number[] = [];
+  for (const t0 of fitsAt) if (chosen.every((c) => Math.abs(c - t0) >= 4)) chosen.push(t0);
+  for (const t0 of chosen) {
+    const L = sideAt("left", t0)!, R = sideAt("right", t0)!;
     const a = add("left", L.tx, t0, 4, 5, L.door), b = add("right", R.tx, t0, 4, 5, R.door);
     a.mirror = b.id; b.mirror = a.id;
-    last = t0;
   }
-  // Stern: on the spine (rect 5 wide x 4 tall sharing the bottom wall row under the power line).
-  {
+  // Stern: on the spine (rect 5 wide x 4 tall sharing the bottom wall row under the power line);
+  // at most T.maxEngines engine blocks stacked there.
+  if (s.hull.modules.filter((m) => m.kind === "engine").length < T.maxEngines) {
     const t0 = cx - 2, inner = [cx - 1, cx, cx + 1];
     const edge = inner.map((tx) => { for (let ty = GRID_H - 1; ty >= 0; ty--) if (kind(tx, ty) !== "space") return ty; return -1; });
     const wy = edge[0];
@@ -262,19 +287,45 @@ function merged(rows: readonly string[], a: AttachPoint, slotCh: string | null, 
   return { rows: g.map((r) => r.join("")), tiles, slot };
 }
 
+/**
+ * Guns and hatches a plan change leaves off a good wall spot, each with where it moves to: the
+ * nearest free wall spot on the new plan (out onto the new room's own outer wall, usually),
+ * facing as near the same way as it can. Null if one has nowhere to go. Call with the new plan
+ * loaded (WALL_SPOTS describes it).
+ */
+function wallMoves(s: GameState): { id: number; tx: number; ty: number }[] | null {
+  const moves: { id: number; tx: number; ty: number }[] = [];
+  const key = (tx: number, ty: number) => tx * 1000 + ty;
+  const used = new Set(s.things.map((t) => key(t.tx, t.ty)));
+  for (const t of [...s.things].sort((a, b) => a.id - b.id)) {
+    if (!isWallKind(t.kind)) continue;
+    const w = wallSpot(t.tx, t.ty);
+    if (w && Math.abs(w.facing - t.facing) < 0.01) continue;
+    let best: { tx: number; ty: number } | null = null, bd = Infinity;
+    for (const sp of WALL_SPOTS) {
+      if (used.has(key(sp.tx, sp.ty))) continue;
+      if (s.things.some((o) => blocks(o) && o.tx === sp.ix && o.ty === sp.iy)) continue;
+      const turn = Math.abs(Math.atan2(Math.sin(sp.facing - t.facing), Math.cos(sp.facing - t.facing)));
+      const d = Math.hypot(sp.tx - t.tx, sp.ty - t.ty) + turn * 4;
+      if (d < bd) { bd = d; best = { tx: sp.tx, ty: sp.ty }; }
+    }
+    if (!best) return null;
+    used.delete(key(t.tx, t.ty)); used.add(key(best.tx, best.ty));
+    moves.push({ id: t.id, ...best });
+  }
+  return moves;
+}
+
 /** Why a module (or a mirrored pair) can't bolt on here right now ("" if it can). */
 function blockedWhy(s: GameState, pts: AttachPoint[]): AttachPoint["why"] {
-  // A gun or hatch on a wall tile that opens up, or whose outside gets covered.
+  // A gun or hatch on a wall tile that opens up, or whose outside gets covered, moves out onto
+  // the new room's wall (critic v4 §4); only if one has nowhere to go is the spot blocked.
   let rows: readonly string[] = s.hull.rows;
   const tiles: { tx: number; ty: number }[] = [];
   for (const a of pts) { const m = merged(rows, a, a === pts[0] ? "9" : null, 0); rows = m.rows; tiles.push(...m.tiles); }
   loadPlan(rows, "trial");
   let why: AttachPoint["why"] = "";
-  for (const t of s.things) {
-    if (!isWallKind(t.kind)) continue;
-    const w = wallSpot(t.tx, t.ty);
-    if (!w || Math.abs(w.facing - t.facing) > 0.01) { why = "wallThing"; break; }
-  }
+  if (!wallMoves(s)) why = "wallThing";
   if (!why) {
     // Everything still reachable on foot (a crate in the doorway would cut the room off).
     const seen = reachableTiles(s.blocked, HELM_SEAT.tx, HELM_SEAT.ty);
@@ -328,6 +379,15 @@ export function attachModule(s: GameState, attachId: number, kind: ModuleKind, l
   s.hull.modules.push(mod);
   if (twin) s.hull.modules.push(twin);
   useHull(s);
+  // Guns and hatches on the wall that opened up move out onto the new room's wall.
+  for (const mv of wallMoves(s) ?? []) {
+    const t = s.things.find((x) => x.id === mv.id);
+    if (!t) continue;
+    const n = makeThing(s, t.kind, mv.tx, mv.ty, t.part, t.id, t.look, t.trait);
+    t.tx = n.tx; t.ty = n.ty; t.x = n.x; t.y = n.y; t.facing = n.facing; t.ax = n.ax; t.ay = n.ay;
+    if (t.gun) { t.gun.yaw = n.facing; t.gun.want = n.facing; }
+    s.events.push({ type: "thingMoved", thing: t.id, kind: t.kind, tx: t.tx, ty: t.ty });
+  }
   refreshLayout(s);
   refreshAttach(s);
   // What it brings (one for a pair), in the room you bolted on.

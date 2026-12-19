@@ -21,8 +21,8 @@ import { HULL_REACH, NEIGHBORS4, SHIP_CENTER, TILE, hullGap, tileAt, tileCenter,
 import { cruiseVel } from "./sim/flight.ts";
 import { suggestAttach } from "./sim/hull.ts";
 import { navStep, pathLength } from "./sim/nav.ts";
-import { besideRoute, onRoute } from "./sim/route.ts";
-import { paceRange } from "./sim/places.ts";
+import { besideRoute, laneHalf, onRoute } from "./sim/route.ts";
+import { derelictHatch, paceRange } from "./sim/places.ts";
 import { gauss, rand, seedRng } from "./sim/rng.ts";
 import { step } from "./sim/step.ts";
 import { gunCanAim, gunMuzzle, gunTargets, leadAngle } from "./sim/threats.ts";
@@ -66,7 +66,9 @@ type Task =
   | { k: "ammo"; id: number } | { k: "snack"; id: number } | { k: "patch"; id: number } | { k: "repair"; id: number }
   | { k: "prise"; id: number } | { k: "buy"; id: number } | { k: "place" } | { k: "idle" }
   /** Cargo: fetch crate `id` (or, -1, feed the one in hand to the Core). */
-  | { k: "cargo"; id: number };
+  | { k: "cargo"; id: number }
+  /** A second pair of hands on a hatch's line (it comes in faster). */
+  | { k: "haul"; id: number };
 
 const keyOf = (t: Task) => ("id" in t ? `${t.k}:${t.id}` : t.k);
 
@@ -98,6 +100,10 @@ export interface Brain {
   skipBox: number[];
   lane: number;
   t: number;
+  /** The pilot getting unstuck (critic v4 §1): seconds the ship has been stalled (pressed on a
+   *  solid body, or sitting still with nothing to do there), a detour in progress (seconds left),
+   *  and a goal it gave up on for a while (place id, or -2 for the derelict) and for how long. */
+  stall?: number; detour?: number; skipGoal?: number; skipT?: number;
 }
 
 export interface Team { brains: Brain[]; claims: Map<string, number>; plan: Plan }
@@ -151,8 +157,9 @@ export function botInput(s: GameState, b: Brain, team: Team, dt: number): Input 
   }
 }
 
+/** Step off the station (the phone's separate "step off" button: Input.leave). */
 function tapOut(b: Brain): Input {
-  if (b.tap === 0) { b.tap = 2; return press; }
+  if (b.tap === 0) { b.tap = 2; return { ...IDLE, leave: true }; }
   b.tap = Math.max(0, b.tap - 1);
   return IDLE;
 }
@@ -198,6 +205,7 @@ function valid(s: GameState, t: Task, c: Crew): boolean {
     case "helm": { const h = s.things.find((x) => x.kind === "helm"); return !!h && !h.shorted && (h.user === null || h.user === c.id); }
     case "gun": { const g = thing(s, t.id); return !!g && !g.shorted && (g.user === null || g.user === c.id); }
     case "hatch": { const h = thing(s, t.id); return !!h && !h.shorted; }
+    case "haul": return canHaul(s, t.id, c);
     case "cargo": return t.id < 0 ? c.carryCargo !== null : s.cargo.some((x) => x.id === t.id && (x.carriedBy === null || x.carriedBy === c.id));
     default: return true;
   }
@@ -232,15 +240,21 @@ function candidates(s: GameState, c: Crew, b: Brain, team: Team): [Task, number]
     let v = 0;
     if (w) v = w.kind === "cut" ? 85 : 66;
     else if (team.plan.near && team.plan.hatch === h.id && HATCH_PLANS.includes(team.plan.kind)) v = 52;
-    else if (s.flotsam.some((f) => Math.hypot(f.x - hatchPoint(s, h).x, f.y - hatchPoint(s, h).y) < T.reelReach * 1.6)) v = 42;
+    else {
+      // Something coming up on this side: be ready. (Behind the hatch it's no use.)
+      const p = hatchPoint(s, h), fx = Math.cos(h.facing), fy = Math.sin(h.facing);
+      if (s.flotsam.some((f) => Math.hypot(f.x - p.x, f.y - p.y) < T.reelReach * 1.6 && (f.x - p.x) * fx + (f.y - p.y) * fy > -40)) v = 28;
+    }
     if (v) out.push([{ k: "hatch", id: h.id }, v]);
+    if (canHaul(s, h.id, c)) out.push([{ k: "haul", id: h.id }, 30]);
   }
   if (s.things.some((t) => t.kind === "crank" && !t.shorted) && ship.needle > 0.3) out.push([{ k: "crank" }, 18 + ship.needle * 55]);
   if (m?.here && m.eyesOpen > 0 && s.core.bank.length && rand(b) < b.p.timesSurges) out.push([{ k: "core" }, 55]);
   for (const p of s.passengers) if (p.want === "snack" && p.mode === "seated" && s.things.some((t) => t.kind === "snacks")) out.push([{ k: "snack", id: p.id }, 44]);
   for (const d of s.damage) {
     const t = d.thing >= 0 ? thing(s, d.thing) : null;
-    const v = d.kind === "fire" ? 72 : d.kind === "breach" ? 62 : t?.kind === "helm" ? 88 : t?.kind === "gun" && guns ? 70 : 54;
+    // (Ahead of catching, 66: a job the arrow points at gets someone right away, critic v4 §3.)
+    const v = d.kind === "fire" ? 80 : d.kind === "breach" ? 74 : t?.kind === "helm" ? 92 : t?.kind === "gun" && guns ? 80 : 72;
     if (d.kind === "breach" && s.things.some((x) => x.kind === "patches") && !s.crew.some((x) => x.carrying === "patch" && x.id !== c.id)) out.push([{ k: "patch", id: d.id }, v + 2]);
     out.push([{ k: "repair", id: d.id }, v]);
   }
@@ -291,6 +305,7 @@ function goalOf(s: GameState, t: Task, c: Crew): Vec | null {
   switch (t.k) {
     case "helm": return spot(k("helm"));
     case "gun": case "hatch": return spot(thing(s, t.id));
+    case "haul": { const h = thing(s, t.id); return h ? besideSpot(s, h) : null; }
     case "crank": return spot(k("crank"));
     case "core": return spot(k("core"));
     case "lever": return spot(k("lever"));
@@ -318,11 +333,34 @@ function useSpot(s: GameState, t: Thing, c: Crew): Vec {
   return best;
 }
 
+/** Somebody else is at this hatch with work to do, and there's room for one more on the line. */
+function canHaul(s: GameState, id: number, c: Crew): boolean {
+  const h = thing(s, id);
+  if (!h || h.shorted) return false;
+  const w = hatchWork(s, h);
+  if (!w || (w.kind !== "reel" && w.kind !== "salvage" && w.kind !== "cut")) return false;
+  const on = s.crew.filter((o) => o.id !== c.id && o.working && o.job?.kind === "hatch" && o.job.id === id).length;
+  return on === 1;
+}
+
+/** Where the second person on a hatch's line stands: beside its access point, along the wall. */
+function besideSpot(s: GameState, h: Thing): Vec {
+  const px = -Math.sin(h.facing), py = Math.cos(h.facing), off = T.useReach - 8;
+  for (const sg of [1, -1]) {
+    const p = { x: h.ax + px * off * sg, y: h.ay + py * off * sg };
+    const t = tileAt(p.x, p.y);
+    if (tileOpen(s, t.tx, t.ty)) return p;
+  }
+  return { x: h.ax, y: h.ay };
+}
+
 function walkTo(s: GameState, b: Brain, c: Crew, g: Vec, dt: number, slow = 1): Input {
+  // Stuck: not got 6 px from where we last were in a while. (Measured from an anchor, not tick
+  // to tick: two crew walking head-on can jostle a pixel each tick and never pass.)
   const moved = Math.hypot(c.x - b.lastX, c.y - b.lastY);
-  b.lastX = c.x; b.lastY = c.y;
-  b.stuckT = moved < 0.5 ? b.stuckT + dt : 0;
-  if (b.stuckT > 0.6 && b.jiggle <= 0) { b.jiggle = 0.4; const a = rand(b) * Math.PI * 2; b.jx = Math.cos(a); b.jy = Math.sin(a); b.stuckT = 0; }
+  if (moved < 6) b.stuckT += dt;
+  else { b.lastX = c.x; b.lastY = c.y; b.stuckT = 0; }
+  if (b.stuckT > 0.6 && b.jiggle <= 0) { b.jiggle = 0.4; const a = rand(b) * Math.PI * 2; b.jx = Math.cos(a); b.jy = Math.sin(a); b.stuckT = 0; b.lastX = c.x; b.lastY = c.y; }
   if (b.jiggle > 0) { b.jiggle -= dt; return { sx: b.jx, sy: b.jy, btn: false, shout: false }; }
   const st = navStep(s, c.x, c.y, g.x, g.y);
   const k = Math.min(1, Math.max(0.35, st.dist / 24)) * slow;
@@ -404,6 +442,15 @@ function act(s: GameState, b: Brain, team: Team, c: Crew, dt: number): Input {
       if (c.carrying) return dropHere(s, b, c, dt);
       return holdAt(s, b, c, h, dt, !!h && hatchWork(s, h) !== null);
     }
+    case "haul": {
+      const h = thing(s, t.id);
+      if (!h) return IDLE;
+      if (c.carrying) return dropHere(s, b, c, dt);
+      const g = besideSpot(s, h);
+      if (!arrived(c, g, b, 10)) return walkTo(s, b, c, g, dt);
+      if (c.job && c.job.id === h.id) return press;
+      return tapIn(s, b, c, (a) => a.k === "job" && a.job.id === h.id, { x: h.ax, y: h.ay }, dt);
+    }
     case "crank": return c.carrying ? dropHere(s, b, c, dt) : holdAt(s, b, c, s.things.find((x) => x.kind === "crank" && !x.shorted) ?? null, dt, s.ship.needle > 0.02);
     case "core": return c.carrying ? dropHere(s, b, c, dt) : holdAt(s, b, c, s.things.find((x) => x.kind === "core") ?? null, dt, s.core.bank.length > 0 && !s.surge);
     case "lever": return c.carrying ? dropHere(s, b, c, dt) : holdAt(s, b, c, s.things.find((x) => x.kind === "lever") ?? null, dt, true);
@@ -461,7 +508,8 @@ function act(s: GameState, b: Brain, team: Team, c: Crew, dt: number): Input {
 
 function repairInput(s: GameState, b: Brain, c: Crew, d: GameState["damage"][number], dt: number): Input {
   const l = Math.hypot(d.x - c.x, d.y - c.y);
-  if (l > 30 && !(l < T.repairReach - 4 && b.stuckT > 0.2)) return walkTo(s, b, c, { x: d.x, y: d.y }, dt);
+  // (In reach is enough: the spot itself may be too near a wall, or someone, to stand on.)
+  if (l > 30 && !(l < T.repairReach - 4 && (b.stuckT > 0.2 || l < T.repairReach - 10))) return walkTo(s, b, c, { x: d.x, y: d.y }, dt);
   if (c.job && c.job.id !== d.id) return IDLE; // let go of the other one first
   return sweep(b);
 }
@@ -694,18 +742,40 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
     return fly(s, b, onAhead(1500), { x: 0, y: 0 }, true);
   }
 
+  // Unsticking (critic v4 §1): pressed on a solid body, or sat still where there's nothing to do,
+  // for about 3 s: give up on that goal for a while and fly on round it, toward the lane's middle.
+  {
+    const sp0 = sys.setpiece;
+    const speed = Math.hypot(ship.vel.x, ship.vel.y);
+    const cur = sys.places.find((x) => x.id === sys.goal) ?? null;
+    // (Lingering at a place, alongside the derelict or at the beacon is the job, not a stall.)
+    const doing = s.crew.some((c) => c.working && c.job?.kind === "hatch") || sys.atBeacon
+      || (cur !== null && Math.hypot(cur.x - ship.pos.x, cur.y - ship.pos.y) < (cur.kind === "whale" ? paceRange(cur)[1] + 200 : cur.r + 450))
+      || (sp0.goal && Math.hypot(sp0.x - ship.pos.x, sp0.y - ship.pos.y) < sp0.r + 450);
+    const stalled = (ship.contact ?? 0) > 0.25 || (speed < 25 && !doing);
+    b.stall = stalled ? (b.stall ?? 0) + T.dt : Math.max(0, (b.stall ?? 0) - T.dt * 2);
+    b.skipT = Math.max(0, (b.skipT ?? 0) - T.dt);
+    b.detour = Math.max(0, (b.detour ?? 0) - T.dt);
+    if (b.stall >= T.botStall) {
+      b.stall = 0; b.detour = T.botDetour;
+      b.skipGoal = sp0.goal ? -2 : sys.goal; b.skipT = T.botSkipGoal;
+    }
+    if (b.detour > 0) {
+      team.plan = { kind: "none", place: -1, hatch: -1, near: false };
+      return fly(s, b, onAhead(1400, me.lat * 0.3), { x: 0, y: 0 }, true, 1);
+    }
+  }
+  const skipping = (b.skipT ?? 0) > 0;
   // Head for the goal the rules picked (the one the TV shows), noticing a change after a moment.
   if (b.goal === sys.goal) b.goalT = b.p.reaction;
   else if ((b.goalT -= T.dt) <= 0 || !sys.places.some((p) => p.id === b.goal)) { b.goal = sys.goal; b.goalT = b.p.reaction; }
-  const p = sys.places.find((x) => x.id === b.goal && x.state !== "eaten" && (x.state !== "done" || x.kind === "planet"));
+  const p = sys.places.find((x) => x.id === b.goal && x.state !== "eaten" && (x.state !== "done" || x.kind === "planet") && !(skipping && x.id === b.skipGoal));
   const h = serviceHatch(s);
   // The derelict set-piece: pull up with the hatch's side to its hull, and hold still there.
   const sp = sys.setpiece;
-  if (sp.goal && !p) {
+  if (sp.goal && !p && !(skipping && b.skipGoal === -2)) {
     // The hatch on the side facing it (the derelict's off the lane's edge: come at it from inside).
-    const tx = sp.x - ship.pos.x, ty = sp.y - ship.pos.y;
-    let h: Thing | undefined, hv = -Infinity;
-    for (const x of s.things) if (x.kind === "hatch" && !x.shorted) { const v = Math.cos(x.facing) * tx + Math.sin(x.facing) * ty; if (v > hv) { hv = v; h = x; } }
+    const h = derelictHatch(s) ?? undefined;
     const hp = h ? hatchPoint(s, h) : ship.pos;
     const ho = { x: hp.x - ship.pos.x, y: hp.y - ship.pos.y };
     const fx = h ? Math.cos(h.facing) : 1, fy = h ? Math.sin(h.facing) : 0;
@@ -772,9 +842,12 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
       // Fly alongside, off its flank (clear of its body), at its speed.
       const sp = Math.hypot(p.vel.x, p.vel.y) || 1;
       const nx = -p.vel.y / sp, ny = p.vel.x / sp;
-      const side = (ship.pos.x - p.x) * nx + (ship.pos.y - p.y) * ny >= 0 ? 1 : -1;
       const pr = paceRange(p);
       const off = (pr[0] + pr[1]) / 2;
+      // (The flank inside the lane: the outer one can lie past the lane's edge. Then the nearer.)
+      const inLane = (sd: number) => Math.abs(onRoute(sys, p.x + nx * off * sd, p.y + ny * off * sd).lat) <= laneHalf(sys, me.d) - 250;
+      const near = (ship.pos.x - p.x) * nx + (ship.pos.y - p.y) * ny >= 0 ? 1 : -1;
+      const side = inLane(near) || !inLane(-near) ? near : -near;
       const tgt = { x: p.x + nx * off * side, y: p.y + ny * off * side };
       return fly(s, b, add(tgt, { x: wob.x * 0.5, y: wob.y * 0.5 }), d < 1200 ? p.vel : { x: 0, y: 0 }, d > 1500, 1);
     }

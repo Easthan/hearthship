@@ -16,7 +16,7 @@
 // Nothing here breaks anything on the ship by itself: trouble only comes from something you can
 // see hit you (a meteor, a raider's shot).
 
-import { spawnPiece } from "./ferry.ts";
+import { hatchWork, spawnPiece } from "./ferry.ts";
 import { onRoute, routeAt, laneHalf } from "./route.ts";
 import { chance, int, range } from "./rng.ts";
 import { troubleRoom } from "./damage.ts";
@@ -49,9 +49,13 @@ export function updateConditions(s: GameState, dt: number) {
   // Drifts of loose pieces across the route ahead (fewer in the Moth's fight: she's most of it).
   const hatches = s.things.filter((t) => t.kind === "hatch").length;
   if (hatches) {
-    sys.driftIn -= dt * T.driftScale(s.crew.length, hatches) * (s.moth?.here ? T.driftMoth : 1);
-    // (Not in the last stretch to the beacon; in the Moth's fight, wherever she has you.)
-    if (sys.driftIn <= 0 && (me.d < sys.route.length - 600 || s.moth?.here)) {
+    // (Sooner while a hatch has nothing in front of it, and from that side: drift() below.)
+    const hungry = s.things.some((t) => t.kind === "hatch" && !t.shorted && hatchWork(s, t) === null);
+    sys.driftIn -= dt * T.driftScale(s.crew.length, hatches) * (s.moth?.here ? T.driftMoth : 1) * (hungry ? T.driftHungry : 1);
+    // (Not in the last stretch to the beacon, unless the ship's waiting there for the gauge: then
+    // in front of it, so the crew have work while they wait (critic v4 §3); in the Moth's fight,
+    // wherever she has you.)
+    if (sys.driftIn <= 0 && (me.d < sys.route.length - 600 || s.moth?.here || (sys.atBeacon && !s.jump.full))) {
       sys.driftIn = T.driftEvery * range(s, 0.75, 1.25);
       drift(s, sys, me.d, me.lat);
     }
@@ -109,8 +113,12 @@ function drift(s: GameState, sys: StarSystem, d: number, shipLat: number) {
     at = { ...at, x: s.ship.pos.x + tx * k, y: s.ship.pos.y + ty * k, tx, ty };
     half = 99999; shipLat = 0;
   }
-  const side = (sys.driftSide = -(sys.driftSide || (chance(s, 0.5) ? 1 : -1)));
   const nx = -at.ty, ny = at.tx; // right of travel
+  // From the side whose hatches have nothing to do; else from each side in turn.
+  let lack = 0;
+  for (const t of s.things) if (t.kind === "hatch" && !t.shorted && hatchWork(s, t) === null) lack += Math.cos(t.facing) * nx + Math.sin(t.facing) * ny;
+  const turn = -(sys.driftSide || (chance(s, 0.5) ? 1 : -1));
+  const side = (sys.driftSide = Math.abs(lack) > 0.3 ? Math.sign(lack) : turn);
   // Starting off to one side of where the ship is heading, drifting across in front of it.
   const lat = Math.max(-half + 100, Math.min(half - 100, shipLat + side * range(s, 450, 800)));
   const speed = range(s, T.driftSpeed[0], T.driftSpeed[1]);

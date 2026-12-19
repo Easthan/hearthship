@@ -105,6 +105,27 @@
 //            and `director.troubleCap` their share; past it, raiders hold fire (keeping their
 //            standoff), meteors, patrols, strays and the Moth's larvae wait, mines sleep, fields
 //            come thinner. At most ceil(crew / 2) raiders chase at once, spread round the ship.
+//   CRITIC V4 (rules v2, fifth pass; all new fields optional/additive):
+//            NEVER STOPPED: solid bodies (planets, giants, the derelict, ore rocks mined out or
+//            not) deflect the ship along their edge toward the lane's middle; `ship.contact` =
+//            seconds pressed against one (0 when clear; the lane's wall gives a little then).
+//            `log.systems[i].stopped` = seconds stopped (target < 3% of system time).
+//            `system.progress` only ever goes up. Scenery sits far enough out that its parallax
+//            never puts it under the hull.
+//            THE MOTH'S BLOWS are smaller (3-4 hull) and more frequent. `moth.attack.at` (ship
+//            frame) is where the coming blow will land, set when its tell starts (draw a warning
+//            glow there); events "tell" and "mothAttack" carry x, y (ship frame; "mothAttack"
+//            also `damage`, 0 = dodged). `moth.marks` = the blows' marks aboard: {id, kind
+//            "scorch" (gust) | "claw" (lunge) | "bite" (a failed grab), x, y (ship frame), dmg,
+//            dodged (a near miss: a brief flash only), age (s; fade over T.markFade)}; each
+//            landed blow also starts a fire (gust) or breach (lunge, bite) at that spot. Her
+//            middle keeps about 1.5x her size + a margin off the hull except in a grab.
+//            STEP OFF: at a station the big button always acts ("steer"/"aim": a tap is a short
+//            burn or one shot); `Input.leave` (the phone's small "step off" button, keyboard Q,
+//            gamepad Y) steps off. The phone gets `canLeave`.
+//            SHIP GROWTH: side rooms pair up amidships-to-aft; guns and hatches in their way
+//            move outward to a free wall spot (event "thingMoved" {thing, kind, tx, ty}); at
+//            most T.maxEngines stern engines.
 //
 // DEPRECATED fields (marked @deprecated) are kept only so the v1 renderer still compiles; the
 // sim keeps them roughly in sync but nothing new should read them.
@@ -165,7 +186,8 @@ export type ButtonAction =
   | "pick-box" | "buy" | "place" | "drop-box" | "pick-up-thing"
   /** Carrying cargo at the Core: feed it in. */
   | "feed"
-  /** At a station (helm or gun): a quick tap steps off it (holding still burns / fires). */
+  /** @deprecated (critic v4 §9) no longer the big button's action: at a station it's "steer" or
+   *  "aim" (gun), and stepping off is the separate `Input.leave` (see `Crew.leave`). */
   | "leave";
 
 export type BotLevel = "toddler" | "easy" | "normal" | "hard";
@@ -181,6 +203,10 @@ export interface Input {
   /** The phone's Ready button (an edge: true on the tick it was tapped). Toggles this crew
    *  member's Ready in a build break. */
   ready?: boolean;
+  /** Step off the station you're at (helm or gun): an edge, true on the tick the phone's small
+   *  "step off" button was tapped (critic v4 §9: leaving is its own deliberate action; at a
+   *  station the big button always acts: a tap fires a shot or gives a short burn). */
+  leave?: boolean;
   /** Set by bots.ts on the input it makes (filler bots and ?bots= stand-ins): this crew member
    *  is driven by a bot this tick, so a person can take its station (it steps off). */
   bot?: boolean;
@@ -501,10 +527,11 @@ export interface Crew {
   placeAttach: number | null;
   /** What the button does right now (also on the phone). */
   action: ButtonAction;
-  /** At a station (helm or gun): a quick tap of the button steps off it (show a "step off"
-   *  badge on the phone's button; holding still burns / fires; `action` is "leave" there). A
-   *  person tapping a station a bot holds takes it over (the bot steps off): any bot, a filler
-   *  bot or a ?bots= stand-in (see `byBot`). */
+  /** At a station (helm or gun): it can step off, with the phone's separate small "step off"
+   *  button (`Input.leave`; critic v4 §9). The big button there always acts (`action` "steer" or
+   *  "fire": a tap gives a short burn or one shot, holding burns / fires). A person tapping a
+   *  station a bot holds takes it over (the bot steps off): any bot, a filler bot or a ?bots=
+   *  stand-in (see `byBot`). */
   leave: boolean;
   /** Driven by a bot right now (its input this tick came from bots.ts: a filler bot, or a
    *  ?bots= stand-in whatever its `control`). A person can take a station from it. */
@@ -548,6 +575,10 @@ export interface Ship {
    *  it up; the Helm's burn (button held) uses it up. With an empty tank the burn is weaker
    *  (T.burnDry). Show it as a little tank/flame gauge by the engines. */
   fuel: number;
+  /** Seconds the hull has been pressed against a solid body (planet, giant rock, ore rock, the
+   *  derelict) without a break; 0 when clear. While > 0 the ship slides along the body's edge
+   *  (critic v4 §1): the view may scrape sparks along the hull's touching side. */
+  contact?: number;
   /** @deprecated v1: vel.x */ vx: number;
   /** @deprecated v1 */ drift: number;
   /** @deprecated v1: speed */ cruise: number;
@@ -1104,7 +1135,17 @@ export interface Moth {
   orbit: number;
   hp: number; maxHp: number;
   phase: 1 | 2 | 3;
-  attack: { kind: MothAttack; stage: "tell" | "active"; t: number; dur: number; dir: number; slip: number } | null;
+  /** Her attack under way. `at` (SHIP FRAME, gust and lunge only): where on the hull the blow
+   *  will land, fixed when the tell starts: draw a warning glow / target ring there for the whole
+   *  tell and active stages (critic v4 §2), so every blow is telegraphed where it lands. */
+  attack: { kind: MothAttack; stage: "tell" | "active"; t: number; dur: number; dir: number; slip: number; at?: Vec } | null;
+  /** The marks her blows left aboard (critic v4 §2), newest last, at most T.mothMarks: SHIP FRAME
+   *  points on the hull. `kind` "scorch" (a wing gust's burn), "claw" (a lunge's gouge), "bite"
+   *  (a grab she held on through); `dmg` the hull it took (0 when slipped: then `dodged`); `age`
+   *  seconds since. Draw each as a scorch/gouge decal on the hull at (x, y), fading over T.markFade
+   *  s (a dodged one as a brief near-miss flash). Every landed blow also leaves a small job there
+   *  (a fire for a gust, a breach for a lunge) when there's room for one. */
+  marks?: { id: number; kind: "scorch" | "claw" | "bite"; x: number; y: number; dmg: number; dodged: boolean; age: number }[];
   nextAttackIn: number;
   eyesOpen: number;
   grab: { progress: number; t: number } | null;
@@ -1264,8 +1305,9 @@ export type GameEvent =
   | { type: "caught"; id: number; kind: Flotsam["kind"]; by: number; x: number; y: number; scrap: number }
   | { type: "clutch"; job: "breach" | "crate" | "grab" | "board" | "dropoff" | "comet"; by: number[]; x: number; y: number }
   | { type: "shout"; crew: number }
-  | { type: "tell"; attack: MothAttack }
-  | { type: "mothAttack"; attack: MothAttack; countered: boolean }
+  | { type: "tell"; attack: MothAttack; x?: number; y?: number }
+  /** A blow lands (or is slipped): x, y (SHIP FRAME) where, for gust/lunge/grab (see Moth.marks). */
+  | { type: "mothAttack"; attack: MothAttack; countered: boolean; x?: number; y?: number; damage?: number }
   | { type: "mothPhase"; phase: 2 | 3 }
   | { type: "mothArrives" }
   | { type: "eyesOpen" }
@@ -1314,6 +1356,8 @@ export type GameEvent =
   | { type: "bump"; x: number; y: number }
   /** Build: a box opened onto a tile, a thing picked up to move, a box bought, all ready. */
   | { type: "placed"; crew: number; thing: number; kind: ThingKind; tx: number; ty: number }
+  /** A gun or hatch moved out onto a new room's wall as the room bolted on (critic v4 §4). */
+  | { type: "thingMoved"; thing: number; kind: ThingKind; tx: number; ty: number }
   | { type: "pickedUp"; crew: number; thing: number; kind: ThingKind }
   | { type: "boxTaken"; crew: number; box: number; item: Box["item"]; price: number; free: boolean }
   | { type: "repairBought"; amount: number }
@@ -1354,6 +1398,10 @@ export interface SystemLog {
   flying: number;
   exploring: number;
   still: number;
+  /** Seconds the ship sat STOPPED (critic v4 §1): under 40 px/s, not at a place, and nobody
+   *  working the hatch (catching, a drop-off, the derelict): pinned, or waiting about (at the
+   *  beacon for the gauge too). Target: under 3% of a system. */
+  stopped?: number;
   /** Places finished, by kind, and places there were (and by kind). */
   done: Partial<Record<PlaceKind, number>>;
   places: number;

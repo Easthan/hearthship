@@ -8,9 +8,9 @@
 // sockets' cells. The Devourer's front advances across the system at a steady pace.
 
 import { refreshPowered } from "./build.ts";
-import { HULL_REACH, clearOfHull, toShip } from "./grid.ts";
+import { HULL_REACH, clearOfHull, hullGap, toShip } from "./grid.ts";
 import { engineBoost } from "./hull.ts";
-import { laneHalf, onRoute } from "./route.ts";
+import { laneHalf, onRoute, onRouteNear } from "./route.ts";
 import { T } from "./tuning.ts";
 import type { GameState, StarSystem } from "./types.ts";
 
@@ -60,8 +60,11 @@ export function updateFlight(s: GameState, dt: number) {
     const r = onRoute(sys, ship.pos.x, ship.pos.y);
     const half = laneHalf(sys, r.d);
     const nx = -r.ty, ny = r.tx; // right of travel
-    if (Math.abs(r.lat) > half) {
-      const sgn = Math.sign(r.lat), over = Math.abs(r.lat) - half;
+    // (Pressed against a solid body that sits across the lane's edge, the lane gives a little,
+    // so the ship isn't wedged between the two: it slides on round the body instead.)
+    const give = (ship.contact ?? 0) > 0 ? T.laneGive : 0;
+    if (Math.abs(r.lat) > half + give) {
+      const sgn = Math.sign(r.lat), over = Math.abs(r.lat) - half - give;
       ship.pos.x -= nx * sgn * over; ship.pos.y -= ny * sgn * over;
       const vin = (ship.vel.x * nx + ship.vel.y * ny) * sgn;
       if (vin > 0) { ship.vel.x -= nx * sgn * vin; ship.vel.y -= ny * sgn * vin; }
@@ -74,7 +77,10 @@ export function updateFlight(s: GameState, dt: number) {
       const vin = ship.vel.x * r.tx + ship.vel.y * r.ty;
       if (vin > 0) { ship.vel.x -= r.tx * vin; ship.vel.y -= r.ty * vin; }
     }
-    sys.progress = Math.max(0, Math.min(1, r.d / Math.max(1, sys.route.length)));
+    // Progress along the route only ever creeps forward (critic v4 §7): measured near where it
+    // was (a winding route's nearest stretch can be a far one), and never back down.
+    const near = onRouteNear(sys, ship.pos.x, ship.pos.y, sys.progress * sys.route.length, T.progressWindow);
+    sys.progress = Math.max(sys.progress, Math.min(1, near.d / Math.max(1, sys.route.length)));
     sys.ahead = { x: r.tx, y: r.ty };
   }
   const nearBeacon = Math.hypot(ship.pos.x - sys.beacon.x, ship.pos.y - sys.beacon.y) <= sys.beacon.r;
@@ -83,32 +89,46 @@ export function updateFlight(s: GameState, dt: number) {
   sys.leverOpen = s.jump.full && s.stop?.system !== "boss" && (sys.atBeacon || s.devourer.warning);
 
   // Bumping into bodies, by the hull's real shape (nothing is ever drawn through the hull):
-  // planets, the star and ore rocks push the ship out with a bounce (no damage); pods and
-  // traders just nudge it aside.
-  const bodies: { x: number; y: number; r: number; hard: boolean }[] = [];
-  for (const p of sys.places) {
-    if (p.state === "eaten" || (p.state === "done" && p.kind !== "planet")) continue;
-    if (p.kind === "planet" || p.kind === "rock") bodies.push({ x: p.x, y: p.y, r: p.r, hard: true });
-    else if (p.kind === "pod" || p.kind === "trader") bodies.push({ x: p.x, y: p.y, r: p.r, hard: false });
-  }
-  for (const g of sys.giants) bodies.push({ x: g.x, y: g.y, r: g.r, hard: true });
-  if (sys.setpiece.kind === "derelict" && sys.setpiece.state !== "eaten") bodies.push({ x: sys.setpiece.x, y: sys.setpiece.y, r: sys.setpiece.r, hard: true });
-  for (const b of bodies) {
+  // planets, giant rocks (the canyon, the island), the derelict and ore rocks (mined out or not)
+  // push the ship out with a bounce (no damage) and DEFLECT it: pressed against one, the ship
+  // slides along its edge the way that leads on up the route and back toward the lane's middle,
+  // so it never pins there (critic v4 §1). Pods and traders just nudge it aside.
+  let touching = false;
+  for (const b of solidBodies(sys, true)) {
     if (Math.hypot(ship.pos.x - b.x, ship.pos.y - b.y) > b.r + HULL_REACH + T.hullClear) continue;
     const q = toShip(s, b.x, b.y);
-    const c = clearOfHull(q.x, q.y, b.r + (b.hard ? 0 : T.hullClear));
+    const c = clearOfHull(q.x, q.y, b.r + (b.hard ? T.bodyClear : T.hullClear));
     const px = c.x - q.x, py = c.y - q.y, pl = Math.hypot(px, py);
-    if (pl < 0.01) continue;
+    // (Resting right against a hard body counts as touching it too.)
+    const g = b.hard && pl < 0.01 ? hullGap(q.x, q.y) : null;
+    if (pl < 0.01 && !(g && g.d - b.r < T.bodyClear + 8)) continue;
     // The body would sit `p` further out: move the ship the other way.
-    const nx = -px / pl, ny = -py / pl;
-    ship.pos.x += nx * pl; ship.pos.y += ny * pl;
+    const nx = g ? -g.nx : -px / pl, ny = g ? -g.ny : -py / pl;
+    if (!g) { ship.pos.x += nx * pl; ship.pos.y += ny * pl; }
     const vin = ship.vel.x * nx + ship.vel.y * ny;
     if (vin < 0) {
       const k = b.hard ? 1 + T.bounce : 1;
       ship.vel.x -= k * vin * nx; ship.vel.y -= k * vin * ny;
       if (b.hard && vin < -40) s.events.push({ type: "bump", x: b.x + nx * b.r, y: b.y + ny * b.r });
     }
+    if (!b.hard) continue;
+    touching = true;
+    // Slide round it: on up the route, and a little back toward the lane's middle. (Round its
+    // middle, not along the hull's own edge, whose corners and notches would turn it back.)
+    const r = onRoute(sys, ship.pos.x, ship.pos.y);
+    const inK = 0.5 * Math.max(-1, Math.min(1, r.lat / Math.max(1, laneHalf(sys, r.d))));
+    const wantX = r.tx + r.ty * inK, wantY = r.ty - r.tx * inK; // forward, plus toward the middle
+    const cx = ship.pos.x - b.x, cy = ship.pos.y - b.y, cl = Math.hypot(cx, cy) || 1;
+    const ox = cx / cl, oy = cy / cl;
+    let tx = -oy, ty = ox;
+    if (tx * wantX + ty * wantY < 0) { tx = -tx; ty = -ty; }
+    const vt = ship.vel.x * tx + ship.vel.y * ty, slide = T.slideSpeed * eng;
+    if (vt < slide) { const k = Math.min(slide - vt, T.slideAccel * dt); ship.vel.x += tx * k; ship.vel.y += ty * k; }
+    // (And a push off it, growing the longer it's pressed there, so nothing holds it pinned.)
+    const off = T.slideOff * (1 + Math.min(4, ship.contact ?? 0));
+    ship.vel.x += ox * off * dt; ship.vel.y += oy * off * dt;
   }
+  ship.contact = touching ? (ship.contact ?? 0) + dt : 0;
 
   // The reactor heats with effort (and faster in a nebula); the crank brings it back.
   if ((s.stop?.t ?? 0) >= T.arrival) {
@@ -172,3 +192,18 @@ export function sweepLeft(sys: StarSystem) {
 
 /** The front has reached the ship and its wind-up is over: the bite lands. */
 export const biteLands = (s: GameState) => s.devourer.warning && s.devourer.warn <= 0 && s.devourer.dist <= 0;
+
+/** The solid things in a system the ship can't pass through (WORLD FRAME): planets, ore rocks
+ *  (mined out ones too: their husks stay), giant rocks and the derelict; with `soft`, pods and
+ *  traders too (they only nudge). */
+export function solidBodies(sys: StarSystem, soft = false): { x: number; y: number; r: number; hard: boolean }[] {
+  const out: { x: number; y: number; r: number; hard: boolean }[] = [];
+  for (const p of sys.places) {
+    if (p.state === "eaten") continue;
+    if (p.kind === "planet" || p.kind === "rock") out.push({ x: p.x, y: p.y, r: p.r, hard: true });
+    else if (soft && p.state !== "done" && (p.kind === "pod" || p.kind === "trader")) out.push({ x: p.x, y: p.y, r: p.r, hard: false });
+  }
+  for (const g of sys.giants) out.push({ x: g.x, y: g.y, r: g.r, hard: true });
+  if (sys.setpiece.kind === "derelict" && sys.setpiece.state !== "eaten") out.push({ x: sys.setpiece.x, y: sys.setpiece.y, r: sys.setpiece.r, hard: true });
+  return out;
+}

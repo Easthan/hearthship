@@ -98,3 +98,26 @@ export function besideRoute(sys: Pick<StarSystem, "route">, d: number, lat: numb
   const r = routeAt(sys, d);
   return { x: r.x - r.ty * lat, y: r.y + r.tx * lat };
 }
+
+/**
+ * Like onRoute, but only looking along the route within `win` px of distance `d0` (where the
+ * point was last): a winding route's nearest stretch overall can be a far one, so this keeps a
+ * moving point's distance along it continuous.
+ */
+export function onRouteNear(sys: Pick<StarSystem, "route">, x: number, y: number, d0: number, win: number): { d: number; lat: number } {
+  const p = sys.route.pts;
+  let bd = Infinity, best = { d: Math.max(0, d0), lat: 0 }, run = 0;
+  for (let i = 1; i < p.length; i++) {
+    const sx = p[i].x - p[i - 1].x, sy = p[i].y - p[i - 1].y, l = Math.hypot(sx, sy) || 1;
+    if (run + l >= d0 - win && run <= d0 + win) {
+      const tx = sx / l, ty = sy / l;
+      const lo = Math.max(0, d0 - win - run), hi = Math.min(l, d0 + win - run);
+      const k = Math.max(lo, Math.min(hi, (x - p[i - 1].x) * tx + (y - p[i - 1].y) * ty));
+      const qx = p[i - 1].x + tx * k, qy = p[i - 1].y + ty * k;
+      const dd = Math.hypot(x - qx, y - qy);
+      if (dd < bd) { bd = dd; best = { d: run + k, lat: (x - qx) * -ty + (y - qy) * tx }; }
+    }
+    run += l;
+  }
+  return best;
+}

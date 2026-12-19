@@ -14,7 +14,7 @@ import { besideRoute, makeRoute, onRoute, routeAt } from "./route.ts";
 import { fitsKind, salvageModule } from "./hull.ts";
 import { spawnRaider } from "./threats.ts";
 import { T } from "./tuning.ts";
-import type { ConditionKind, GameState, Giant, MapNode, ModuleKind, Place, PlaceKind, PowerKind, Scenery, Setpiece, SetpieceKind, StarSystem, SystemKind } from "./types.ts";
+import type { ConditionKind, GameState, Giant, MapNode, ModuleKind, Place, PlaceKind, PowerKind, Scenery, Setpiece, SetpieceKind, StarSystem, SystemKind, Thing } from "./types.ts";
 
 /**
  * Which places a system holds, by its kind and number (1-based): 4-5 places to visit, well
@@ -297,13 +297,18 @@ function makeScenery(s: GameState, R: Pick<StarSystem, "route">, L: number, grav
   for (let d = -800; d < L + 1200; d += T.sceneryEvery * range(s, 0.6, 1.4)) {
     const kind = pick(s, kinds);
     const side = chance(s, 0.5) ? 1 : -1;
-    const lat = side * range(s, T.routeWidth / 2 + 700, T.routeWidth / 2 + 3000);
-    const p = besideRoute(R, d, kind === "belt" ? side * range(s, 0, 1500) : lat);
     const r = kind === "planet" ? range(s, 300, 800) : kind === "moon" ? range(s, 70, 200) : kind === "belt" ? range(s, 1400, 2600)
       : kind === "station" ? range(s, 120, 240) : range(s, 80, 180);
+    const depth = kind === "belt" ? range(s, 0.5, 0.8) : kind === "planet" ? range(s, 0.6, 0.95) : range(s, 0.25, 0.7);
+    // Far enough out that, slid in by parallax (the view draws it at ship + (it - ship) x (1 -
+    // 0.4 x depth)), it never shows under the hull wherever the ship is in the lane (critic v4 §6).
+    const k = 1 - 0.4 * depth;
+    const minLat = T.routeWidth / 2 + T.laneGive + (r + T.sceneryClear) / k;
+    const lat = side * (minLat + range(s, 0, 1200));
+    const p = besideRoute(R, d, kind === "belt" ? side * range(s, 0, 1500) : lat);
     out.push({
       id: s.nextId++, kind, x: p.x, y: p.y, r, angle: kind === "belt" ? range(s, -0.35, 0.35) : range(s, 0, Math.PI * 2),
-      depth: kind === "belt" ? range(s, 0.5, 0.8) : kind === "planet" ? range(s, 0.6, 0.95) : range(s, 0.25, 0.7), look: int(s, 0, 0x7fffffff),
+      depth, look: int(s, 0, 0x7fffffff),
     });
   }
   return out;
@@ -688,6 +693,21 @@ export function placeWorth(s: GameState, p: Place): number {
   }
 }
 
+/** A hatch that faces the derelict's side of the lane (it sits off the lane's edge: the ship can
+ *  only come at it from inside the lane, so a hatch on the far wall can't reach it), or null. */
+export function derelictHatch(s: GameState): Thing | null {
+  const sys = s.system;
+  if (!sys) return null;
+  const sp = sys.setpiece, r = onRoute(sys, sp.x, sp.y), side = Math.sign(r.lat) || 1;
+  let best: Thing | null = null, bv = 0.35;
+  for (const h of s.things) {
+    if (h.kind !== "hatch" || h.shorted) continue;
+    const v = (Math.cos(h.facing) * -r.ty + Math.sin(h.facing) * r.tx) * side;
+    if (v > bv) { bv = v; best = h; }
+  }
+  return best;
+}
+
 /** Is the ship at a place (inside its zone)? */
 export const atPlace = (s: GameState, p: Place) => Math.hypot(p.x - s.ship.pos.x, p.y - s.ship.pos.y) < p.r + T.goalAt;
 
@@ -716,7 +736,7 @@ export function updateGoal(s: GameState) {
   const sp = sys.setpiece, prevDer = sp.goal;
   // The derelict set-piece is a goal too (not a Place: it lives on the set-piece).
   const derLive = sp.kind === "derelict" && (sp.state === "waiting" || sp.state === "active") && sp.caught < sp.count
-    && s.things.some((t) => t.kind === "hatch");
+    && derelictHatch(s) !== null;
   const atDer = derLive && Math.hypot(sp.x - ship.x, sp.y - ship.y) < sp.r + T.goalAt;
   const cur = sys.places.find((p) => p.id === prev) ?? null;
   let goal = -1, why: StarSystem["goalFor"] = "none";

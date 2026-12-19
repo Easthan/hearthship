@@ -14,7 +14,7 @@
 //
 // Her x, y are WORLD FRAME; she moves on a sweep around the front half of the ship.
 
-import { hullHit, hurt } from "./damage.ts";
+import { hurt, spawnDamage } from "./damage.ts";
 import { hullGap, HULL_REACH, SHIP_CENTER, clearOfHull, nearestHullPoint, shipTop, toShip, toWorld } from "./grid.ts";
 import { addBead, clutch } from "./power.ts";
 import { chance, pick, range } from "./rng.ts";
@@ -28,7 +28,11 @@ import type { GameState, Moth, MothAttack } from "./types.ts";
 // still stays T.mothFold x her size plus a margin outside it. Nothing of her is drawn through the hull.
 const SWEEP_HALF = 1.5;
 /** How close her middle may come to the hull: circling (wings open) and lunging/grabbing (folded). */
-const restGap = () => T.mothR + T.hullClear;
+// (The view draws her 3x her rules size, anchored at her face, wings trailing away and passing
+// under the hull: so outside a grab her middle stays at least 1.5 x her size plus a margin off
+// the hull's edge, lunging included; only the grab brings her right in.)
+const restGap = () => T.mothR * T.mothRestGap + T.hullClear;
+const lungeGap = () => T.mothR * T.mothLungeGap + T.hullClear;
 const foldGap = () => T.mothR * T.mothFold + T.hullClear;
 /** Her head's front is this far ahead of her middle (px). */
 const head = () => T.mothR * T.mothFold;
@@ -51,7 +55,7 @@ export function lungeSpot(x: number, y: number) {
   const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
   dy = Math.min(dy, 0.25);
   const l2 = Math.hypot(dx, dy); dx /= l2; dy /= l2;
-  return clearOfHull(SHIP_CENTER.x + dx * 80, SHIP_CENTER.y + dy * 80, foldGap());
+  return clearOfHull(SHIP_CENTER.x + dx * 80, SHIP_CENTER.y + dy * 80, lungeGap());
 }
 
 /** Her current gap to the hull, so she eases out to her resting gap instead of jumping. */
@@ -102,9 +106,32 @@ function chooseAttack(s: GameState, m: Moth): MothAttack {
   return chance(s, 0.5) ? "grab" : "lunge";
 }
 
+/** A point on the hull (SHIP FRAME) nearest (x, y), a little inside the wall (where a blow's mark goes). */
+function blowPoint(x: number, y: number) {
+  const hit = nearestHullPoint(x, y);
+  return { x: hit.x + (SHIP_CENTER.x - hit.x) * 0.12, y: hit.y + (SHIP_CENTER.y - hit.y) * 0.12 };
+}
+/** Where a lunge from her position (SHIP FRAME) would land: the hull under her head. */
+function lungePoint(x: number, y: number) {
+  const f = Math.atan2(SHIP_CENTER.y - y, SHIP_CENTER.x - x);
+  return blowPoint(x + Math.cos(f) * head(), y + Math.sin(f) * head());
+}
+
+/** A blow lands at `at` (or is slipped: dmg 0): the hull loss, a mark there, and a small job
+ *  there (a fire or a breach) when there's room for one. Small, frequent, always visible. */
+function blowLands(s: GameState, m: Moth, kind: "scorch" | "claw" | "bite", at: { x: number; y: number }, dmg: number, job: "fire" | "breach") {
+  const marks = (m.marks ??= []);
+  marks.push({ id: s.nextId++, kind, x: at.x, y: at.y, dmg, dodged: dmg <= 0, age: 0 });
+  while (marks.length > T.mothMarks) marks.shift();
+  if (dmg <= 0) return;
+  hurt(s, dmg, at.x, at.y, "moth");
+  spawnDamage(s, job, at.x, at.y);
+}
+
 export function updateBoss(s: GameState, dt: number) {
   const m = s.moth;
   if (!m || !m.here) return;
+  if (m.marks) { for (const k of m.marks) k.age += dt; m.marks = m.marks.filter((k) => k.age < T.markFade); }
   m.foughtFor = (m.foughtFor ?? 0) + dt;
   m.lanceRoom = Math.min(m.maxHp * 0.3, (m.lanceRoom ?? 0) + m.maxHp * T.mothLanceRate * dt);
   m.eyesOpen = Math.max(0, m.eyesOpen - dt);
@@ -136,7 +163,7 @@ export function updateBoss(s: GameState, dt: number) {
   else { m.x = w.x; m.y = w.y; }
   // Never through the hull (the ship may have flown into her).
   {
-    const q = toShip(s, m.x, m.y), c = clearOfHull(q.x, q.y, m.grab || a?.kind === "lunge" ? foldGap() : Math.min(restGap(), Math.max(foldGap(), hullGapOf(q.x, q.y))));
+    const q = toShip(s, m.x, m.y), c = clearOfHull(q.x, q.y, m.grab ? foldGap() : a?.kind === "lunge" ? lungeGap() : Math.min(restGap(), Math.max(lungeGap(), hullGapOf(q.x, q.y))));
     const cw = toWorld(s, c.x, c.y); m.x = cw.x; m.y = cw.y;
   }
   const nowShip = toShip(s, m.x, m.y);
@@ -151,8 +178,11 @@ export function updateBoss(s: GameState, dt: number) {
       const tell = kind === "dust" ? 1.5 : T.mothTell;
       const coin = chance(s, 0.5);
       const dir = Math.abs(nowShip.x - SHIP_CENTER.x) > 60 ? (nowShip.x < SHIP_CENTER.x ? 1 : -1) : coin ? 1 : -1;
-      m.attack = { kind, stage: "tell", t: 0, dur: tell, dir, slip: 0 };
-      s.events.push({ type: "tell", attack: kind });
+      // Where it will land, shown on the hull from the start of the tell (critic v4 §2).
+      const at = kind === "gust" ? blowPoint(SHIP_CENTER.x - dir * 900, SHIP_CENTER.y + range(s, -160, 160))
+        : kind === "lunge" ? lungePoint(nowShip.x, nowShip.y) : undefined;
+      m.attack = { kind, stage: "tell", t: 0, dur: tell, dir, slip: 0, at };
+      s.events.push({ type: "tell", attack: kind, x: at?.x, y: at?.y });
     }
     return;
   }
@@ -183,19 +213,18 @@ export function updateBoss(s: GameState, dt: number) {
   switch (a.kind) {
     case "gust": {
       const countered = a.slip >= 1.0;
-      if (countered) addBead(s, "dodge", helmer, SHIP_CENTER.x, SHIP_CENTER.y);
-      else hullHit(s, SHIP_CENTER.x + a.dir * 200, SHIP_CENTER.y, mothDamage(s, T.gustDamage), "moth", { fire: 0.6 });
-      s.events.push({ type: "mothAttack", attack: "gust", countered });
+      const at = a.at ?? blowPoint(SHIP_CENTER.x - a.dir * 900, SHIP_CENTER.y);
+      if (countered) addBead(s, "dodge", helmer, at.x, at.y);
+      blowLands(s, m, "scorch", at, countered ? 0 : mothDamage(s, T.gustDamage), "fire");
+      s.events.push({ type: "mothAttack", attack: "gust", countered, x: at.x, y: at.y, damage: countered ? 0 : mothDamage(s, T.gustDamage) });
       break;
     }
     case "lunge": {
       const slipped = manned && a.slip >= 70;
-      const f = Math.atan2(SHIP_CENTER.y - nowShip.y, SHIP_CENTER.x - nowShip.x);
-      const hit = nearestHullPoint(nowShip.x + Math.cos(f) * head(), nowShip.y + Math.sin(f) * head());
-      const inX = hit.x + (SHIP_CENTER.x - hit.x) * 0.12, inY = hit.y + (SHIP_CENTER.y - hit.y) * 0.12;
-      if (slipped) addBead(s, "dodge", helmer, inX, inY);
-      else hullHit(s, inX, inY, mothDamage(s, T.lungeDamage), "moth", { breach: 0.7, fire: 0.3 });
-      s.events.push({ type: "mothAttack", attack: "lunge", countered: slipped });
+      const at = a.at ?? lungePoint(nowShip.x, nowShip.y);
+      if (slipped) addBead(s, "dodge", helmer, at.x, at.y);
+      blowLands(s, m, "claw", at, slipped ? 0 : mothDamage(s, T.lungeDamage), "breach");
+      s.events.push({ type: "mothAttack", attack: "lunge", countered: slipped, x: at.x, y: at.y, damage: slipped ? 0 : mothDamage(s, T.lungeDamage) });
       break;
     }
     case "dust": {
@@ -234,7 +263,7 @@ function updateGrab(s: GameState, m: Moth, dt: number) {
       const by = [helm!.user!, ...cutters.slice(0, T.grabCutters(s.crew.length)).map((c) => c.id)];
       clutch(s, "grab", by, SHIP_CENTER.x, SHIP_CENTER.y);
       s.events.push({ type: "grabFree", by });
-    } else hullHit(s, SHIP_CENTER.x, shipTop() + 40, mothDamage(s, T.lungeDamage), "moth", { breach: 0.5 });
+    } else blowLands(s, m, "bite", blowPoint(SHIP_CENTER.x, shipTop() - 200), mothDamage(s, T.grabDamage), "breach");
     m.grab = null;
     m.eyesOpen = free ? T.eyesWindow : 0;
     m.nextAttackIn = attackEvery(s);

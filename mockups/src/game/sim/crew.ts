@@ -61,8 +61,9 @@ const inBuild = (s: GameState) => s.phase === "build";
 export function contextOf(s: GameState, c: Crew): { icon: ButtonIcon; act: Act; action: ButtonAction } {
   const none = { icon: "hand" as ButtonIcon, act: { k: "none" } as Act, action: "none" as ButtonAction };
   if (s.phase === "lobby" || s.phase === "won" || s.phase === "lost" || s.phase === "fork") return none;
-  // At a station: the stick flies / aims, holding burns / fires, a quick tap steps off ("leave").
-  if (c.station) return { icon: c.station === "gun" ? "gun" : "wheel", act: { k: "none" }, action: "leave" };
+  // At a station: the stick flies / aims, the button burns / fires (a tap too); stepping off is
+  // the phone's separate small button (Input.leave, critic v4 §9).
+  if (c.station) return { icon: c.station === "gun" ? "gun" : "wheel", act: { k: "none" }, action: c.station === "gun" ? "aim" : "steer" };
   // (A person can take a station from any bot, a filler bot or a ?bots= stand-in: it steps off.)
   const free = (t: Thing) => t.user === null || (t.user !== c.id && canTakeOver(c, s.crew[t.user]));
 
@@ -217,8 +218,7 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
   for (const c of s.crew) {
     const inp = inputs[c.id] ?? { sx: 0, sy: 0, btn: false, shout: false };
     c.byBot = !!inp.bot;
-    const pressed = inp.btn && !c.btnPrev, released = !inp.btn && c.btnPrev;
-    const pressLen = c.btnHeld;
+    const pressed = inp.btn && !c.btnPrev;
     c.btnHeld = inp.btn ? c.btnHeld + dt : 0;
     c.working = false;
     shout(s, c, inp, dt);
@@ -236,7 +236,8 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
       c.tookThisPress = false;
       if (!c.station) press(s, c, sx, sy);
     }
-    if (released && c.station && !c.tookThisPress && pressLen < T.tapMax) leave(s, c);
+    // Stepping off a station is its own deliberate action (a tap of the big button always acts).
+    if (inp.leave && c.station) leave(s, c);
 
     const st = c.station ? s.things.find((t) => t.id === c.stationThing) ?? null : null;
     if (st && c.station === "helm") {

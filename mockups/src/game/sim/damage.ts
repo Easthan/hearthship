@@ -5,7 +5,7 @@
 // - short: knocks a station out until someone holds the button on it.
 // Every repair makes Repair power. Positions are SHIP FRAME.
 
-import { CORE_TILE, GRID_H, GRID_W, NEIGHBORS4, TILE, tileAt, tileCenter, tileOpen } from "./grid.ts";
+import { CORE_TILE, GRID_H, GRID_W, NEIGHBORS4, TILE, tileAt, tileCenter, tileOpen, walkable } from "./grid.ts";
 import { refreshPowered } from "./build.ts";
 import { addBead } from "./power.ts";
 import { chance, pick, range } from "./rng.ts";
@@ -105,6 +105,7 @@ export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number
     spots.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
     const p = spots[Math.min(spots.length - 1, Math.floor(range(s, 0, Math.min(3, spots.length))))];
     px = p.x + range(s, -8, 8); py = p.y + range(s, -8, 8);
+    if (!walkable(s, px, py)) { px = p.x; py = p.y; } // (somewhere a body can stand to fix it)
   }
   const d: Damage = {
     id: s.nextId++, kind, x: px, y: py, room: py < tileCenter(0, CORE_TILE.ty - 2).y ? "cockpit" : "hold", progress: 0, plated: false,

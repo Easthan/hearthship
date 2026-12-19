@@ -355,8 +355,10 @@ export function updateFlotsam(s: GameState, dt: number) {
       else {
         const dx = hh.p.x - f.x, dy = hh.p.y - f.y, d = Math.hypot(dx, dy) || 1;
         const k = Math.min(1, dt * 4);
-        f.vx += ((dx / d) * T.reelSpeed + s.ship.vel.x - f.vx) * k;
-        f.vy += ((dy / d) * T.reelSpeed + s.ship.vel.y - f.vy) * k;
+        // (Two on the line haul it in faster.)
+        const pull = T.reelSpeed * (s.crew.filter((c) => c.working && c.job?.kind === "hatch" && c.job.id === f.reel).length > 1 ? T.reelTwo : 1);
+        f.vx += ((dx / d) * pull + s.ship.vel.x - f.vx) * k;
+        f.vy += ((dy / d) * pull + s.ship.vel.y - f.vy) * k;
       }
     }
     for (const { p, r, open } of hatches) {

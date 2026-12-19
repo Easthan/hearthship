@@ -107,7 +107,7 @@ export function enterNode(s: GameState, node: number) {
     node, system: n.system, index, seconds: 0, flying: 0, exploring: 0, still: 0, done: {},
     places: sys.places.filter((p) => p.kind !== "planet").length, bitten: false,
     condition: sys.condition, setpiece: sys.setpiece.kind, setpieceDone: false, fed: 0, gaugeFull: false, fullAt: -1, hullLost: 0, scrap: 0,
-    fullProgress: -1, fullWait: -1, hits: 0, crew: s.crew.length,
+    fullProgress: -1, fullWait: -1, hits: 0, crew: s.crew.length, stopped: 0,
     present: sys.places.reduce<Partial<Record<PlaceKind, number>>>((o, p) => { if (p.kind !== "planet") o[p.kind] = (o[p.kind] ?? 0) + 1; return o; }, {}),
   });
   setPhase(s, "system");
@@ -126,9 +126,11 @@ export function updateSystem(s: GameState, dt: number) {
     sl.seconds += dt;
     const sys = s.system!;
     const speed = Math.hypot(s.ship.vel.x, s.ship.vel.y);
-    const at = sys.places.some((p) => p.kind !== "planet" && p.state !== "eaten"
+    // (A planet counts while the ship's pulled up at it to set a passenger down.)
+    const at = sys.places.some((p) => (p.kind !== "planet" || (sys.goalFor === "dropoff" && sys.goal === p.id)) && p.state !== "eaten"
       && Math.hypot(p.x - s.ship.pos.x, p.y - s.ship.pos.y) < p.r + (p.kind === "nebula" ? 0 : p.kind === "whale" ? 700 : 450));
     if (at) sl.exploring += dt; else if (speed > 40) sl.flying += dt; else sl.still += dt;
+    if (!at && speed <= 40 && !s.crew.some((c) => c.working && c.job?.kind === "hatch")) sl.stopped = (sl.stopped ?? 0) + dt;
     if (s.jump.full && !sl.gaugeFull) { sl.gaugeFull = true; sl.fullAt = stop.t; sl.fullProgress = sys.progress; }
   }
 

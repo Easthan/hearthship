@@ -15,7 +15,7 @@
 //        window.hs.state               the game state         hs.at("boss")  jump to a phase
 //        hs.crop(x, y, w)              magnify part of the stage            hs.restart(seed)
 // Keys:  in the lobby B adds a bot, Backspace removes one; arrows/WASD + Space (+ E to shout,
-//        R ready) let someone at the PC play too.
+//        R ready, Q to step off a station) let someone at the PC play too.
 // Pads:  game controllers join like phones (net/gamepads.ts); the controller app joins through the
 //        dev server's /hs-ws bridge (vite.config.ts) and looks just like a phone here.
 import "@fontsource/im-fell-english-sc/400.css";
@@ -137,7 +137,7 @@ function holdOf(crew: number) {
 // ------------------------------------------------------------------ the keyboard (someone at the PC)
 
 const keys = new Set<string>();
-let kbShout = false, kbReady = false;
+let kbShout = false, kbReady = false, kbLeave = false;
 addEventListener("keydown", (e) => {
   if (e.repeat) return;
   keys.add(e.code);
@@ -147,6 +147,7 @@ addEventListener("keydown", (e) => {
   if (play && kbCrew < 0) kbCrew = joinCrew("keyboard");
   if (e.code === "KeyE") kbShout = true;
   if (e.code === "KeyR") kbReady = true;
+  if (e.code === "KeyQ") kbLeave = true; // step off a station
   if (play) e.preventDefault();
 });
 addEventListener("keyup", (e) => keys.delete(e.code));
@@ -154,8 +155,8 @@ function kbInput(): Input {
   const k = (a: string, b: string) => (keys.has(a) || keys.has(b) ? 1 : 0);
   let sx = k("ArrowRight", "KeyD") - k("ArrowLeft", "KeyA"), sy = k("ArrowDown", "KeyS") - k("ArrowUp", "KeyW");
   const m = Math.hypot(sx, sy); if (m > 1) { sx /= m; sy /= m; }
-  const out = { sx, sy, btn: keys.has("Space"), shout: kbShout, ready: kbReady };
-  kbShout = kbReady = false;
+  const out = { sx, sy, btn: keys.has("Space"), shout: kbShout, ready: kbReady, leave: kbLeave };
+  kbShout = kbReady = kbLeave = false;
   return out;
 }
 function removeLastBot() {

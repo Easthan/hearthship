@@ -12,7 +12,11 @@ export const T = {
   // ---- crew and controls (design §3.5, §4)
   walkSpeed: 170, // px/s at full stick (3.4 m/s)
   carrySlow: 0.85, // carrying slows you a little
-  crewSpacing: 44,
+  crewSpacing: 50,
+  /** A gun or hatch on a wall facing up the screen: its user stands this far back from the
+   *  inside tile's middle (px), or this far when the tile behind is blocked (critic v4 §5). */
+  standBackUp: 22,
+  standBackUpBlocked: 8,
   passSpacing: 32,
   squeezeSpacing: 24,
   deadZone: 0.15,
@@ -62,6 +66,23 @@ export const T = {
   bounce: 0.35,
   /** Ship's world size for bumping into things (px radius around its center). */
   shipRadius: 300,
+  /** Solid bodies (critic v4 §1): pressed against one, the ship slides along its edge at least
+   *  this fast (px/s, getting there at `slideAccel`), pushed off it at `slideOff` px/s², and the
+   *  lane's wall gives this much (px) so a body across the lane's edge can't wedge it. A solid
+   *  body's edge stays this far (px) outside the hull. */
+  slideSpeed: 130,
+  slideAccel: 600,
+  slideOff: 60,
+  laneGive: 500,
+  bodyClear: 12,
+  /** Bot pilots: stalled this long (s) they give up on the goal for botSkipGoal s and fly on round for botDetour s. */
+  botStall: 3,
+  botDetour: 3,
+  botSkipGoal: 10,
+  /** Route progress is measured within this far (px along the route) of where it last was. */
+  progressWindow: 700,
+  /** Scenery (parallax) keeps this far (px, apparent) plus its size outside the ship's reach at the lane's edge. */
+  sceneryClear: 700,
 
   // ---- the star system: a stretch of the journey (route.ts)
   /** World width (px; the route runs up the middle, scenery out to the sides). */
@@ -195,10 +216,10 @@ export const T = {
   hazardBehind: 1600,
   /** Bigger crews meet hazard fields more often (more guns to shoot them): the gap / this. */
   hazardCrew: (crew: number) => 1 + 0.18 * Math.max(0, crew - 2),
-  /** Hull lost to a hazard hit (mines +1). */
-  hazardHit: 1,
-  /** Hazards alone never take the hull below this share of max. */
-  hazardFloor: 0.3,
+  /** Hull lost to a hazard hit (mines +1), so losses are spread, not all in the Moth's system (critic v4 §2). */
+  hazardHit: 1.5,
+  /** Hazards alone never take the hull below this share of max (0: they can end a run). */
+  hazardFloor: 0,
   /** Share of a field's pieces laid: a + b x crew (capped at 1). */
   hazardKeep: [0.25, 0.17] as [number, number],
   /** Debris lines leave a gap this wide; mines wake this close and drift this fast; ice cracks this close. */
@@ -234,7 +255,7 @@ export const T = {
   whaleLoop: [1500, 950] as [number, number],
   /** Pacing the whale: center to center (px; its body and the hull never overlap), and how close in speed. */
   whalePace: [1080, 1750] as [number, number],
-  whalePaceSpeed: 110,
+  whalePaceSpeed: 170,
   whaleSong: 18,
   whaleTuneEvery: 2.2,
   nebulaR: 1000,
@@ -259,7 +280,7 @@ export const T = {
   raiderFire: 5.5,
   raiderAim: 1.5,
   raiderShotSpeed: 320,
-  raiderShotDamage: 1,
+  raiderShotDamage: 1.5,
   nearMiss: 46,
   closeShave: 16,
 
@@ -351,6 +372,10 @@ export const T = {
   /** A new gun or crank has a small trait this often ("quick"/"long" gun, "smooth" crank). */
   traitChance: 0.35,
   attachReach: 110,
+  /** Side room pairs go nearest this far from the nose to the stern (0..1: amidships to aft). */
+  pairAt: 0.62,
+  /** At most this many engine blocks stacked at the stern. */
+  maxEngines: 2,
 
   // ---- the goal (one at a time, picked by the rules: places.ts updateGoal)
   /** How much each place kind is worth heading for (before travel time). */
@@ -376,11 +401,15 @@ export const T = {
   // ---- work that comes from outside and from the ship's own parts (idle fix, 17 Dec)
   /** The hatch's grapple: holding a hatch with nothing in catch reach fires a line at the nearest
    *  piece within this (px, in front of the hatch) and reels it in at this speed (px/s, relative). */
-  reelReach: 1000,
+  reelReach: 1400,
   reelSpeed: 150,
+  /** Two people holding the same hatch's line haul it in this much faster (work for big crews). */
+  reelTwo: 1.6,
   /** Loose pieces drift across the route in short streams: one stream every this many seconds
    *  (divided by driftScale), of driftCount pieces, crossing at driftSpeed px/s. */
   driftEvery: 6.5,
+  /** ...and this much sooner while some hatch has nothing in front of it (the stream then comes from its side). */
+  driftHungry: 2.5,
   driftCount: [3, 5] as [number, number],
   driftSpeed: [30, 55] as [number, number],
   /** Streams come more often with more hatches and more crew: every driftEvery / this. */
@@ -438,7 +467,7 @@ export const T = {
   derelictScrap: 2,
   /** Leviathan set-piece: its size and song length (x the whale's). */
   leviathanR: 680,
-  leviathanSong: 1.5,
+  leviathanSong: 0.7,
   leviathanScrap: 3,
   /** Canyon set-piece: its length (px of route), the lane's width inside, the giant rocks' sizes. */
   canyonLen: 2000,
@@ -488,16 +517,26 @@ export const T = {
   mothFold: 0.45,
   /** Shots hit her body within this of her middle. */
   mothBody: 200,
-  mothAttackEvery: 7,
+  /** Her middle's gap to the hull's edge, x her size: circling, and lunging (the grab uses mothFold). */
+  mothRestGap: 1.75,
+  mothLungeGap: 1.58,
+  /** Seconds between her attacks (after the last one ends; each has its tell first). Critic v4
+   *  §2: small, frequent blows (constant pressure, not a coin flip). */
+  mothAttackEvery: 4.5,
   /** ...x this for crews of 2-3, and of 6-8 (4-5 halfway). */
-  mothSmallCrew: 0.7,
+  mothSmallCrew: 0.55,
   mothBigCrew: 0.55,
   /** Her blows x this while the crew are past their trouble budget. */
   mothSoft: 0.6,
   mothTell: 2,
   eyesWindow: 4,
-  gustDamage: 8,
-  lungeDamage: 9,
+  gustDamage: 3,
+  lungeDamage: 4,
+  /** A grab she held on through. */
+  grabDamage: 4,
+  /** Her blows' marks aboard (Moth.marks): at most this many, each gone after markFade s. */
+  mothMarks: 8,
+  markFade: 25,
   grabTime: 16,
   grabCut: 4,
   grabSettle: 50,
@@ -505,7 +544,7 @@ export const T = {
   darkTime: 14,
   grabCutters: (crew: number) => (crew >= 6 ? 2 : 1),
   bossCrewTrim: (crew: number) => (crew >= 7 ? T.bossTrim8 : crew >= 6 ? (1 + T.bossTrim8) / 2 : crew >= 4 ? T.bossTrim4 : crew >= 3 ? (1 + T.bossTrim2) / 2 : T.bossTrim2),
-  bossTrim2: 0.8,
+  bossTrim2: 0.95,
   bossTrim4: 1,
   bossTrim8: 1.2,
 };

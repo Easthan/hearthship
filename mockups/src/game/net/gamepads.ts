@@ -4,13 +4,14 @@
 //   left stick (or the d-pad)  move / steer / aim
 //   A / Cross                  the big button (grab, use, hold)
 //   B / Circle or X / Square   Shout
+//   Y / Triangle               step off a station (helm or gun)
 //   Start / Options / Menu     Ready, between stops
 // Buzzes from the game become a short rumble where the browser and controller support it.
 import type { Host } from "./host.ts";
 import type { Buzz, PadMsg, TvMsg } from "./protocol.ts";
 
 /** Standard-mapping button indexes (https://w3c.github.io/gamepad/#remapping). */
-const A = 0, B = 1, X = 2, START = 9, UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15;
+const A = 0, B = 1, X = 2, Y = 3, START = 9, UP = 12, DOWN = 13, LEFT = 14, RIGHT = 15;
 const DEAD = 0.2;
 
 /** Rumble per buzz: [ms, strong motor, weak motor]. */
@@ -27,8 +28,8 @@ interface Pad {
   index: number;
   joined: boolean;
   seq: number;
-  shout: number; ready: number;
-  wasShout: boolean; wasReady: boolean; wasAny: boolean;
+  shout: number; ready: number; leave: number;
+  wasShout: boolean; wasReady: boolean; wasLeave: boolean; wasAny: boolean;
 }
 
 export class Gamepads {
@@ -45,7 +46,7 @@ export class Gamepads {
       if (!gp || !gp.connected) continue;
       let p = this.pads.get(gp.index);
       if (!p) {
-        p = { id: `gamepad-${gp.index}`, index: gp.index, joined: false, seq: 0, shout: 0, ready: 0, wasShout: false, wasReady: false, wasAny: false };
+        p = { id: `gamepad-${gp.index}`, index: gp.index, joined: false, seq: 0, shout: 0, ready: 0, leave: 0, wasShout: false, wasReady: false, wasLeave: false, wasAny: false };
         this.pads.set(gp.index, p);
       }
       const pressed = (i: number) => !!gp.buttons[i]?.pressed;
@@ -59,7 +60,9 @@ export class Gamepads {
       const btn = pressed(A), shoutDown = pressed(B) || pressed(X), readyDown = pressed(START);
       if (shoutDown && !p.wasShout) p.shout++;
       if (readyDown && !p.wasReady) p.ready++;
-      p.wasShout = shoutDown; p.wasReady = readyDown;
+      const leaveDown = pressed(Y);
+      if (leaveDown && !p.wasLeave) p.leave++;
+      p.wasShout = shoutDown; p.wasReady = readyDown; p.wasLeave = leaveDown;
       const any = btn || shoutDown || readyDown || Math.hypot(sx, sy) > 0.5, fresh = any && !p.wasAny;
       p.wasAny = any;
 
@@ -68,7 +71,7 @@ export class Gamepads {
         p.joined = true; // (the Host ignores taps counted before it first heard from us)
         this.host.attachLocal(p.id, (msg) => this.hear(gp.index, msg));
       }
-      const msg: PadMsg = { k: "in", id: p.id, seq: ++p.seq, sx: +sx.toFixed(3), sy: +sy.toFixed(3), btn, shout: p.shout, ready: p.ready };
+      const msg: PadMsg = { k: "in", id: p.id, seq: ++p.seq, sx: +sx.toFixed(3), sy: +sy.toFixed(3), btn, shout: p.shout, ready: p.ready, leave: p.leave };
       this.host.fromLocal(msg);
     }
   }

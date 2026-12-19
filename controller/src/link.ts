@@ -28,7 +28,7 @@ export class Link {
   private ws: WebSocket | null = null;
   private seq = Date.now();
   private sx = 0; private sy = 0; private btn = false;
-  private shout = 0; private ready = 0;
+  private shout = 0; private ready = 0; private leave = 0;
   private lastSend = -1e9; private pending: ReturnType<typeof setTimeout> | null = null;
   private lastHeard = -1e9; private openedAt = -1e9;
   private n = 0; private rtts: number[] = [];
@@ -69,6 +69,8 @@ export class Link {
   }
   tapShout() { this.shout++; this.flush(); }
   tapReady() { this.ready++; this.flush(); }
+  /** The small "step off" button (at a station). */
+  tapLeave() { this.leave++; this.flush(); }
 
   close() {
     this.closed = true;
@@ -105,7 +107,7 @@ export class Link {
   private flush() {
     if (this.pending) { clearTimeout(this.pending); this.pending = null; }
     this.lastSend = now();
-    this.raw({ k: "in", id: this.id, seq: this.seq++, sx: +this.sx.toFixed(3), sy: +this.sy.toFixed(3), btn: this.btn, shout: this.shout, ready: this.ready });
+    this.raw({ k: "in", id: this.id, seq: this.seq++, sx: +this.sx.toFixed(3), sy: +this.sy.toFixed(3), btn: this.btn, shout: this.shout, ready: this.ready, leave: this.leave });
   }
   private sendIn() {
     const wait = 16 - (now() - this.lastSend);

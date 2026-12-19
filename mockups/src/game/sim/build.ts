@@ -37,10 +37,9 @@ export function makeThing(s: GameState, kind: ThingKind, tx: number, ty: number,
     const inside = tileCenter(w.ix, w.iy);
     ax = inside.x; ay = inside.y;
     // Where you stand to use it: on the floor in front of it, a step back from the wall when
-    // there's floor behind you (never in the wall's band).
-    const bx = w.ix - Math.round(Math.cos(facing)), by = w.iy - Math.round(Math.sin(facing));
-    const k = tileKind(bx, by);
-    if (k === "floor" || k === "pad" || k === "line") { ax -= Math.cos(facing) * STAND_BACK; ay -= Math.sin(facing) * STAND_BACK; }
+    // there's floor behind you (never in the wall's band). See wallStand.
+    const st = wallStand(null, kind, tx, ty);
+    ax = st.x; ay = st.y;
   } else if (kind === "helm") {
     const seat = tileCenter(HELM_SEAT.tx, HELM_SEAT.ty);
     ax = seat.x; ay = seat.y;
@@ -58,11 +57,32 @@ export function makeThing(s: GameState, kind: ThingKind, tx: number, ty: number,
  *  line, so you walk over those; everything else blocks.) */
 export const blocks = (t: Pick<Thing, "kind">) => !isWallKind(t.kind) && t.kind !== "part";
 
+/**
+ * Where you stand to use a gun or hatch on wall tile (tx, ty), SHIP FRAME: in front of it, stepped
+ * back off the wall (critic v4 §5: a body is drawn standing up, so on a wall that faces up the
+ * nose's gunner would otherwise overlap the wall's band). The step is bigger for a wall facing up
+ * the screen; smaller, or none, when the tile behind is a wall or blocked by a thing.
+ */
+export function wallStand(s: GameState | null, kind: ThingKind, tx: number, ty: number): { x: number; y: number } {
+  void kind;
+  const w = wallSpot(tx, ty);
+  if (!w) { const c = tileCenter(tx, ty); return c; }
+  const inside = tileCenter(w.ix, w.iy);
+  const fx = Math.cos(w.facing), fy = Math.sin(w.facing);
+  const bx = w.ix - Math.round(fx), by = w.iy - Math.round(fy);
+  const k = tileKind(bx, by);
+  const open = (k === "floor" || k === "pad" || k === "line") && !(s && s.things.some((t) => blocks(t) && t.tx === bx && t.ty === by));
+  const back = !open ? (fy < -0.5 ? T.standBackUpBlocked : 0) : fy < -0.5 ? T.standBackUp : STAND_BACK;
+  return { x: inside.x - fx * back, y: inside.y - fy * back };
+}
+
 /** Recompute what the layout implies: blocked tiles, the power line's parts, socket boosts. */
 export function refreshLayout(s: GameState) {
   const blocked = new Array(GRID_W * GRID_H).fill(0);
   for (const t of s.things) if (blocks(t)) blocked[idx(t.tx, t.ty)] = 1;
   s.blocked = blocked;
+  // Guns' and hatches' stand spots (a thing placed behind one shortens its step back).
+  for (const t of s.things) if (isWallKind(t.kind) && wallSpot(t.tx, t.ty)) { const p = wallStand(s, t.kind, t.tx, t.ty); t.ax = p.x; t.ay = p.y; }
   s.parts = LINE_TILES.map((lt) => s.things.find((t) => t.kind === "part" && t.tx === lt.tx && t.ty === lt.ty)?.part ?? null);
   for (const t of s.things) if (t.kind === "part") t.slot = LINE_TILES.findIndex((lt) => lt.tx === t.tx && lt.ty === t.ty);
   refreshPowered(s);
@@ -250,7 +270,7 @@ function pickModule(s: GameState): ModuleKind {
   return pickWeighted(s, fits.length ? fits : MODULE_KINDS, (k) => {
     const w: Record<ModuleKind, number> = {
       deck: s.crew.length >= 5 ? 2 : 1, gunBay: n("gun") < 2 ? 2 : 0.7, hatchBay: n("hatch") < 2 ? 2 : 0.7, hold: 1, lounge: 1,
-      engine: has("engine") ? 0.5 : 1.5, mast: n("lamp") ? 0.4 : 1,
+      engine: has("engine") ? 0.3 : 1, mast: n("lamp") ? 0.4 : 1,
     };
     return w[k] / (1 + has(k));
   });
