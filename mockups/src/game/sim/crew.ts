@@ -342,6 +342,15 @@ export function separate(s: GameState) {
     else if (walkable(s, b.x + dx, b.y)) b.x += dx;
     else if (walkable(s, b.x, b.y + dy)) b.y += dy;
   };
+  // Two walking into each other where there's no room to pass (a doorway): after a moment they
+  // squeeze through one another instead of blocking each other for good.
+  const jammed = s.crew.map(() => false);
+  for (let i = 0; i < s.crew.length; i++) for (let j = i + 1; j < s.crew.length; j++) {
+    const a = s.crew[i], b = s.crew[j];
+    if (!bodies[i].moving || !bodies[j].moving || bodies[i].firm || bodies[j].firm) continue;
+    if (Math.hypot(b.x - a.x, b.y - a.y) < T.passSpacing + 3 && Math.cos(a.facing - b.facing) < 0) jammed[i] = jammed[j] = true;
+  }
+  s.crew.forEach((c, i) => { c.jam = Math.max(0, Math.min(T.jamAfter + 0.4, (c.jam ?? 0) + (jammed[i] ? T.dt : -T.dt))); });
   for (let pass = 0; pass < 3; pass++) {
     for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
       const a = bodies[i], b = bodies[j];
@@ -355,6 +364,7 @@ export function separate(s: GameState) {
         continue;
       }
       if (i >= s.crew.length && j >= s.crew.length) continue; // passengers mind each other's business
+      if (i < s.crew.length && j < s.crew.length && a.moving && b.moving && (s.crew[i].jam ?? 0) > T.jamAfter && (s.crew[j].jam ?? 0) > T.jamAfter) continue;
       const gap = (a.moving && b.firm) || (b.moving && a.firm) ? T.squeezeSpacing
         : a.moving || b.moving ? T.passSpacing : T.crewSpacing;
       let dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);

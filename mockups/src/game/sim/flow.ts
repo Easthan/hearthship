@@ -1,6 +1,7 @@
 // The run's flow (redesign §1–2):
 //   lobby -> launch -> build (the starter kit) -> system 1 -> jump -> build break -> fork ->
-//   system 2 -> jump -> port (a build break with more on offer) -> system 3 (the Moth) -> won/lost.
+//   system 2 -> ... -> system 8 (the Moth) -> won/lost. (map.ts has the shape: after systems 3
+//   and 6 the break is a port, with more on offer.)
 // In a system: fill the jump gauge and pull the lever to jump (scrap for a full gauge, more the
 // further the Devourer is); if the Devourer's front reaches the ship it takes a small bite and
 // you jump anyway. In the last system she arrives; beat her before the front reaches you.
@@ -11,8 +12,8 @@ import { releaseAll } from "./crew.ts";
 import { hurt } from "./damage.ts";
 import { startDirector } from "./director.ts";
 import { clearFerry } from "./ferry.ts";
-import { SHIP_CENTER } from "./grid.ts";
-import { stopIndexOf } from "./map.ts";
+import { SHIP_CENTER, HULL_REACH, hullGap, toShip } from "./grid.ts";
+import { dealAhead, stopIndexOf } from "./map.ts";
 import { biteLands, sweepLeft } from "./flight.ts";
 import { makeSystem, settlePlaces } from "./places.ts";
 import { resetPower } from "./power.ts";
@@ -76,6 +77,7 @@ export function enterNode(s: GameState, node: number) {
     return;
   }
   const index = stopIndexOf(s.map, node);
+  dealAhead(s, node);
   const sys = makeSystem(s, n, index);
   s.system = sys;
   s.stop = { node, kind: n.kind, system: n.system, index, t: 0, fumes: false };
@@ -108,6 +110,7 @@ export function enterNode(s: GameState, node: number) {
     places: sys.places.filter((p) => p.kind !== "planet").length, bitten: false,
     condition: sys.condition, setpiece: sys.setpiece.kind, setpieceDone: false, fed: 0, gaugeFull: false, fullAt: -1, hullLost: 0, scrap: 0,
     fullProgress: -1, fullWait: -1, hits: 0, crew: s.crew.length, stopped: 0,
+    quiet: !!n.quiet, hullIn: s.ship.hull, scrapIn: s.ship.scrap, maxHull: s.ship.maxHull, modules: s.hull.modules.length,
     present: sys.places.reduce<Partial<Record<PlaceKind, number>>>((o, p) => { if (p.kind !== "planet") o[p.kind] = (o[p.kind] ?? 0) + 1; return o; }, {}),
   });
   setPhase(s, "system");
@@ -126,11 +129,21 @@ export function updateSystem(s: GameState, dt: number) {
     sl.seconds += dt;
     const sys = s.system!;
     const speed = Math.hypot(s.ship.vel.x, s.ship.vel.y);
-    // (A planet counts while the ship's pulled up at it to set a passenger down.)
+    // (A planet counts while the ship's pulled up at it to set a passenger down; a rock from gun
+    // range, which is where it's mined from. Alongside is measured from the hull, not the ship's
+    // middle: the ship grows.)
+    const beside = (x: number, y: number, r: number) => {
+      if (Math.hypot(x - s.ship.pos.x, y - s.ship.pos.y) < r + 450) return true;
+      const q = toShip(s, x, y);
+      return Math.hypot(q.x - SHIP_CENTER.x, q.y - SHIP_CENTER.y) < r + HULL_REACH + 230 && hullGap(q.x, q.y).d < r + 230;
+    };
     const at = sys.places.some((p) => (p.kind !== "planet" || (sys.goalFor === "dropoff" && sys.goal === p.id)) && p.state !== "eaten"
-      && Math.hypot(p.x - s.ship.pos.x, p.y - s.ship.pos.y) < p.r + (p.kind === "nebula" ? 0 : p.kind === "whale" ? 700 : 450));
-    if (at) sl.exploring += dt; else if (speed > 40) sl.flying += dt; else sl.still += dt;
-    if (!at && speed <= 40 && !s.crew.some((c) => c.working && c.job?.kind === "hatch")) sl.stopped = (sl.stopped ?? 0) + dt;
+      && (p.kind === "nebula" || p.kind === "whale" || (p.kind === "rock" && sys.goal === p.id)
+        ? Math.hypot(p.x - s.ship.pos.x, p.y - s.ship.pos.y) < p.r + (p.kind === "nebula" ? 0 : p.kind === "whale" ? 700 : 900)
+        : beside(p.x, p.y, p.r)));
+    const wreck = sys.setpiece.kind === "derelict" && sys.setpiece.goal && beside(sys.setpiece.x, sys.setpiece.y, sys.setpiece.r);
+    if (at || wreck) sl.exploring += dt; else if (speed > 40) sl.flying += dt; else sl.still += dt;
+    if (!at && !wreck && speed <= 40 && !s.crew.some((c) => c.working && c.job?.kind === "hatch")) sl.stopped = (sl.stopped ?? 0) + dt;
     if (s.jump.full && !sl.gaugeFull) { sl.gaugeFull = true; sl.fullAt = stop.t; sl.fullProgress = sys.progress; }
   }
 
@@ -171,9 +184,9 @@ export function jump(s: GameState, caught: boolean) {
   const over = j.gauge / j.target - 1;
   if (full) {
     s.log.overcharges.push(over);
-    scrap += T.clearScrap[stop.index] ?? 3;
-    scrap += Math.min(2, Math.floor(s.devourer.timeLeft / T.timeScrapEvery));
-    scrap += Math.min(2, Math.floor(over / 0.3));
+    scrap += (T.clearScrap[stop.index] ?? 3) + (s.map.nodes[stop.node].pay ?? 0);
+    scrap += Math.min(1, Math.floor(s.devourer.timeLeft / T.timeScrapEvery));
+    scrap += Math.min(1, Math.floor(over / 0.3));
     if (s.parts.includes("furnace")) s.ship.furnace = Math.round((j.gauge - j.target) * 0.25);
   }
   if (sl && sl.fullAt >= 0) sl.fullWait = stop.t - sl.fullAt;

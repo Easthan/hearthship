@@ -5,7 +5,7 @@
 // or short inside: repair work, never brutal. WORLD FRAME throughout.
 
 import { addBead } from "./power.ts";
-import { hullHit, troubleRoom } from "./damage.ts";
+import { danger, hullHit, troubleRoom } from "./damage.ts";
 import { HULL_REACH, hullDistance, toShip } from "./grid.ts";
 import { laneHalf, onRoute, routeAt } from "./route.ts";
 import { spawnPiece } from "./ferry.ts";
@@ -131,12 +131,13 @@ export function updateHazards(s: GameState, dt: number) {
   const ship = s.ship.pos;
   const me = onRoute(sys, ship.x, ship.y);
   const gaps = T.hazardGap[Math.min(2, s.stop.index) as 1 | 2] ?? T.hazardGap[2];
+  const quiet = s.map.nodes[s.stop.node]?.quiet ? T.quietGap : 1;
   if (sys.hazardNext <= 0) sys.hazardNext = T.hazardFirst;
   // (Calm system 1: nothing reaches the ship in its first minute.)
   const calm1 = s.stop.index === 1, calmWait = calm1 && s.stop.t < T.calmFirst - 5;
   while (!calmWait && sys.hazardNext < me.d + T.hazardAhead && sys.hazardNext < sys.route.length - T.hazardEnd) {
     if (sys.hazardNext > me.d + (calm1 ? 1200 : 700)) layField(s, sys, sys.hazardNext, me.lat);
-    sys.hazardNext += range(s, gaps[0], gaps[1]) / T.hazardCrew(s.crew.length);
+    sys.hazardNext += range(s, gaps[0], gaps[1]) * quiet / T.hazardCrew(s.crew.length);
   }
   const helm = s.things.find((t) => t.kind === "helm");
   for (const h of sys.hazards) {
@@ -183,7 +184,7 @@ export function updateHazards(s: GameState, dt: number) {
       // A hit: a dent, and maybe a fire, breach or short inside.
       h.gone = true;
       // (Never brutal: hazards alone can't dent the hull below a floor.)
-      const dmg = Math.max(0, Math.min(h.kind === "mines" ? T.hazardHit + 1 : T.hazardHit, s.ship.hull - s.ship.maxHull * T.hazardFloor));
+      const dmg = Math.max(0, Math.min((h.kind === "mines" ? T.hazardHit + 1 : T.hazardHit) * danger(s), s.ship.hull - s.ship.maxHull * T.hazardFloor));
       hullHit(s, q.x, q.y, dmg, "rock", h.kind === "mines" ? { fire: 1, short: 0.6, breach: 0.4 } : h.kind === "ice" ? { breach: 1, short: 0.3 }
         : h.kind === "meteor" ? { fire: 0.7, breach: 0.6 } : { breach: 0.6, fire: 0.4, short: 0.4 });
       s.events.push({ type: "hazardHit", id: h.id, kind: h.kind, x: h.x, y: h.y });

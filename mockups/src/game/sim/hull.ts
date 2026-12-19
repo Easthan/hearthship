@@ -399,6 +399,9 @@ export function attachModule(s: GameState, attachId: number, kind: ModuleKind, l
     box.x = c.x; box.y = c.y;
     s.boxes.push(box);
   }
+  // A bigger ship takes more: each room adds to the hull.
+  const tough = T.moduleHull * (twin ? 2 : 1);
+  s.ship.maxHull += tough; s.ship.hull += tough;
   s.events.push({ type: "moduleOn", module: mod.id, kind, side: first.side });
   if (twin) s.events.push({ type: "moduleOn", module: twin.id, kind, side: twin.side });
   return mod;
@@ -414,10 +417,20 @@ export function moduleBox(s: GameState, kind: ModuleKind, look: number, from: Bo
 
 /** Salvage: a module box lands on the delivery pad (kept for the next build break). */
 export function salvageModule(s: GameState, kind: ModuleKind, look: number) {
+  // (A kind the ship has room for; if it has no room at all it goes for scrap.)
+  if (!s.hull.attach.some((a) => a.ok && fitsKind(a, kind))) {
+    const open = s.hull.attach.find((a) => a.ok);
+    if (!open) {
+      s.ship.scrap += T.salvageScrap; s.log.scrapEarned += T.salvageScrap;
+      s.events.push({ type: "brokenUp", scrap: T.salvageScrap });
+      return;
+    }
+    kind = open.kinds ? open.kinds[0] : "deck";
+  }
   const b = moduleBox(s, kind, look, "kit");
   const onPad = s.boxes.filter((x) => x.carriedBy === null && x.state === "owned");
   s.boxes.push(b);
-  putOnPad([...onPad, b]);
+  putOnPad(s, [...onPad, b]);
   s.events.push({ type: "salvage", kind });
 }
 

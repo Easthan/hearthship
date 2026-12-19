@@ -59,7 +59,7 @@ export function newGame(o: NewGameOptions): GameState {
     core: { bank: [], sinceSurge: 0, autoAt: T.autoSurge, cap: T.coreCap },
     beads: [], surge: null, jump: { gauge: 0, target: 1, full: false }, devourer: { dist: 0, timeLeft: 0, total: 0, warning: false, warn: 0, clock: 0, clockTotal: 0 },
     stop: null, system: null, build: null, enemies: [], shots: [], flotsam: [], damage: [], passengers: [], moth: null,
-    map: { nodes: [], current: -1, visited: [] }, fork: null,
+    map: { nodes: [], current: -1, visited: [], stretches: 0 }, fork: null,
     director: { hotNow: 0, hotTarget: 2, trouble: 0, troubleCap: T.troubleCap(Math.max(1, o.crew.length)), choreIn: 4, nextIn: 0, passengersLeft: 0, rockIn: 0, flotsamIn: 0 },
     events: [],
     log: {

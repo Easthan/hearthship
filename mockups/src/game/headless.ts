@@ -184,6 +184,20 @@ const rate = (xs: boolean[]) => (xs.length ? xs.filter(Boolean).length / xs.leng
 
 /** Written by hand after reading the numbers (kept here so reruns keep it). */
 const NOTES = `
+- **Eight stretches (Ethan, 18 Dec: more short ones, not fewer long ones).** Calm, two forks, a port,
+  a fork, a quiet stretch, a fork, the second port, a fork, then the Moth's. Trouble rises with
+  the stretch (T.danger), by crew size too (T.dangerCrew); the quiet one and the ports are the
+  breathers. The lanes ahead never repeat the condition or set-piece you're in, and pirate lanes
+  pay 2 more scrap, nebulas 1.
+- **The longer run's economy.** Catches pay at most 4 scrap a stretch, the Scrap Magnet stops at 4 a
+  stretch, rooms are offered after stretches 1, 3, 4, 6 and 7 and beaten pirates leave one a third
+  of the time, so the ship grows over the run instead of filling up by the second port. Each room
+  adds 2 max hull; each break mends 4 and offers a repair (10 for 3 scrap, 20 at a port). Bots buy
+  only what they lack, so their scrap piles up late ("Scrap in hand"); people will spend more.
+- **Stops.** Long stalls were the ship caught in a pocket between two bodies, a round body in a
+  notch of a grown hull, a lane corner, or two crew head-on in a doorway: each now works itself
+  free. Waiting at the beacon with the gauge short is a slow holding circle. "Alongside a place" is
+  measured from the hull (it grows), mining from gun range and the derelict count as work.
 - **Critic v4: the ship never stops (§1).** Solid bodies deflect the ship round them, up the route
   and back toward the lane's middle; a bot pilot stalled for 3 s flies a short detour and leaves
   that goal for a while. The new "Ship stopped" column is the share of system time under 40 px/s,
@@ -249,7 +263,7 @@ export function report(results: RunResult[], runs: number, seconds: number): str
   const date = new Date().toISOString().slice(0, 10);
   L.push(`# Simulation report (rules v2)`, ``,
     `Generated ${date} by \`npm run sim\` (mockups/src/game/headless.ts): ${results.length} whole Sector 1 runs, ${runs} per crew config, seeds 1..${runs}, in ${seconds.toFixed(0)} s.`,
-    `Rules v2 (docs/redesign.md): each star system is a journey up a winding route to a jump beacon, with places beside it, hazards across it and the Devourer coming up behind; a small, generated ship you build up (and bolt modules onto) in build breaks. Sector 1 = system 1 (calm), system 2 (a choice), the port, then the Moth's system.`,
+    `Rules v2 (docs/redesign.md): each star system is a journey up a winding route to a jump beacon, with places beside it, hazards across it and the Devourer coming up behind; a small, generated ship you build up (and bolt modules onto) in build breaks. Sector 1 = eight stretches of about two minutes: system 1 (calm), 2 and 3 (forks), a port, 4, a quiet 5th, 6, the second port, 7, then 8, the Moth's (sim/map.ts).`,
     `Every crew member is a bot standing in for a player. Skill profiles are in src/game/bots.ts, every rule number in src/game/sim/tuning.ts. Run length is game time, build breaks and the fork included (bots build quickly; people will take longer).`, ``);
 
   // Headline.
@@ -275,7 +289,7 @@ export function report(results: RunResult[], runs: number, seconds: number): str
     `|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|`);
   const adults = results.filter((r) => !r.cfg.includes("toddler"));
   const sysAll = adults.flatMap((r) => r.systems);
-  const sysKey = (x: SystemLog) => (x.system === "boss" ? "3: the Moth's" : `${x.index}: ${x.system}`);
+  const sysKey = (x: SystemLog) => (x.system === "boss" ? `${x.index}: the Moth's` : `${x.index}: ${x.quiet ? "quiet " : ""}${x.system}`);
   const keys = [...new Set(sysAll.map(sysKey))].sort();
   for (const k of keys) {
     const ss = sysAll.filter((x) => sysKey(x) === k);
@@ -284,6 +298,29 @@ export function report(results: RunResult[], runs: number, seconds: number): str
     L.push(`| ${k} | ${ss.length} | ${f0(quantile(ss.map((x) => x.seconds), 0.5))} | ${pct(mean(ss.map((x) => x.flying / tot(x))))} | ${pct(mean(ss.map((x) => x.exploring / tot(x))))} | ${pct(mean(ss.map((x) => x.still / tot(x))))} | ${pct(stoppedShare(ss))} | ${f1(mean(ss.map((x) => x.places)))} | ${f1(mean(done))} | ${pct(rate(ss.map((x) => x.gaugeFull)))} | ${f0(quantile(ss.filter((x) => x.fullAt >= 0).map((x) => x.fullAt), 0.5))} | ${pct(quantile(ss.filter((x) => (x.fullProgress ?? -1) >= 0).map((x) => x.fullProgress!), 0.5))} | ${f0(quantile(ss.filter((x) => (x.fullWait ?? -1) >= 0).map((x) => x.fullWait!), 0.5))} | ${pct(rate(ss.map((x) => x.bitten)))} | ${f1(mean(ss.map((x) => x.hullLost)))} | ${f1(mean(ss.map((x) => x.scrap)))} |`);
   }
   L.push(``);
+
+  // The run's shape: how long it is, how the ship grows, where it hurts.
+  L.push(`## The run's shape`, ``,
+    `Run length in game minutes, a won run only: time in star systems, in build breaks (bots take about 15 s; people more like 45 s) and at the forks. "With people's breaks" counts every break as 45 s.`, ``,
+    `| Crew | Won runs | Won run, median min (10%–90%) | In systems | In breaks | With people's breaks |`, `|---|---|---|---|---|---|`);
+  for (const [id, rs] of by) {
+    const w = rs.filter((r) => r.won);
+    const sysM = (r: RunResult) => r.systems.reduce((a, x) => a + x.seconds, 0) / 60, brk = (r: RunResult) => r.buildSeconds.reduce((a, b) => a + b, 0) / 60;
+    const m = w.map((r) => r.minutes);
+    L.push(`| ${id} | ${w.length} | ${f1(quantile(m, 0.5))} (${f1(quantile(m, 0.1))}–${f1(quantile(m, 0.9))}) | ${f1(quantile(w.map(sysM), 0.5))} | ${f1(quantile(w.map(brk), 0.5))} | ${f1(quantile(w.map((r) => r.minutes - brk(r) + r.buildSeconds.length * 0.75), 0.5))} |`);
+  }
+  L.push(``, `By stretch (all crews except toddlers): how the ship stands on arrival, and what the stretch costs. Runs lost there = of the runs that reached it.`, ``,
+    `| Stretch | Played | Seconds, median | Hull on arrival | Max hull | Rooms and engines | Hull lost | Scrap in hand | Scrap won | Caught | Runs lost there |`, `|---|---|---|---|---|---|---|---|---|---|---|`);
+  for (const i of [...new Set(sysAll.map((x) => x.index))].sort((a, b) => a - b)) {
+    const ss = sysAll.filter((x) => x.index === i);
+    const lost = adults.filter((r) => !r.won && r.systems[r.systems.length - 1]?.index === i).length;
+    L.push(`| ${i}${ss[0].quiet ? " (quiet)" : ss[0].system === "boss" ? " (the Moth)" : ""} | ${ss.length} | ${f0(quantile(ss.map((x) => x.seconds), 0.5))} | ${pct(mean(ss.map((x) => (x.hullIn ?? 0) / Math.max(1, x.maxHull ?? 1))))} | ${f1(mean(ss.map((x) => x.maxHull ?? 0)))} | ${f1(mean(ss.map((x) => x.modules ?? 0)))} | ${f1(mean(ss.map((x) => x.hullLost)))} | ${f1(mean(ss.map((x) => x.scrapIn ?? 0)))} | ${f1(mean(ss.map((x) => x.scrap)))} | ${pct(rate(ss.map((x) => x.bitten)))} | ${pct(lost / ss.length)} |`);
+  }
+  {
+    let pairs = 0, same = 0;
+    for (const r of results) for (let i = 1; i < r.systems.length; i++) { pairs++; if (r.systems[i].condition === r.systems[i - 1].condition || r.systems[i].setpiece === r.systems[i - 1].setpiece) same++; }
+    L.push(``, `The same condition or set-piece twice running: ${same} of ${pairs} pairs of stretches.`, ``);
+  }
 
   // Places by kind: how often each is finished when it's there.
   const kinds = PLACE_KINDS.filter((k) => k !== "planet") as PlaceKind[];
@@ -295,7 +332,7 @@ export function report(results: RunResult[], runs: number, seconds: number): str
     const rs = adults.filter((r) => r.flavour === k);
     L.push(`| ${k} | ${rs.length} | ${pct(rate(rs.map((r) => r.won)))} | ${[...new Set(rs.map((r) => r.gear))].sort().join(", ")} |`);
   }
-  L.push(``, `| Condition (systems 1–2) | Played | Seconds, median | Caught | Hull lost | Cargo fed to the Core |`, `|---|---|---|---|---|---|`);
+  L.push(``, `| Condition (systems 1–7) | Played | Seconds, median | Caught | Hull lost | Cargo fed to the Core |`, `|---|---|---|---|---|---|`);
   const sys12 = sysAll.filter((x) => x.system !== "boss");
   for (const k of [...new Set(sys12.map((x) => x.condition))].sort()) {
     const ss = sys12.filter((x) => x.condition === k);
@@ -343,15 +380,15 @@ export function report(results: RunResult[], runs: number, seconds: number): str
 
   // Where runs are lost.
   const losses = results.filter((r) => !r.won);
-  L.push(`## Where runs are lost`, ``, `| Crew | Losses | System 1 | System 2 | Boss system: hull | Boss system: Devourer | Other |`, `|---|---|---|---|---|---|---|`);
+  const STAGES = [1, 2, 3, 4, 5, 6, 7];
+  L.push(`## Where runs are lost`, ``, `| Crew | Losses | ${STAGES.map((i) => `Stretch ${i}`).join(" | ")} | The Moth: hull | The Moth: Devourer | Other |`, `|---|---|${STAGES.map(() => "---").join("|")}|---|---|---|`);
   const lossRow = (name: string, ls: RunResult[]) => {
     const at = (r: RunResult) => r.systems[r.systems.length - 1];
-    const k1 = ls.filter((r) => at(r)?.index === 1 && at(r)?.system !== "boss").length;
-    const k2 = ls.filter((r) => at(r)?.index === 2 && at(r)?.system !== "boss").length;
+    const ks = STAGES.map((i) => ls.filter((r) => at(r)?.index === i && at(r)?.system !== "boss").length);
     const bh = ls.filter((r) => r.endedAt === "boss" && r.endReason === "hull").length;
     const bd = ls.filter((r) => r.endedAt === "boss" && r.endReason === "devourer").length;
     const d = Math.max(1, ls.length);
-    L.push(`| ${name} | ${ls.length} | ${pct(k1 / d)} | ${pct(k2 / d)} | ${pct(bh / d)} | ${pct(bd / d)} | ${pct((ls.length - k1 - k2 - bh - bd) / d)} |`);
+    L.push(`| ${name} | ${ls.length} | ${ks.map((k) => pct(k / d)).join(" | ")} | ${pct(bh / d)} | ${pct(bd / d)} | ${pct((ls.length - ks.reduce((a, b) => a + b, 0) - bh - bd) / d)} |`);
   };
   lossRow("all", losses);
   for (const [id, rs] of by) lossRow(id, rs.filter((r) => !r.won));
@@ -420,7 +457,7 @@ export function report(results: RunResult[], runs: number, seconds: number): str
   const allIdle = adults.flatMap((r) => r.longestIdle);
   const hotOk = rate(adults.flatMap((r) => r.hotSamples.map((h) => h <= r.crew)));
   const probOk = rate(adults.flatMap((r) => r.problemSamples.map((h) => h <= r.crew)));
-  const r2 = reach("2-normal"), w2 = win("2-normal");
+  const r2 = reach("2-normal");
   const hardOk = [2, 4, 6, 8].every((n) => win(`${n}-hard`) >= win(`${n}-normal`) - 0.05);
   const check = (ok: boolean) => (ok ? "✅" : "❌");
   const in_ = (x: number, lo: number, hi: number) => x >= lo && x <= hi;
@@ -429,19 +466,24 @@ export function report(results: RunResult[], runs: number, seconds: number): str
   const SIZES = [2, 4, 6, 8];
   const busyOf = (n: number) => mean(g(`${n}-normal`).flatMap((r) => r.busy));
   const idleOf = (n: number) => quantile(g(`${n}-normal`).flatMap((r) => r.longestIdle), 0.5);
-  const busyOk = SIZES.every((n) => busyOf(n) >= 0.8), idleOk = SIZES.every((n) => idleOf(n) <= 6);
-  const w8 = win("8-normal");
+  const busyOk = SIZES.every((n) => busyOf(n) >= 0.85), idleOk = SIZES.every((n) => idleOf(n) <= 6);
+  const wonMin = quantile(adults.filter((r) => r.won).map((r) => r.minutes), 0.5);
+  const stopOf = (id: string) => stoppedShare(g(id).flatMap((r) => r.systems));
+  const worst = (id: string) => { const ls = g(id).filter((r) => !r.won); const n = new Map<number, number>(); for (const r of ls) { const i = r.systems[r.systems.length - 1]?.index ?? 0; n.set(i, (n.get(i) ?? 0) + 1); } return ls.length ? Math.max(...n.values()) / ls.length : 0; };
+  const worstAll = (() => { const n = new Map<number, number>(); const ls = adults.filter((r) => !r.won); for (const r of ls) { const i = r.systems[r.systems.length - 1]?.index ?? 0; n.set(i, (n.get(i) ?? 0) + 1); } return Math.max(0, ...n.values()) / Math.max(1, ls.length); })();
   L.push(`## Against this pass's targets`, ``,
     `| Measure | Target | Now | |`, `|---|---|---|---|`,
-    `| Busy per crew member, Normal | ≥ 80% at every crew size | ${SIZES.map((n) => `${n}: ${pct(busyOf(n))}`).join("; ")} | ${check(busyOk)} |`,
+    `| Busy per crew member, Normal | ≥ 85% at every crew size | ${SIZES.map((n) => `${n}: ${pct(busyOf(n))}`).join("; ")} | ${check(busyOk)} |`,
     `| Longest idle stretch, Normal (median over crew-runs) | ≤ 6 s at every crew size | ${SIZES.map((n) => `${n}: ${f1(idleOf(n))} s`).join("; ")} | ${check(idleOk)} |`,
     `| Problems at once ≤ crew size | 95% of the time | ${pct(probOk)} | ${check(probOk >= 0.95)} |`,
-    `| 2 Normal reach the boss | 75% or more | ${pct(r2)} | ${check(r2 >= 0.75)} |`,
-    `| 2 Normal win | 45–60% | ${pct(w2)} | ${check(in_(w2, 0.45, 0.6))} |`,
-    `| 2 Easy win | 20–30% | ${pct(win("2-easy"))} | ${check(in_(win("2-easy"), 0.2, 0.3))} |`,
-    `| 8 Normal win | 55–65% | ${pct(w8)} | ${check(in_(w8, 0.55, 0.65))} |`,
+    `| Normal win | 55–75% at 2, 4, 6, 8 | ${SIZES.map((n) => `${n}: ${pct(win(`${n}-normal`))}`).join("; ")} | ${check(SIZES.every((n) => in_(win(`${n}-normal`), 0.545, 0.755)))} |`,
+    `| 2 Easy win | 25% or more | ${pct(win("2-easy"))} | ${check(win("2-easy") >= 0.25)} |`,
+    `| A won run (with bots' build breaks) | 15–20 min | median ${f1(wonMin)} min | ${check(in_(wonMin, 15, 20))} |`,
+    `| Ship stopped | under 3% of system time | 2-easy: ${pct(stopOf("2-easy"))}; ${SIZES.map((n) => `${n}: ${pct(stopOf(`${n}-normal`))}`).join("; ")} | ${check(["2-easy", ...SIZES.map((n) => `${n}-normal`)].every((id) => stopOf(id) < 0.03))} |`,
+    `| Losses spread | no stretch over 60% of them | worst, all crews: ${pct(worstAll)}; ${SIZES.map((n) => `${n}: ${pct(worst(`${n}-normal`))}`).join("; ")} | ${check(worstAll <= 0.6)} |`,
+    `| 2 Normal reach the Moth | – | ${pct(r2)} | |`,
     `| Hard doesn't lose to Normal | Hard win ≥ Normal − 5 pts at 2, 4, 6, 8 | ${SIZES.map((n) => `${n}: ${pct(win(`${n}-hard`))} vs ${pct(win(`${n}-normal`))}`).join("; ")} | ${check(hardOk)} |`,
-    `| The Devourer catches you (systems 1–2) | now and then, not every time | ${pct(caught)} of systems | ${check(caught > 0.03 && caught < 0.35)} |`,
+    `| The Devourer catches you (systems 1–7) | now and then, not every time | ${pct(caught)} of systems | ${check(caught > 0.03 && caught < 0.35)} |`,
     `| System length | about 2 min | median ${f0(quantile(sysS, 0.5))} s | ${check(in_(quantile(sysS, 0.5), 90, 150))} |`,
     `| Hot things + problems ≤ crew size | most of the time | ${pct(hotOk)} | |`,
     `| Busy, all crews (excl. toddlers) | – | ${pct(busyAll)}; ${pct(rate(allIdle.map((x) => x > 6)))} of crew-runs have an idle stretch over 6 s | |`,

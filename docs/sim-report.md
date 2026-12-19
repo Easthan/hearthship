@@ -1,27 +1,27 @@
 # Simulation report (rules v2)
 
-Generated 2026-12-19 by `npm run sim` (mockups/src/game/headless.ts): 2800 whole Sector 1 runs, 200 per crew config, seeds 1..200, in 1092 s.
-Rules v2 (docs/redesign.md): each star system is a journey up a winding route to a jump beacon, with places beside it, hazards across it and the Devourer coming up behind; a small, generated ship you build up (and bolt modules onto) in build breaks. Sector 1 = system 1 (calm), system 2 (a choice), the port, then the Moth's system.
+Generated 2026-12-19 by `npm run sim` (mockups/src/game/headless.ts): 1400 whole Sector 1 runs, 100 per crew config, seeds 1..100, in 1706 s.
+Rules v2 (docs/redesign.md): each star system is a journey up a winding route to a jump beacon, with places beside it, hazards across it and the Devourer coming up behind; a small, generated ship you build up (and bolt modules onto) in build breaks. Sector 1 = eight stretches of about two minutes: system 1 (calm), 2 and 3 (forks), a port, 4, a quiet 5th, 6, the second port, 7, then 8, the Moth's (sim/map.ts).
 Every crew member is a bot standing in for a player. Skill profiles are in src/game/bots.ts, every rule number in src/game/sim/tuning.ts. Run length is game time, build breaks and the fork included (bots build quickly; people will take longer).
 
 ## Headline by crew
 
 | Crew | Runs | Reach boss | Win | Win if reached | Run, median min | System, median s | Boss system, median s | Devourer caught you / run | Places done / system | Ship stopped | Busy | Longest idle, median | Crew-runs with an idle > 6 s | Idle > 6 s / crew member / run | Hot ≤ crew | Problems ≤ crew |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 2-easy | 200 | 99% | 33% | 33% | 6.5 | 95 | 91 | 0.3 | 2.4 | 6% | 96% | 1.3 s | 5% | 0.1 | 15% | 100% |
-| 2-normal | 200 | 100% | 78% | 78% | 5.6 | 81 | 83 | 0.2 | 2.5 | 4% | 97% | 1.1 s | 3% | 0.0 | 14% | 100% |
-| 2-hard | 200 | 100% | 74% | 74% | 5.6 | 78 | 80 | 0.2 | 2.5 | 3% | 97% | 1.0 s | 2% | 0.0 | 14% | 100% |
-| 4-easy | 200 | 91% | 44% | 48% | 6.0 | 97 | 83 | 0.3 | 2.8 | 3% | 94% | 2.7 s | 10% | 0.1 | 45% | 100% |
-| 4-normal | 200 | 93% | 84% | 90% | 5.5 | 88 | 72 | 0.2 | 2.9 | 1% | 95% | 2.0 s | 10% | 0.1 | 44% | 100% |
-| 4-hard | 200 | 92% | 81% | 88% | 5.5 | 88 | 76 | 0.3 | 2.8 | 1% | 96% | 1.8 s | 8% | 0.1 | 44% | 100% |
-| 6-easy | 200 | 65% | 32% | 49% | 4.7 | 83 | 73 | 0.2 | 2.5 | 1% | 96% | 1.8 s | 7% | 0.1 | 44% | 100% |
-| 6-normal | 200 | 83% | 71% | 85% | 4.8 | 79 | 65 | 0.2 | 2.6 | 0% | 96% | 1.7 s | 12% | 0.2 | 46% | 100% |
-| 6-hard | 200 | 74% | 69% | 93% | 4.6 | 77 | 67 | 0.2 | 2.6 | 0% | 96% | 1.5 s | 9% | 0.1 | 47% | 100% |
-| 8-easy | 200 | 54% | 28% | 51% | 4.5 | 86 | 81 | 0.2 | 2.7 | 1% | 93% | 3.0 s | 16% | 0.2 | 51% | 100% |
-| 8-normal | 200 | 79% | 67% | 85% | 4.9 | 81 | 71 | 0.2 | 2.8 | 0% | 93% | 3.2 s | 25% | 0.3 | 54% | 100% |
-| 8-hard | 200 | 78% | 72% | 92% | 4.9 | 83 | 70 | 0.3 | 2.8 | 0% | 93% | 3.0 s | 25% | 0.4 | 53% | 100% |
-| 2-toddler | 200 | 86% | 3% | 3% | 7.1 | 135 | 78 | 0.8 | 1.8 | 12% | 85% | 3.8 s | 8% | 0.1 | 30% | 100% |
-| normal+toddler | 200 | 96% | 13% | 13% | 7.5 | 123 | 106 | 0.7 | 2.2 | 8% | 92% | 2.9 s | 7% | 0.1 | 20% | 100% |
+| 2-easy | 100 | 59% | 30% | 51% | 17.4 | 117 | 90 | 0.6 | 2.5 | 2% | 96% | 1.5 s | 6% | 0.1 | 8% | 100% |
+| 2-normal | 100 | 81% | 73% | 90% | 14.9 | 95 | 73 | 0.4 | 2.5 | 1% | 97% | 1.4 s | 6% | 0.1 | 9% | 100% |
+| 2-hard | 100 | 78% | 71% | 91% | 15.0 | 91 | 75 | 0.3 | 2.5 | 1% | 97% | 1.5 s | 3% | 0.0 | 7% | 100% |
+| 4-easy | 100 | 46% | 32% | 70% | 15.9 | 112 | 76 | 0.6 | 2.9 | 1% | 95% | 3.4 s | 25% | 0.4 | 29% | 100% |
+| 4-normal | 100 | 70% | 68% | 97% | 14.6 | 97 | 65 | 0.5 | 2.9 | 0% | 95% | 3.2 s | 26% | 0.4 | 29% | 100% |
+| 4-hard | 100 | 81% | 81% | 100% | 15.0 | 97 | 64 | 0.5 | 2.7 | 1% | 96% | 2.7 s | 14% | 0.2 | 27% | 100% |
+| 6-easy | 100 | 21% | 12% | 57% | 11.4 | 98 | 67 | 0.4 | 2.5 | 0% | 96% | 1.9 s | 10% | 0.1 | 24% | 100% |
+| 6-normal | 100 | 64% | 60% | 94% | 14.3 | 90 | 67 | 0.5 | 2.7 | 0% | 96% | 2.8 s | 22% | 0.3 | 26% | 100% |
+| 6-hard | 100 | 70% | 65% | 93% | 14.2 | 92 | 62 | 0.4 | 2.7 | 0% | 96% | 2.4 s | 20% | 0.3 | 24% | 100% |
+| 8-easy | 100 | 16% | 14% | 88% | 9.2 | 97 | 73 | 0.3 | 2.7 | 0% | 94% | 3.6 s | 25% | 0.4 | 31% | 100% |
+| 8-normal | 100 | 69% | 64% | 93% | 14.7 | 92 | 67 | 0.4 | 2.9 | 0% | 94% | 5.1 s | 44% | 0.9 | 33% | 100% |
+| 8-hard | 100 | 76% | 76% | 100% | 14.6 | 91 | 64 | 0.4 | 2.8 | 0% | 94% | 4.7 s | 38% | 0.7 | 32% | 100% |
+| 2-toddler | 100 | 17% | 0% | 0% | 13.1 | 170 | 87 | 1.8 | 2.0 | 3% | 86% | 4.6 s | 16% | 0.2 | 24% | 100% |
+| normal+toddler | 100 | 32% | 8% | 25% | 16.1 | 148 | 107 | 1.4 | 2.4 | 3% | 92% | 3.1 s | 11% | 0.1 | 14% | 100% |
 
 ## Systems: time, places, the Devourer
 
@@ -29,11 +29,61 @@ Per system played (all crews except toddlers). Flying = moving between places; e
 
 | System | Played | Seconds, median | Flying | Exploring | Still | Stopped | Places there | Places done | Gauge filled | Filled at, median s | Route done when full, median | Full → jump, median s | Caught | Hull lost | Scrap |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 1: calm | 2400 | 84 | 41% | 50% | 8% | 1% | 6.7 | 2.9 | 91% | 65 | 81% | 15 | 10% | 1.4 | 8.5 |
-| 2: calm | 792 | 85 | 42% | 47% | 10% | 2% | 7.2 | 2.8 | 78% | 71 | 78% | 16 | 14% | 14.9 | 7.8 |
-| 2: nebula | 697 | 83 | 37% | 55% | 8% | 1% | 7.4 | 2.8 | 85% | 67 | 77% | 16 | 9% | 13.1 | 8.5 |
-| 2: pirate | 911 | 86 | 49% | 40% | 12% | 3% | 7.0 | 2.7 | 73% | 73 | 79% | 15 | 13% | 16.8 | 7.4 |
-| 3: the Moth's | 2011 | 77 | 49% | 43% | 7% | 2% | 4.8 | 2.2 | 0% | – | – | – | 2% | 13.0 | 2.3 |
+| 1: calm | 1200 | 84 | 34% | 65% | 1% | 0% | 6.4 | 2.9 | 93% | 65 | 74% | 18 | 7% | 1.3 | 11.0 |
+| 2: calm | 431 | 97 | 33% | 65% | 2% | 1% | 7.2 | 2.8 | 94% | 73 | 70% | 20 | 7% | 14.0 | 11.3 |
+| 2: nebula | 308 | 96 | 31% | 68% | 1% | 0% | 7.1 | 3.0 | 94% | 75 | 74% | 21 | 6% | 13.3 | 12.8 |
+| 2: pirate | 461 | 99 | 33% | 65% | 2% | 1% | 6.9 | 2.9 | 93% | 78 | 72% | 18 | 6% | 16.5 | 13.5 |
+| 3: calm | 359 | 95 | 32% | 66% | 2% | 0% | 7.4 | 3.0 | 90% | 73 | 69% | 22 | 6% | 15.0 | 11.5 |
+| 3: nebula | 299 | 92 | 31% | 67% | 2% | 0% | 7.2 | 2.8 | 90% | 72 | 72% | 20 | 6% | 13.8 | 12.2 |
+| 3: pirate | 516 | 98 | 33% | 65% | 2% | 1% | 6.9 | 2.7 | 87% | 78 | 72% | 20 | 6% | 18.5 | 12.0 |
+| 4: calm | 262 | 102 | 36% | 61% | 2% | 1% | 7.0 | 2.6 | 89% | 78 | 67% | 22 | 10% | 19.3 | 11.1 |
+| 4: nebula | 347 | 103 | 34% | 64% | 2% | 0% | 6.9 | 2.7 | 93% | 76 | 70% | 22 | 6% | 16.7 | 12.3 |
+| 4: pirate | 446 | 106 | 38% | 59% | 3% | 1% | 6.9 | 2.5 | 86% | 82 | 71% | 20 | 8% | 21.5 | 12.4 |
+| 5: quiet calm | 467 | 96 | 35% | 63% | 2% | 1% | 6.8 | 2.6 | 94% | 70 | 67% | 21 | 7% | 9.2 | 11.0 |
+| 5: quiet nebula | 509 | 89 | 32% | 66% | 1% | 1% | 6.6 | 2.7 | 95% | 63 | 67% | 21 | 6% | 7.5 | 11.4 |
+| 6: calm | 254 | 105 | 38% | 59% | 3% | 1% | 6.8 | 2.6 | 86% | 84 | 70% | 20 | 10% | 20.3 | 11.3 |
+| 6: nebula | 280 | 102 | 36% | 62% | 2% | 1% | 6.8 | 2.6 | 86% | 77 | 73% | 21 | 8% | 18.7 | 12.5 |
+| 6: pirate | 417 | 105 | 37% | 60% | 3% | 1% | 6.9 | 2.5 | 82% | 84 | 74% | 19 | 7% | 22.8 | 12.9 |
+| 7: calm | 232 | 108 | 37% | 61% | 2% | 0% | 7.5 | 2.9 | 88% | 88 | 71% | 21 | 6% | 20.8 | 11.8 |
+| 7: nebula | 202 | 107 | 35% | 62% | 2% | 2% | 7.2 | 3.0 | 89% | 85 | 74% | 21 | 7% | 19.7 | 13.0 |
+| 7: pirate | 400 | 106 | 38% | 60% | 3% | 1% | 7.0 | 2.6 | 83% | 84 | 71% | 20 | 8% | 23.7 | 12.5 |
+| 8: the Moth's | 731 | 69 | 34% | 64% | 2% | 1% | 4.7 | 1.8 | 0% | – | – | – | 1% | 10.4 | 4.6 |
+
+## The run's shape
+
+Run length in game minutes, a won run only: time in star systems, in build breaks (bots take about 15 s; people more like 45 s) and at the forks. "With people's breaks" counts every break as 45 s.
+
+| Crew | Won runs | Won run, median min (10%–90%) | In systems | In breaks | With people's breaks |
+|---|---|---|---|---|---|
+| 2-easy | 30 | 18.5 (15.5–22.4) | 15.5 | 1.5 | 22.9 |
+| 2-normal | 73 | 15.5 (13.2–18.5) | 12.5 | 1.4 | 19.8 |
+| 2-hard | 71 | 15.3 (13.2–18.4) | 12.5 | 1.4 | 19.8 |
+| 4-easy | 32 | 17.7 (15.9–20.4) | 14.9 | 1.4 | 22.2 |
+| 4-normal | 68 | 15.5 (13.3–18.2) | 12.3 | 1.3 | 19.7 |
+| 4-hard | 81 | 15.4 (13.5–18.5) | 12.6 | 1.3 | 20.0 |
+| 6-easy | 12 | 15.3 (13.0–18.2) | 12.8 | 1.3 | 20.2 |
+| 6-normal | 60 | 15.0 (13.2–17.4) | 12.4 | 1.3 | 19.8 |
+| 6-hard | 65 | 14.7 (12.7–17.6) | 12.1 | 1.3 | 19.4 |
+| 8-easy | 14 | 15.8 (15.1–17.9) | 13.0 | 1.3 | 20.4 |
+| 8-normal | 64 | 15.3 (12.8–18.0) | 12.3 | 1.3 | 19.7 |
+| 8-hard | 76 | 15.0 (12.9–17.9) | 12.4 | 1.3 | 19.7 |
+| 2-toddler | 0 | – (–––) | – | – | – |
+| normal+toddler | 8 | 21.2 (19.5–24.4) | 18.1 | 1.6 | 25.4 |
+
+By stretch (all crews except toddlers): how the ship stands on arrival, and what the stretch costs. Runs lost there = of the runs that reached it.
+
+| Stretch | Played | Seconds, median | Hull on arrival | Max hull | Rooms and engines | Hull lost | Scrap in hand | Scrap won | Caught | Runs lost there |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 1200 | 84 | 100% | 26.0 | 0.0 | 1.3 | 0.2 | 11.0 | 7% | 0% |
+| 2 | 1200 | 97 | 99% | 30.1 | 2.1 | 14.8 | 5.2 | 12.5 | 6% | 2% |
+| 3 | 1174 | 96 | 92% | 30.7 | 2.4 | 16.2 | 14.0 | 11.9 | 6% | 10% |
+| 4 | 1055 | 104 | 98% | 33.4 | 3.7 | 19.4 | 21.1 | 12.0 | 8% | 7% |
+| 5 (quiet) | 976 | 93 | 85% | 34.8 | 4.4 | 8.3 | 30.6 | 11.2 | 6% | 3% |
+| 6 | 951 | 104 | 93% | 34.9 | 4.4 | 20.9 | 42.1 | 12.4 | 8% | 12% |
+| 7 | 834 | 107 | 96% | 35.1 | 4.5 | 21.9 | 56.1 | 12.4 | 7% | 12% |
+| 8 (the Moth) | 731 | 69 | 79% | 35.1 | 4.5 | 10.4 | 70.4 | 4.6 | 1% | 12% |
+
+The same condition or set-piece twice running: 0 of 7734 pairs of stretches.
 
 ## Run variety: flavours, conditions, set-pieces
 
@@ -41,65 +91,65 @@ Each run deals a flavour (its biome order, common and rare places, the condition
 
 | Flavour | Runs | Win | Starting gear seen |
 |---|---|---|---|
-| boneyard | 468 | 61% | hauler, tinker |
-| frontier | 276 | 60% | cozy, gunner, hauler, scout, tinker, trader |
-| raiderreach | 456 | 63% | gunner, tinker |
-| squalls | 396 | 60% | gunner, scout |
-| tradelanes | 420 | 61% | cozy, trader |
-| wilds | 384 | 58% | cozy, scout |
+| boneyard | 264 | 48% | hauler, tinker |
+| frontier | 156 | 54% | cozy, gunner, hauler, scout, tinker, trader |
+| raiderreach | 288 | 46% | gunner, tinker |
+| squalls | 168 | 61% | gunner, scout |
+| tradelanes | 144 | 59% | cozy, trader |
+| wilds | 180 | 63% | cozy, scout |
 
-| Condition (systems 1–2) | Played | Seconds, median | Caught | Hull lost | Cargo fed to the Core |
+| Condition (systems 1–7) | Played | Seconds, median | Caught | Hull lost | Cargo fed to the Core |
 |---|---|---|---|---|---|
-| clear | 441 | 88 | 9% | 7.8 | 54.3 |
-| convoy | 639 | 87 | 8% | 5.2 | 82.8 |
-| graveyard | 875 | 77 | 9% | 2.4 | 97.3 |
-| ionStorm | 600 | 79 | 14% | 6.2 | 47.2 |
-| meteors | 694 | 83 | 11% | 16.0 | 56.9 |
-| pirates | 699 | 86 | 12% | 17.3 | 52.8 |
-| whales | 852 | 88 | 14% | 4.7 | 54.4 |
+| clear | 796 | 102 | 7% | 13.7 | 70.6 |
+| convoy | 977 | 96 | 6% | 12.9 | 100.8 |
+| graveyard | 1534 | 87 | 8% | 10.6 | 113.6 |
+| ionStorm | 832 | 92 | 4% | 11.5 | 63.6 |
+| meteors | 1099 | 102 | 7% | 18.8 | 74.6 |
+| pirates | 1097 | 105 | 8% | 20.3 | 71.1 |
+| whales | 1055 | 97 | 8% | 12.0 | 67.9 |
 
 The trouble budget: hull hits per crew member per minute (mean over systems), Normal crews; and hull lost per system, all crews (excl. toddlers). Conditions are system 2 on; system 1 (calm, any condition) and the Moth's system have their own rows.
 
 | Condition | 2 | 4 | 6 | 8 | Hull lost / system |
 |---|---|---|---|---|---|
-| system 1 | 0.1 | 0.1 | 0.1 | 0.0 | 1.4 |
-| clear | 1.5 | 1.2 | 1.1 | 1.0 | 13.8 |
-| convoy | 1.3 | 1.0 | 1.5 | 0.9 | 13.2 |
-| graveyard | 1.5 | 1.3 | 1.7 | 1.3 | 13.8 |
-| ionStorm | 1.6 | 1.4 | 1.7 | 1.1 | 13.6 |
-| meteors | 1.9 | 1.2 | 1.6 | 1.1 | 16.0 |
-| pirates | 1.7 | 1.6 | 1.4 | 1.3 | 17.3 |
-| whales | 1.2 | 0.9 | 1.2 | 0.7 | 11.8 |
-| the Moth's | 1.9 | 0.6 | 0.6 | 0.3 | 13.0 |
+| system 1 | 0.1 | 0.1 | 0.1 | 0.0 | 1.3 |
+| clear | 1.6 | 1.3 | 1.5 | 1.0 | 16.4 |
+| convoy | 1.5 | 1.5 | 1.5 | 1.0 | 16.0 |
+| graveyard | 1.6 | 1.5 | 1.5 | 1.1 | 15.1 |
+| ionStorm | 1.5 | 1.4 | 1.3 | 1.0 | 14.5 |
+| meteors | 2.1 | 1.6 | 1.5 | 1.3 | 18.8 |
+| pirates | 2.1 | 1.7 | 1.7 | 1.4 | 20.3 |
+| whales | 1.4 | 1.1 | 1.3 | 0.7 | 14.1 |
+| the Moth's | 2.1 | 0.5 | 0.6 | 0.3 | 10.4 |
 
-System 1 (calm): hull lost 1.4 per system on average; 31% of them lose any; 4% take a hit in their first minute.
+System 1 (calm): hull lost 1.3 per system on average; 34% of them lose any; 4% take a hit in their first minute.
 
 | Set-piece | Played | Done (derelict emptied, leviathan's song sung, canyon/island flown) | Seconds, median | Caught |
 |---|---|---|---|---|
-| canyon | 1339 | 79% | 82 | 17% |
-| derelict | 1323 | 48% | 81 | 2% |
-| island | 1179 | 75% | 89 | 20% |
-| leviathan | 959 | 63% | 82 | 4% |
-| moth | 2011 | – | 77 | 2% |
+| canyon | 1996 | 84% | 98 | 12% |
+| derelict | 1944 | 46% | 94 | 2% |
+| island | 1820 | 88% | 101 | 10% |
+| leviathan | 1630 | 65% | 94 | 3% |
+| moth | 731 | – | 69 | 1% |
 
 Work from outside and the ship's own parts, per run: drifts of loose pieces across the route, pieces reeled in on a hatch's grapple, cargo crates aboard and fed to the Core, passengers hungry again, meteors, raider patrols, derelicts emptied.
 
 | Crew | drift | reel | cargoAboard | fed | hungry | meteor | patrol | derelictDone |
 |---|---|---|---|---|---|---|---|---|
-| 2-easy | 43.5 | 71.0 | 37.2 | 36.9 | 0.1 | 1.7 | 0.2 | 0.1 |
-| 2-normal | 38.9 | 81.5 | 45.9 | 45.6 | 0.1 | 1.2 | 0.2 | 0.2 |
-| 2-hard | 39.0 | 74.2 | 45.0 | 44.8 | 0.1 | 1.4 | 0.2 | 0.2 |
-| 4-easy | 85.6 | 211.1 | 128.7 | 126.6 | 0.9 | 2.7 | 0.3 | 0.3 |
-| 4-normal | 82.0 | 235.4 | 149.4 | 146.4 | 0.7 | 2.5 | 0.3 | 0.3 |
-| 4-hard | 81.3 | 229.5 | 148.8 | 145.3 | 0.8 | 2.8 | 0.3 | 0.3 |
-| 6-easy | 118.4 | 352.9 | 197.0 | 192.3 | 0.3 | 1.9 | 0.3 | 0.2 |
-| 6-normal | 125.4 | 406.5 | 233.2 | 226.6 | 0.4 | 2.3 | 0.2 | 0.3 |
-| 6-hard | 121.4 | 395.6 | 219.2 | 212.8 | 0.4 | 2.3 | 0.2 | 0.3 |
-| 8-easy | 134.5 | 403.8 | 270.6 | 263.8 | 0.6 | 2.5 | 0.3 | 0.2 |
-| 8-normal | 148.3 | 529.5 | 322.4 | 312.9 | 0.7 | 3.3 | 0.3 | 0.3 |
-| 8-hard | 146.0 | 527.3 | 327.5 | 318.0 | 0.6 | 3.2 | 0.3 | 0.3 |
-| 2-toddler | 47.3 | 61.2 | 27.4 | 27.4 | 0.1 | 1.6 | 0.2 | 0.0 |
-| normal+toddler | 49.3 | 56.9 | 27.6 | 27.5 | 0.1 | 1.6 | 0.2 | 0.1 |
+| 2-easy | 144.4 | 184.6 | 106.5 | 106.1 | 0.4 | 5.9 | 0.9 | 0.3 |
+| 2-normal | 137.5 | 220.5 | 142.2 | 141.9 | 0.2 | 5.7 | 0.9 | 0.5 |
+| 2-hard | 135.9 | 230.4 | 152.5 | 152.0 | 0.1 | 5.0 | 0.9 | 0.6 |
+| 4-easy | 243.4 | 500.6 | 349.1 | 344.3 | 1.6 | 8.2 | 1.1 | 0.6 |
+| 4-normal | 255.2 | 681.4 | 446.5 | 437.6 | 1.7 | 8.4 | 0.9 | 0.9 |
+| 4-hard | 270.3 | 678.4 | 474.7 | 464.5 | 1.8 | 8.5 | 1.2 | 1.1 |
+| 6-easy | 316.0 | 768.1 | 504.0 | 492.7 | 0.5 | 6.5 | 0.7 | 0.4 |
+| 6-normal | 425.3 | 1293.9 | 784.4 | 765.4 | 0.9 | 7.2 | 1.2 | 0.9 |
+| 6-hard | 422.9 | 1271.6 | 794.6 | 773.7 | 0.9 | 7.6 | 1.1 | 0.9 |
+| 8-easy | 330.4 | 821.6 | 631.3 | 616.1 | 1.6 | 6.3 | 0.8 | 0.5 |
+| 8-normal | 500.7 | 1623.5 | 1093.3 | 1064.2 | 2.1 | 10.7 | 1.0 | 1.1 |
+| 8-hard | 503.6 | 1633.5 | 1105.8 | 1075.2 | 2.0 | 10.8 | 1.2 | 1.1 |
+| 2-toddler | 119.3 | 129.5 | 62.1 | 62.0 | 0.2 | 4.8 | 0.6 | 0.0 |
+| normal+toddler | 135.1 | 126.5 | 61.9 | 61.7 | 0.2 | 5.9 | 0.7 | 0.1 |
 
 ## Places finished, by kind (share of those there; all crews except toddlers)
 
@@ -107,43 +157,43 @@ Done / present over every system played. The row "there" is how many of each a s
 
 | Crew | cloud | rock | pod | trader | comet | whale | pirates | nebula | all |
 |---|---|---|---|---|---|---|---|---|---|
-| 2-easy | 73% | 5% | 10% | 10% | 88% | 23% | 14% | 43% | 38% |
-| 2-normal | 79% | 4% | 13% | 20% | 85% | 24% | 8% | 36% | 40% |
-| 2-hard | 80% | 3% | 12% | 14% | 86% | 25% | 11% | 41% | 40% |
-| 4-easy | 83% | 17% | 14% | 27% | 85% | 20% | 48% | 50% | 45% |
-| 4-normal | 87% | 19% | 16% | 29% | 78% | 24% | 47% | 43% | 46% |
-| 4-hard | 85% | 16% | 17% | 26% | 76% | 22% | 51% | 45% | 45% |
-| 6-easy | 83% | 8% | 13% | 23% | 64% | 23% | 17% | 39% | 39% |
-| 6-normal | 86% | 10% | 17% | 25% | 65% | 24% | 29% | 36% | 42% |
-| 6-hard | 86% | 9% | 17% | 21% | 66% | 20% | 24% | 47% | 41% |
-| 8-easy | 83% | 22% | 15% | 36% | 53% | 25% | 32% | 37% | 42% |
-| 8-normal | 83% | 24% | 20% | 39% | 57% | 23% | 49% | 40% | 44% |
-| 8-hard | 85% | 26% | 19% | 39% | 57% | 22% | 46% | 47% | 45% |
-| there | 1.5 | 0.7 | 1.0 | 0.4 | 0.7 | 1.3 | 0.4 | 0.3 | 6.3 |
+| 2-easy | 75% | 3% | 7% | 21% | 85% | 27% | 8% | 43% | 37% |
+| 2-normal | 81% | 2% | 9% | 15% | 79% | 28% | 5% | 38% | 37% |
+| 2-hard | 83% | 1% | 10% | 18% | 80% | 27% | 3% | 34% | 38% |
+| 4-easy | 85% | 10% | 12% | 20% | 77% | 30% | 26% | 46% | 42% |
+| 4-normal | 89% | 10% | 16% | 21% | 68% | 31% | 31% | 40% | 43% |
+| 4-hard | 87% | 7% | 12% | 24% | 72% | 29% | 26% | 38% | 41% |
+| 6-easy | 85% | 8% | 8% | 20% | 53% | 29% | 10% | 39% | 37% |
+| 6-normal | 86% | 11% | 14% | 23% | 55% | 29% | 18% | 37% | 40% |
+| 6-hard | 87% | 10% | 14% | 26% | 55% | 29% | 16% | 32% | 40% |
+| 8-easy | 84% | 16% | 10% | 23% | 50% | 31% | 28% | 34% | 40% |
+| 8-normal | 88% | 18% | 14% | 29% | 50% | 31% | 37% | 37% | 43% |
+| 8-hard | 87% | 15% | 14% | 34% | 51% | 30% | 36% | 35% | 42% |
+| there | 1.5 | 0.7 | 0.9 | 0.5 | 0.7 | 1.2 | 0.7 | 0.5 | 6.7 |
 
 ## Where runs are lost
 
-| Crew | Losses | System 1 | System 2 | Boss system: hull | Boss system: Devourer | Other |
-|---|---|---|---|---|---|---|
-| all | 1312 | 0% | 32% | 65% | 2% | 0% |
-| 2-easy | 135 | 0% | 1% | 96% | 3% | 0% |
-| 2-normal | 45 | 0% | 2% | 98% | 0% | 0% |
-| 2-hard | 52 | 0% | 0% | 98% | 2% | 0% |
-| 4-easy | 112 | 0% | 16% | 82% | 2% | 0% |
-| 4-normal | 32 | 0% | 44% | 56% | 0% | 0% |
-| 4-hard | 39 | 0% | 44% | 54% | 3% | 0% |
-| 6-easy | 137 | 0% | 52% | 47% | 1% | 0% |
-| 6-normal | 59 | 0% | 58% | 42% | 0% | 0% |
-| 6-hard | 62 | 0% | 84% | 16% | 0% | 0% |
-| 8-easy | 145 | 0% | 64% | 35% | 1% | 0% |
-| 8-normal | 67 | 0% | 64% | 33% | 3% | 0% |
-| 8-hard | 57 | 0% | 77% | 16% | 7% | 0% |
-| 2-toddler | 195 | 0% | 14% | 85% | 1% | 0% |
-| normal+toddler | 175 | 0% | 5% | 87% | 8% | 0% |
+| Crew | Losses | Stretch 1 | Stretch 2 | Stretch 3 | Stretch 4 | Stretch 5 | Stretch 6 | Stretch 7 | The Moth: hull | The Moth: Devourer | Other |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| all | 746 | 0% | 6% | 22% | 16% | 4% | 21% | 15% | 16% | 1% | 0% |
+| 2-easy | 70 | 0% | 3% | 13% | 17% | 0% | 14% | 11% | 40% | 1% | 0% |
+| 2-normal | 27 | 0% | 0% | 7% | 22% | 0% | 26% | 15% | 30% | 0% | 0% |
+| 2-hard | 29 | 0% | 0% | 24% | 17% | 0% | 14% | 21% | 24% | 0% | 0% |
+| 4-easy | 68 | 0% | 3% | 26% | 13% | 1% | 18% | 18% | 19% | 1% | 0% |
+| 4-normal | 32 | 0% | 3% | 13% | 16% | 0% | 34% | 28% | 6% | 0% | 0% |
+| 4-hard | 19 | 0% | 5% | 11% | 16% | 0% | 32% | 37% | 0% | 0% | 0% |
+| 6-easy | 88 | 0% | 8% | 30% | 9% | 8% | 15% | 20% | 10% | 0% | 0% |
+| 6-normal | 40 | 0% | 0% | 8% | 18% | 8% | 30% | 28% | 10% | 0% | 0% |
+| 6-hard | 35 | 0% | 3% | 17% | 14% | 9% | 23% | 20% | 14% | 0% | 0% |
+| 8-easy | 86 | 0% | 13% | 34% | 13% | 8% | 23% | 7% | 2% | 0% | 0% |
+| 8-normal | 36 | 0% | 3% | 19% | 14% | 0% | 28% | 22% | 14% | 0% | 0% |
+| 8-hard | 24 | 0% | 0% | 25% | 13% | 17% | 17% | 29% | 0% | 0% | 0% |
+| 2-toddler | 100 | 0% | 15% | 21% | 20% | 2% | 23% | 2% | 15% | 2% | 0% |
+| normal+toddler | 92 | 0% | 8% | 24% | 18% | 1% | 15% | 8% | 25% | 1% | 0% |
 
-The Moth's fight (her arrival to the end), seconds: 2-easy 79 (56–107); 2-normal 71 (52–102); 2-hard 68 (51–100); 4-easy 71 (51–98); 4-normal 60 (47–96); 4-hard 64 (47–93); 6-easy 61 (46–96); 6-normal 53 (44–84); 6-hard 55 (44–89); 8-easy 69 (45–100); 8-normal 59 (44–98); 8-hard 58 (44–105).
+The Moth's fight (her arrival to the end), seconds: 2-easy 78 (61–113); 2-normal 61 (50–84); 2-hard 63 (50–90); 4-easy 64 (48–101); 4-normal 53 (46–81); 4-hard 52 (45–72); 6-easy 55 (44–73); 6-normal 55 (45–82); 6-hard 50 (45–83); 8-easy 61 (47–81); 8-normal 55 (44–81); 8-hard 52 (44–87).
 
-Boss: reached in 2374 runs, beaten in 1488; on a loss she had 36% HP left on average.
+Boss: reached in 780 runs, beaten in 654; on a loss she had 24% HP left on average.
 
 ## Build breaks and the ship at the end
 
@@ -151,39 +201,39 @@ Build break length (bots ready up quickly), things placed and boxes bought per r
 
 | Crew | Break, median s | Placed / run | Bought / run | gun | hatch | crank | ammo | snacks | patches | socket | lamp | bunk | part |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 2-easy | 14.0 | 14.1 | 5.5 | 1.4 | 1.5 | 1.0 | 1.4 | 0.6 | 0.5 | 0.7 | 0.6 | 0.6 | 3.7 |
-| 2-normal | 14.0 | 13.2 | 4.7 | 1.4 | 1.5 | 1.0 | 1.4 | 0.7 | 0.5 | 0.7 | 0.3 | 0.5 | 3.1 |
-| 2-hard | 14.0 | 13.4 | 4.8 | 1.4 | 1.5 | 1.0 | 1.4 | 0.7 | 0.5 | 0.7 | 0.3 | 0.5 | 3.3 |
-| 4-easy | 14.0 | 17.6 | 6.0 | 2.2 | 2.3 | 1.0 | 1.8 | 1.0 | 0.5 | 0.8 | 0.6 | 0.7 | 4.2 |
-| 4-normal | 14.0 | 17.0 | 5.2 | 2.2 | 2.4 | 1.0 | 1.9 | 1.0 | 0.6 | 0.8 | 0.5 | 0.8 | 3.5 |
-| 4-hard | 14.0 | 17.1 | 5.3 | 2.2 | 2.3 | 1.0 | 1.9 | 1.0 | 0.5 | 0.8 | 0.5 | 0.7 | 3.6 |
-| 6-easy | 12.6 | 19.9 | 4.5 | 2.1 | 4.3 | 1.0 | 2.4 | 1.0 | 0.6 | 0.9 | 0.7 | 0.8 | 4.3 |
-| 6-normal | 12.3 | 20.9 | 4.9 | 2.2 | 4.3 | 1.0 | 2.5 | 1.0 | 0.6 | 1.1 | 0.7 | 0.8 | 4.7 |
-| 6-hard | 12.3 | 20.4 | 4.7 | 2.2 | 4.3 | 1.0 | 2.4 | 1.0 | 0.5 | 1.0 | 0.7 | 0.9 | 4.5 |
-| 8-easy | 13.1 | 21.8 | 4.7 | 4.2 | 4.3 | 1.0 | 3.0 | 1.0 | 0.5 | 0.8 | 0.7 | 0.7 | 3.8 |
-| 8-normal | 12.6 | 23.5 | 5.5 | 4.2 | 4.3 | 1.0 | 3.0 | 1.0 | 0.6 | 1.0 | 0.8 | 0.9 | 4.7 |
-| 8-hard | 12.4 | 23.5 | 5.6 | 4.2 | 4.3 | 1.0 | 3.2 | 1.0 | 0.5 | 1.0 | 0.7 | 0.8 | 4.6 |
-| 2-toddler | 14.0 | 13.4 | 5.0 | 1.4 | 1.5 | 1.0 | 1.4 | 0.6 | 0.5 | 0.7 | 0.5 | 0.6 | 3.4 |
-| normal+toddler | 14.0 | 13.8 | 5.2 | 1.4 | 1.5 | 1.0 | 1.4 | 0.6 | 0.5 | 0.8 | 0.5 | 0.6 | 3.4 |
+| 2-easy | 10.9 | 20.0 | 11.2 | 1.6 | 1.7 | 1.0 | 1.7 | 0.9 | 0.8 | 2.3 | 0.9 | 0.8 | 5.5 |
+| 2-normal | 10.1 | 20.6 | 11.0 | 1.6 | 1.8 | 1.0 | 1.7 | 1.0 | 0.9 | 2.3 | 0.7 | 0.9 | 5.8 |
+| 2-hard | 9.7 | 20.5 | 10.7 | 1.7 | 1.8 | 1.0 | 1.7 | 0.9 | 0.9 | 2.2 | 0.8 | 0.8 | 5.8 |
+| 4-easy | 9.0 | 22.6 | 11.0 | 2.2 | 2.4 | 1.0 | 2.1 | 1.0 | 0.8 | 2.0 | 0.9 | 0.9 | 6.4 |
+| 4-normal | 8.4 | 24.2 | 11.9 | 2.2 | 2.4 | 1.0 | 2.3 | 1.0 | 0.9 | 2.4 | 0.9 | 1.0 | 7.0 |
+| 4-hard | 8.4 | 24.9 | 11.9 | 2.3 | 2.5 | 1.0 | 2.3 | 1.0 | 0.9 | 2.4 | 0.9 | 1.1 | 7.2 |
+| 6-easy | 8.7 | 24.4 | 7.6 | 2.2 | 4.4 | 1.0 | 2.6 | 1.0 | 0.9 | 2.1 | 0.9 | 0.9 | 6.0 |
+| 6-normal | 8.2 | 27.1 | 8.6 | 2.3 | 4.4 | 1.0 | 2.7 | 1.0 | 1.0 | 3.0 | 1.0 | 1.1 | 6.8 |
+| 6-hard | 8.0 | 27.3 | 8.6 | 2.3 | 4.4 | 1.0 | 2.8 | 1.0 | 0.9 | 3.1 | 1.0 | 1.1 | 6.8 |
+| 8-easy | 9.5 | 26.5 | 7.9 | 4.2 | 4.3 | 1.0 | 3.6 | 1.0 | 0.8 | 1.9 | 0.9 | 0.9 | 5.6 |
+| 8-normal | 8.2 | 30.5 | 9.2 | 4.3 | 4.4 | 1.0 | 4.2 | 1.0 | 0.9 | 3.0 | 1.0 | 1.1 | 6.8 |
+| 8-hard | 8.4 | 30.6 | 9.7 | 4.2 | 4.4 | 1.0 | 4.2 | 1.0 | 0.9 | 3.0 | 1.1 | 1.1 | 6.9 |
+| 2-toddler | 12.5 | 15.8 | 7.9 | 1.5 | 1.5 | 1.0 | 1.5 | 0.8 | 0.6 | 1.2 | 0.7 | 0.7 | 4.4 |
+| normal+toddler | 11.7 | 17.4 | 8.9 | 1.6 | 1.6 | 1.0 | 1.7 | 0.8 | 0.7 | 1.6 | 0.7 | 0.7 | 4.7 |
 
 ## Exciting moments per run
 
 | Crew | bigSurge | placeDone | bigHaul | pirateDown | whaleSong | jump | clutch | frontNear | frontWarn | bite | catches | passengers | kills |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| 2-easy | 6.3 | 7.1 | 4.1 | 0.4 | 0.9 | 2.0 | 1.7 | 1.4 | 0.4 | 0.3 | 102.9 | 0.3 | 0.6 |
-| 2-normal | 7.5 | 7.4 | 4.6 | 0.2 | 0.9 | 2.0 | 2.9 | 1.1 | 1.1 | 0.2 | 122.6 | 0.4 | 0.4 |
-| 2-hard | 7.7 | 7.4 | 4.6 | 0.3 | 1.0 | 2.0 | 2.9 | 1.0 | 0.3 | 0.2 | 122.7 | 0.4 | 0.5 |
-| 4-easy | 0.4 | 8.2 | 5.1 | 1.1 | 0.8 | 1.9 | 2.6 | 1.3 | 0.5 | 0.3 | 298.6 | 0.9 | 2.5 |
-| 4-normal | 0.3 | 8.5 | 5.4 | 1.2 | 0.9 | 1.9 | 3.5 | 1.1 | 1.3 | 0.2 | 340.2 | 1.0 | 3.0 |
-| 4-hard | 0.5 | 8.3 | 5.2 | 1.2 | 0.8 | 1.9 | 3.6 | 1.1 | 0.3 | 0.3 | 335.6 | 1.1 | 2.8 |
-| 6-easy | 0.3 | 6.5 | 4.4 | 1.0 | 0.8 | 1.7 | 2.2 | 0.9 | 0.4 | 0.2 | 442.9 | 0.7 | 3.1 |
-| 6-normal | 0.4 | 7.4 | 5.0 | 1.3 | 0.9 | 1.8 | 3.4 | 0.9 | 0.4 | 0.2 | 524.6 | 1.0 | 4.1 |
-| 6-hard | 0.3 | 7.1 | 4.9 | 1.2 | 0.7 | 1.8 | 3.1 | 0.9 | 0.4 | 0.2 | 499.3 | 1.0 | 4.0 |
-| 8-easy | 0.1 | 6.9 | 4.5 | 1.6 | 0.9 | 1.6 | 2.5 | 0.8 | 0.3 | 0.2 | 597.7 | 1.2 | 6.5 |
-| 8-normal | 0.2 | 7.8 | 4.9 | 2.0 | 0.9 | 1.8 | 3.9 | 0.9 | 0.3 | 0.2 | 710.0 | 1.8 | 8.5 |
-| 8-hard | 0.3 | 7.9 | 5.1 | 2.0 | 0.8 | 1.8 | 3.9 | 1.0 | 0.3 | 0.3 | 722.6 | 1.7 | 8.5 |
-| 2-toddler | 3.5 | 5.2 | 2.0 | 0.6 | 0.7 | 2.0 | 0.3 | 1.5 | 1.0 | 0.8 | 70.1 | 0.1 | 0.6 |
-| normal+toddler | 4.4 | 6.5 | 2.9 | 0.5 | 0.9 | 2.0 | 1.1 | 1.9 | 0.8 | 0.7 | 75.3 | 0.3 | 0.6 |
+| 2-easy | 13.5 | 16.7 | 9.0 | 1.4 | 2.2 | 5.8 | 3.0 | 3.0 | 1.0 | 0.6 | 279.9 | 0.5 | 1.4 |
+| 2-normal | 19.9 | 18.5 | 11.4 | 0.9 | 2.6 | 6.5 | 4.9 | 2.0 | 0.7 | 0.4 | 374.3 | 0.6 | 1.0 |
+| 2-hard | 20.1 | 18.2 | 11.6 | 0.7 | 2.4 | 6.3 | 4.8 | 2.1 | 0.6 | 0.3 | 385.2 | 0.7 | 0.8 |
+| 4-easy | 0.9 | 17.9 | 10.8 | 3.3 | 2.1 | 5.3 | 4.4 | 2.3 | 1.3 | 0.6 | 790.1 | 1.5 | 6.3 |
+| 4-normal | 1.4 | 20.9 | 12.8 | 3.9 | 2.8 | 6.3 | 6.7 | 1.9 | 0.9 | 0.5 | 1015.4 | 2.3 | 7.2 |
+| 4-hard | 1.7 | 20.7 | 13.1 | 3.6 | 2.7 | 6.5 | 6.7 | 2.0 | 0.8 | 0.5 | 1073.9 | 1.8 | 7.0 |
+| 6-easy | 0.4 | 13.3 | 8.8 | 2.7 | 2.0 | 4.3 | 3.4 | 1.6 | 0.7 | 0.4 | 1126.2 | 0.9 | 7.3 |
+| 6-normal | 0.8 | 18.9 | 12.3 | 4.9 | 2.5 | 6.2 | 6.5 | 2.1 | 1.1 | 0.5 | 1746.8 | 2.0 | 13.3 |
+| 6-hard | 1.1 | 18.9 | 12.4 | 5.0 | 2.5 | 6.1 | 6.3 | 2.2 | 1.0 | 0.4 | 1759.4 | 2.1 | 13.2 |
+| 8-easy | 0.3 | 13.1 | 8.2 | 4.3 | 1.9 | 3.8 | 3.6 | 1.4 | 0.9 | 0.3 | 1379.5 | 1.5 | 15.8 |
+| 8-normal | 0.8 | 20.5 | 12.4 | 7.8 | 2.9 | 6.1 | 7.3 | 2.0 | 0.8 | 0.4 | 2390.9 | 3.3 | 30.3 |
+| 8-hard | 0.8 | 20.8 | 12.7 | 7.9 | 2.8 | 6.3 | 7.6 | 2.0 | 0.8 | 0.4 | 2445.1 | 3.2 | 29.8 |
+| 2-toddler | 5.1 | 9.4 | 3.3 | 1.4 | 1.2 | 4.1 | 0.4 | 3.0 | 2.4 | 1.8 | 148.6 | 0.1 | 1.4 |
+| normal+toddler | 7.7 | 12.8 | 5.4 | 0.9 | 2.1 | 4.7 | 1.4 | 3.5 | 1.8 | 1.4 | 169.9 | 0.3 | 1.0 |
 
 ## Busy time per crew member (system time)
 
@@ -191,58 +241,58 @@ Share of system time spent busy (working a job, carrying, at the helm, at a stat
 
 | Crew | Busy by slot | Longest idle by slot (median s) |
 |---|---|---|
-| 2-easy | 96% · 96% | 1.3 · 1.4 |
-| 2-normal | 97% · 97% | 1.2 · 1.1 |
-| 2-hard | 97% · 97% | 0.9 · 1.1 |
-| 4-easy | 94% · 94% · 95% · 95% | 3.0 · 2.7 · 2.6 · 2.6 |
-| 4-normal | 96% · 96% · 95% · 95% | 2.0 · 2.1 · 2.1 · 2.1 |
-| 4-hard | 96% · 96% · 95% · 96% | 1.6 · 1.6 · 2.1 · 1.9 |
-| 6-easy | 96% · 95% · 96% · 96% · 95% · 96% | 1.7 · 1.9 · 1.7 · 1.8 · 1.8 · 1.7 |
-| 6-normal | 96% · 96% · 96% · 95% · 95% · 95% | 1.4 · 1.6 · 1.6 · 1.9 · 2.1 · 1.8 |
-| 6-hard | 97% · 96% · 97% · 96% · 96% · 95% | 1.5 · 1.5 · 1.4 · 1.4 · 1.8 · 1.8 |
-| 8-easy | 92% · 92% · 92% · 92% · 93% · 93% · 94% · 94% | 2.9 · 3.3 · 3.3 · 3.2 · 2.9 · 2.9 · 2.5 · 2.9 |
-| 8-normal | 93% · 93% · 93% · 93% · 93% · 92% · 93% · 93% | 2.9 · 3.5 · 3.0 · 3.1 · 3.2 · 3.4 · 3.1 · 3.2 |
-| 8-hard | 94% · 94% · 93% · 93% · 93% · 93% · 92% · 93% | 2.5 · 2.8 · 2.9 · 3.1 · 3.0 · 3.2 · 3.0 · 3.3 |
-| 2-toddler | 85% · 85% | 3.7 · 3.9 |
-| normal+toddler | 98% · 85% | 0.8 · 4.0 |
+| 2-easy | 96% · 96% | 1.5 · 1.6 |
+| 2-normal | 97% · 97% | 1.4 · 1.5 |
+| 2-hard | 97% · 97% | 1.4 · 1.6 |
+| 4-easy | 94% · 95% · 95% · 95% | 3.6 · 3.2 · 3.6 · 3.3 |
+| 4-normal | 96% · 96% · 95% · 95% | 3.4 · 2.9 · 3.1 · 3.4 |
+| 4-hard | 96% · 96% · 96% · 96% | 2.4 · 2.6 · 3.0 · 3.2 |
+| 6-easy | 96% · 96% · 96% · 96% · 96% · 96% | 2.0 · 1.9 · 1.8 · 1.7 · 2.1 · 1.9 |
+| 6-normal | 96% · 96% · 96% · 96% · 96% · 96% | 2.8 · 2.7 · 3.5 · 2.4 · 3.5 · 2.6 |
+| 6-hard | 97% · 97% · 97% · 96% · 97% · 96% | 2.3 · 2.4 · 2.4 · 2.4 · 2.6 · 2.9 |
+| 8-easy | 93% · 93% · 93% · 94% · 93% · 93% · 94% · 95% | 3.6 · 3.5 · 3.4 · 3.3 · 3.8 · 4.0 · 3.9 · 3.6 |
+| 8-normal | 94% · 94% · 94% · 93% · 94% · 93% · 94% · 94% | 4.8 · 4.5 · 6.0 · 4.7 · 5.1 · 5.1 · 5.5 · 6.5 |
+| 8-hard | 94% · 94% · 94% · 94% · 94% · 94% · 94% · 93% | 4.7 · 5.1 · 4.8 · 3.9 · 5.3 · 4.2 · 4.3 · 5.6 |
+| 2-toddler | 86% · 86% | 4.6 · 4.5 |
+| normal+toddler | 98% · 86% | 1.1 · 4.5 |
 
 ## Power made, by kind (share of all base power)
 
 | Crew | hit | dodge | repair | delivery | tune | catch | clutch | surges with 3+ kinds |
 |---|---|---|---|---|---|---|---|---|
-| 2-easy | 2% | 3% | 4% | 21% | 11% | 56% | 4% | 38% |
-| 2-normal | 1% | 3% | 3% | 22% | 10% | 56% | 5% | 39% |
-| 2-hard | 1% | 3% | 3% | 21% | 10% | 56% | 5% | 39% |
-| 4-easy | 3% | 1% | 2% | 29% | 5% | 57% | 2% | 34% |
-| 4-normal | 3% | 1% | 2% | 29% | 5% | 57% | 3% | 32% |
-| 4-hard | 3% | 1% | 2% | 30% | 4% | 57% | 3% | 32% |
-| 6-easy | 2% | 1% | 2% | 31% | 3% | 60% | 2% | 24% |
-| 6-normal | 2% | 1% | 2% | 31% | 3% | 60% | 2% | 25% |
-| 6-hard | 2% | 1% | 2% | 31% | 3% | 60% | 2% | 25% |
-| 8-easy | 3% | 0% | 2% | 32% | 2% | 59% | 1% | 25% |
-| 8-normal | 4% | 0% | 2% | 32% | 2% | 58% | 2% | 26% |
-| 8-hard | 4% | 0% | 1% | 32% | 2% | 58% | 2% | 27% |
-| 2-toddler | 3% | 1% | 5% | 24% | 12% | 54% | 1% | 30% |
-| normal+toddler | 3% | 4% | 4% | 20% | 15% | 51% | 3% | 34% |
+| 2-easy | 2% | 1% | 3% | 23% | 12% | 56% | 3% | 32% |
+| 2-normal | 1% | 1% | 3% | 24% | 9% | 58% | 3% | 32% |
+| 2-hard | 1% | 2% | 2% | 25% | 9% | 59% | 3% | 31% |
+| 4-easy | 3% | 1% | 3% | 30% | 5% | 57% | 2% | 32% |
+| 4-normal | 3% | 1% | 3% | 30% | 5% | 57% | 2% | 31% |
+| 4-hard | 3% | 1% | 3% | 30% | 4% | 58% | 2% | 31% |
+| 6-easy | 2% | 0% | 3% | 32% | 3% | 60% | 1% | 26% |
+| 6-normal | 2% | 0% | 3% | 32% | 3% | 59% | 1% | 27% |
+| 6-hard | 2% | 1% | 3% | 32% | 2% | 59% | 1% | 27% |
+| 8-easy | 3% | 0% | 3% | 33% | 2% | 58% | 1% | 28% |
+| 8-normal | 3% | 0% | 2% | 33% | 2% | 58% | 1% | 29% |
+| 8-hard | 3% | 0% | 2% | 33% | 2% | 58% | 1% | 29% |
+| 2-toddler | 4% | 0% | 4% | 26% | 13% | 52% | 1% | 30% |
+| normal+toddler | 2% | 2% | 4% | 21% | 17% | 53% | 2% | 28% |
 
 ## Hull lost per run, by cause
 
 | Crew | shot | rock | gnaw | moth | fire | breach | bite | total |
 |---|---|---|---|---|---|---|---|---|
-| 2-easy | 3.6 | 5.5 | 4.1 | 12.9 | 0.6 | 2.6 | 1.7 | 31.0 |
-| 2-normal | 2.8 | 5.5 | 4.5 | 7.4 | 0.4 | 2.1 | 1.6 | 24.2 |
-| 2-hard | 2.7 | 5.3 | 5.6 | 5.2 | 0.3 | 2.0 | 1.3 | 22.5 |
-| 4-easy | 3.6 | 9.0 | 4.4 | 11.2 | 0.5 | 2.7 | 2.3 | 33.7 |
-| 4-normal | 3.8 | 8.6 | 2.6 | 6.3 | 0.4 | 1.4 | 1.7 | 24.6 |
-| 4-hard | 3.7 | 8.4 | 3.3 | 5.0 | 0.3 | 1.6 | 1.8 | 23.9 |
-| 6-easy | 4.9 | 11.8 | 4.9 | 6.9 | 0.5 | 2.5 | 1.4 | 32.9 |
-| 6-normal | 5.0 | 10.4 | 4.2 | 4.3 | 0.4 | 1.6 | 1.5 | 27.6 |
-| 6-hard | 5.2 | 10.8 | 4.0 | 3.0 | 0.3 | 1.6 | 1.5 | 26.4 |
-| 8-easy | 5.8 | 10.3 | 5.4 | 5.9 | 0.4 | 2.6 | 1.5 | 31.8 |
-| 8-normal | 5.3 | 8.9 | 3.5 | 5.1 | 0.3 | 1.3 | 1.6 | 26.2 |
-| 8-hard | 5.9 | 8.9 | 3.0 | 3.8 | 0.3 | 1.1 | 1.6 | 24.6 |
-| 2-toddler | 4.1 | 5.9 | 0.1 | 15.5 | 1.7 | 3.0 | 5.6 | 35.9 |
-| normal+toddler | 4.3 | 5.4 | 3.3 | 13.3 | 1.2 | 3.2 | 4.8 | 35.6 |
+| 2-easy | 15.1 | 63.0 | 2.2 | 9.0 | 1.7 | 4.0 | 3.6 | 98.5 |
+| 2-normal | 11.9 | 67.8 | 3.9 | 4.4 | 1.6 | 3.3 | 2.7 | 95.6 |
+| 2-hard | 12.1 | 62.8 | 3.3 | 3.7 | 1.4 | 3.1 | 2.0 | 88.4 |
+| 4-easy | 11.3 | 60.3 | 7.9 | 4.8 | 1.7 | 6.0 | 4.4 | 96.4 |
+| 4-normal | 10.1 | 68.8 | 5.4 | 2.8 | 1.6 | 4.4 | 3.2 | 96.3 |
+| 4-hard | 11.9 | 66.8 | 6.6 | 3.2 | 1.8 | 4.7 | 3.1 | 98.0 |
+| 6-easy | 8.5 | 50.3 | 12.6 | 2.3 | 2.0 | 8.1 | 2.6 | 86.3 |
+| 6-normal | 10.1 | 65.2 | 12.7 | 2.7 | 1.9 | 6.5 | 3.0 | 102.1 |
+| 6-hard | 10.7 | 61.2 | 14.3 | 2.6 | 1.8 | 6.7 | 2.5 | 99.7 |
+| 8-easy | 7.4 | 37.8 | 17.8 | 1.5 | 1.6 | 9.1 | 2.0 | 77.4 |
+| 8-normal | 10.9 | 50.4 | 17.7 | 2.8 | 1.7 | 7.3 | 2.3 | 93.0 |
+| 8-hard | 12.3 | 50.8 | 17.6 | 2.4 | 2.0 | 7.0 | 2.8 | 94.8 |
+| 2-toddler | 12.9 | 42.3 | 0.1 | 3.7 | 2.7 | 4.3 | 12.7 | 78.6 |
+| normal+toddler | 15.8 | 47.3 | 1.6 | 4.9 | 2.8 | 4.3 | 10.2 | 86.9 |
 
 ## Parts: pick rate
 
@@ -250,43 +300,59 @@ Pick rate = taken (free pick or bought) / times offered. Bots value parts by a t
 
 | Part | Rarity | Offered | On the line at the end | Win owning | Win not owning |
 |---|---|---|---|---|---|
-| Spark Plug | common | 1028 | 782 | 62% | 50% |
-| Lucky Rivet | common | 1078 | 830 | 64% | 49% |
-| Fire Bucket | common | 1015 | 721 | 62% | 50% |
-| Gun Oil | common | 1037 | 792 | 58% | 51% |
-| Cupholder | common | 1097 | 847 | 65% | 48% |
-| Swerve Bell | common | 1035 | 759 | 58% | 51% |
-| Busy Bee | common | 1087 | 850 | 64% | 48% |
-| Pen Pal Antenna | common | 1030 | 598 | 55% | 53% |
-| Scrap Magnet | common | 1043 | 577 | 54% | 53% |
-| Autopilot | common | 1005 | 672 | 53% | 53% |
-| Patch Drone | common | 1054 | 728 | 60% | 51% |
-| Echo Chamber | rare | 371 | 284 | 58% | 53% |
-| Tuning Fork | rare | 383 | 294 | 64% | 52% |
-| Hat Trick | rare | 402 | 330 | 60% | 52% |
-| Hot Streak | rare | 405 | 289 | 67% | 51% |
-| Hoarder's Pride | rare | 418 | 304 | 73% | 51% |
-| Fire Drill | rare | 436 | 263 | 54% | 53% |
-| Close Shave | rare | 382 | 230 | 54% | 53% |
+| Spark Plug | common | 1299 | 588 | 53% | 42% |
+| Lucky Rivet | common | 1302 | 588 | 56% | 40% |
+| Fire Bucket | common | 1380 | 574 | 54% | 42% |
+| Gun Oil | common | 1394 | 602 | 49% | 45% |
+| Cupholder | common | 1325 | 546 | 56% | 41% |
+| Swerve Bell | common | 1338 | 550 | 50% | 45% |
+| Busy Bee | common | 1336 | 607 | 53% | 42% |
+| Pen Pal Antenna | common | 1344 | 443 | 49% | 46% |
+| Scrap Magnet | common | 1321 | 422 | 44% | 48% |
+| Autopilot | common | 1341 | 524 | 50% | 45% |
+| Patch Drone | common | 1398 | 552 | 51% | 44% |
+| Echo Chamber | rare | 517 | 224 | 55% | 45% |
+| Tuning Fork | rare | 471 | 228 | 56% | 45% |
+| Hat Trick | rare | 498 | 240 | 52% | 46% |
+| Hot Streak | rare | 466 | 213 | 61% | 44% |
+| Hoarder's Pride | rare | 480 | 212 | 63% | 44% |
+| Fire Drill | rare | 506 | 139 | 45% | 47% |
+| Close Shave | rare | 488 | 160 | 47% | 47% |
 
 ## Against this pass's targets
 
 | Measure | Target | Now | |
 |---|---|---|---|
-| Busy per crew member, Normal | ≥ 80% at every crew size | 2: 97%; 4: 95%; 6: 96%; 8: 93% | ✅ |
-| Longest idle stretch, Normal (median over crew-runs) | ≤ 6 s at every crew size | 2: 1.1 s; 4: 2.0 s; 6: 1.7 s; 8: 3.2 s | ✅ |
+| Busy per crew member, Normal | ≥ 85% at every crew size | 2: 97%; 4: 95%; 6: 96%; 8: 94% | ✅ |
+| Longest idle stretch, Normal (median over crew-runs) | ≤ 6 s at every crew size | 2: 1.4 s; 4: 3.2 s; 6: 2.8 s; 8: 5.1 s | ✅ |
 | Problems at once ≤ crew size | 95% of the time | 100% | ✅ |
-| 2 Normal reach the boss | 75% or more | 100% | ✅ |
-| 2 Normal win | 45–60% | 78% | ❌ |
-| 2 Easy win | 20–30% | 33% | ❌ |
-| 8 Normal win | 55–65% | 67% | ❌ |
-| Hard doesn't lose to Normal | Hard win ≥ Normal − 5 pts at 2, 4, 6, 8 | 2: 74% vs 78%; 4: 81% vs 84%; 6: 69% vs 71%; 8: 72% vs 67% | ✅ |
-| The Devourer catches you (systems 1–2) | now and then, not every time | 11% of systems | ✅ |
-| System length | about 2 min | median 84 s | ❌ |
-| Hot things + problems ≤ crew size | most of the time | 38% | |
-| Busy, all crews (excl. toddlers) | – | 95%; 14% of crew-runs have an idle stretch over 6 s | |
+| Normal win | 55–75% at 2, 4, 6, 8 | 2: 73%; 4: 68%; 6: 60%; 8: 64% | ✅ |
+| 2 Easy win | 25% or more | 30% | ✅ |
+| A won run (with bots' build breaks) | 15–20 min | median 15.4 min | ✅ |
+| Ship stopped | under 3% of system time | 2-easy: 2%; 2: 1%; 4: 0%; 6: 0%; 8: 0% | ✅ |
+| Losses spread | no stretch over 60% of them | worst, all crews: 21%; 2: 30%; 4: 34%; 6: 30%; 8: 28% | ✅ |
+| 2 Normal reach the Moth | – | 81% | |
+| Hard doesn't lose to Normal | Hard win ≥ Normal − 5 pts at 2, 4, 6, 8 | 2: 71% vs 73%; 4: 81% vs 68%; 6: 65% vs 60%; 8: 76% vs 64% | ✅ |
+| The Devourer catches you (systems 1–7) | now and then, not every time | 7% of systems | ✅ |
+| System length | about 2 min | median 97 s | ✅ |
+| Hot things + problems ≤ crew size | most of the time | 23% | |
+| Busy, all crews (excl. toddlers) | – | 95%; 24% of crew-runs have an idle stretch over 6 s | |
 
 ## What's off, and why
+- **Eight stretches (Ethan, 18 Dec: more short ones, not fewer long ones).** Calm, two forks, a port,
+  a fork, a quiet stretch, a fork, the second port, a fork, then the Moth's. Trouble rises with
+  the stretch (T.danger), by crew size too (T.dangerCrew); the quiet one and the ports are the
+  breathers. The lanes ahead never repeat the condition or set-piece you're in, and pirate lanes
+  pay 2 more scrap, nebulas 1.
+- **The longer run's economy.** Catches pay at most 4 scrap a stretch, the Scrap Magnet stops at 4 a
+  stretch, rooms are offered after stretches 1, 3, 4, 6 and 7 and beaten pirates leave one a third
+  of the time, so the ship grows over the run instead of filling up by the second port. Each room
+  adds 2 max hull; each break mends 4 and offers a repair (10 for 3 scrap, 20 at a port). Bots buy
+  only what they lack, so their scrap piles up late ("Scrap in hand"); people will spend more.
+- **Stops.** Long stalls were the ship caught in a pocket between two bodies, a round body in a
+  notch of a grown hull, a lane corner, or two crew head-on in a doorway: each now works itself
+  free. Waiting at the beacon with the gauge short is a slow holding circle. "Alongside a place" is
+  measured from the hull (it grows), mining from gun range and the derelict count as work.
 - **Critic v4: the ship never stops (§1).** Solid bodies deflect the ship round them, up the route
   and back toward the lane's middle; a bot pilot stalled for 3 s flies a short detour and leaves
   that goal for a while. The new "Ship stopped" column is the share of system time under 40 px/s,

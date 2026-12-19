@@ -36,6 +36,12 @@ export const troubleRoom = (s: GameState) => s.director.trouble < s.director.tro
   // (System 1's first minute is calm: no trouble at all.)
   && !(s.stop?.index === 1 && s.stop.t < T.calmFirst);
 
+/** How hard hazards and raiders' shots hit in this stretch (T.danger; gentler in a quiet one), x. */
+export function danger(s: GameState): number {
+  if (!s.stop) return 1;
+  return (s.map.nodes[s.stop.node]?.quiet ? T.dangerQuiet : T.danger[s.stop.index] ?? 1) * (T.dangerCrew[s.crew.length] ?? 1);
+}
+
 /**
  * Something hits the hull at ship-frame (x, y): lose `dmg` hull, and maybe one small problem
  * nearby (`fx` weights which kind). Returns true.

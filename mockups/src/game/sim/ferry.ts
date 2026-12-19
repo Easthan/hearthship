@@ -170,7 +170,7 @@ export function doHatch(s: GameState, h: Thing, by: number, w: HatchWork) {
       s.ship.hull = Math.min(s.ship.maxHull, s.ship.hull + T.traderRepair);
       const wares = makeOffers(s, T.traderWares, "trader");
       for (const b of wares) b.trader = pl.id;
-      putOnPad(wares);
+      putOnPad(s, wares);
       // (Owned boxes already on the pad stay; wares sit in front of them.)
       s.boxes.push(...wares);
       markActive(s, pl);
@@ -214,9 +214,13 @@ function finishDerelict(s: GameState) {
 /** Pull one piece in through a hatch. */
 function catchPiece(s: GameState, f: Flotsam, by: number, h: Thing) {
   s.flotsam = s.flotsam.filter((x) => x !== f);
-  const scrap = chance(s, T.catchScrap[f.kind] ?? 0.3) ? 1 : 0;
+  const got = s.stop?.catchScrap ?? 0;
+  const scrap = chance(s, T.catchScrap[f.kind] ?? 0.3) && got < T.catchScrapMax ? 1 : 0;
+  if (s.stop && scrap) s.stop.catchScrap = got + 1;
   s.ship.scrap += scrap;
   s.log.scrapEarned += scrap;
+  const log = s.log.systems[s.log.systems.length - 1];
+  if (log) log.scrap += scrap;
   // Ore, salvage and loot come aboard as cargo (most of their power comes when it's fed to the
   // Core); loose junk is worth a little less than a place's pieces.
   const cargo = f.kind === "ore" || f.kind === "salvage" || f.kind === "loot";

@@ -7,7 +7,7 @@
 // follows the ship, so that's what players see).
 
 import { isWallKind } from "./build.ts";
-import { hullHit, hurt, spawnDamage, troubleRoom } from "./damage.ts";
+import { danger, hullHit, hurt, spawnDamage, troubleRoom } from "./damage.ts";
 import { SHIP_CENTER, WALL_SPOTS, TILE, clearOfHull, hullDistance, inHull, tileCenter, toShip, toWorld } from "./grid.ts";
 import { spawnPiece } from "./ferry.ts";
 import { finishPlace, hitRock, markActive } from "./places.ts";
@@ -328,7 +328,7 @@ export function updateEnemies(s: GameState, dt: number) {
           const ax = ship.x + range(s, -110, 110), ay = ship.y + range(s, -160, 160);
           const a2 = Math.atan2(ay - e.y, ax - e.x);
           s.shots.push({ id: s.nextId++, from: "enemy", x: e.x, y: e.y, vx: Math.cos(a2) * T.raiderShotSpeed, vy: Math.sin(a2) * T.raiderShotSpeed,
-            life: 3, damage: T.raiderShotDamage, closest: 999 });
+            life: 3, damage: T.raiderShotDamage * danger(s), closest: 999 });
           s.events.push({ type: "enemyShot", x: e.x, y: e.y, angle: a2 });
         } else if (e.fireIn <= 0) e.fireIn = 0.5;
       } else if (e.leaveTo) {

@@ -19,6 +19,8 @@ export const T = {
   standBackUpBlocked: 8,
   passSpacing: 32,
   squeezeSpacing: 24,
+  /** Two walking head-on into each other for this long (s) squeeze past one another. */
+  jamAfter: 0.6,
   deadZone: 0.15,
   /** A press shorter than this on a taken stick station lets go of it. */
   tapMax: 0.22,
@@ -73,6 +75,12 @@ export const T = {
   slideSpeed: 130,
   slideAccel: 600,
   slideOff: 60,
+  /** Pressed on a body this long (s), the ship backs straight off it. In a pocket between two bodies the ship is turned out round one of them: how fast, how long
+   *  (s) it keeps to that after touching it, and for how long at most. */
+  notchAfter: 1.5,
+  pocketSpeed: 200,
+  pocketHold: 2,
+  pocketMax: 14,
   laneGive: 500,
   bodyClear: 12,
   /** Bot pilots: stalled this long (s) they give up on the goal for botSkipGoal s and fly on round for botDetour s. */
@@ -90,7 +98,7 @@ export const T = {
   /** @deprecated (the old arena's height; a system is now its route's length plus both ends). */
   sysH: 6000,
   /** The route's length (px) by system number; the boss system's is shorter. */
-  routeLen: { 1: 6800, 2: 7600, 3: 7600 } as Record<number, number>,
+  routeLen: { 1: 7800, 2: 9000, 3: 9700, 4: 10200, 5: 10000, 6: 10800, 7: 11400 } as Record<number, number>,
   bossRoute: 4200,
   /** Room (px) before the entry and past the beacon. */
   routeEnds: 1400,
@@ -109,6 +117,9 @@ export const T = {
   cruiseAccel: 110,
   /** The jump beacon at the route's end: pull the lever within this (px) of it. */
   beaconR: 650,
+  /** Waiting at the beacon for the gauge: a holding circle this far (px) out, this fast (px/s). */
+  holdR: 300,
+  holdSpeed: 110,
   /** Places sit between these shares of the route, this far (px) to the side of it. */
   placeSpan: [0.26, 0.9] as [number, number],
   sideOffset: [700, 1400] as [number, number],
@@ -130,9 +141,25 @@ export const T = {
 
   // ---- the Devourer: a dark front sweeping across the system (redesign §2)
   /** Seconds before the front would reach the ship's arrival point if it sat still, by system number (1-based). */
-  frontLead: { 1: 40, 2: 35, 3: 32 } as Record<number, number>,
+  frontLead: { 1: 40, 2: 35, 3: 34, 4: 34, 5: 40, 6: 33, 7: 32 } as Record<number, number>,
   /** Front speed (px/s) by system number. */
-  frontSpeed: { 1: 48, 2: 52, 3: 55 } as Record<number, number>,
+  frontSpeed: { 1: 48, 2: 52, 3: 53, 4: 53, 5: 50, 6: 54, 7: 55 } as Record<number, number>,
+
+  // ---- eight stretches (map.ts, Ethan 18 Dec): the run's rise and its breathers
+  /** Hazards' and raiders' hits take this x their hull, by stretch (a quiet one: dangerQuiet). */
+  danger: { 1: 0.7, 2: 0.85, 3: 0.92, 4: 1, 5: 1, 6: 1.05, 7: 1.1, 8: 1.2 } as Record<number, number>,
+  dangerQuiet: 0.6,
+  /** ...and x this by crew size (a bigger crew flies a hotter lane; a pair has fewer to hit). */
+  dangerCrew: { 1: 1.2, 2: 1.48, 3: 1.22, 4: 0.97, 5: 0.82, 6: 0.69, 7: 0.67, 8: 0.64 } as Record<number, number>,
+  /** A quiet stretch: hazard fields this much further apart. */
+  quietGap: 1.5,
+  /** Extra scrap for a full jump out of a lane, by what it holds (trouble pays). */
+  lanePay: { pirate: 2, nebula: 1, calm: 0 } as Partial<Record<SystemKind, number>>,
+  /** Hull mended free at the start of every build break, and a repair box's worth there (not the port's). */
+  breakMend: 4,
+  breakRepair: 10,
+  /** Max hull (and hull) each bolted-on room or engine adds. */
+  moduleHull: 2,
   /** The boss system: the front is the fight's clock. */
   bossFrontLead: 40,
   bossFrontSpeed: 38,
@@ -188,7 +215,9 @@ export const T = {
   hullRoll: 160,
   raiderR: 45,
   junkLife: 25,
-  catchScrap: { scrap: 0.2, salvage: 0.2, ore: 0.3, spark: 0.2, loot: 0.5 } as Record<string, number>,
+  catchScrap: { scrap: 0.04, salvage: 0.04, ore: 0.06, spark: 0.04, loot: 0.2 } as Record<string, number>,
+  /** ...and at most this much from catches in a stretch (a big crew catches hundreds of pieces). */
+  catchScrapMax: 4,
   hatchHold: 1.0,
   boardReach: 190,
   dockReach: 230,
@@ -234,7 +263,7 @@ export const T = {
   traderSpeed: 62,
   cloudR: 380,
   rockR: 150,
-  rockHp: (sys: number) => 12 + 3 * sys,
+  rockHp: (sys: number) => 12 + 3 * Math.min(4, sys),
   rockChunkEvery: 3,
   chunkSpeed: 70,
   podR: 38,
@@ -323,7 +352,7 @@ export const T = {
   startHull: 26,
   startScrap: 0,
   /** Jump targets by system number (before the crew factor). */
-  targets: { 1: 400, 2: 560, 3: 800 } as Record<number, number>,
+  targets: { 1: 400, 2: 560, 3: 720, 4: 860, 5: 880, 6: 1050, 7: 1150 } as Record<number, number>,
   targetScale: 1.9,
   bossHp: 1950,
   /** The Moth arrives this long after you reach the last system. */
@@ -332,7 +361,7 @@ export const T = {
   bossCrewScale: 0.7,
   /** In her system the dark bites (no jump) and bites again every this many seconds you stay in it. */
   bossBiteEvery: 6,
-  clearScrap: { 1: 2, 2: 2, 3: 3 } as Record<number, number>,
+  clearScrap: { 1: 2, 2: 2, 3: 2, 4: 2, 5: 2, 6: 3, 7: 3 } as Record<number, number>,
   /** +1 scrap per this many seconds of front distance left when you jump. */
   timeScrapEvery: 20,
   bossScrap: 5,
@@ -365,10 +394,19 @@ export const T = {
   /** Prices are small whole numbers, 1-5 (the TV shows one nut per scrap: no sums for kids). */
   price: { helm: 0, core: 0, lever: 0, gun: 4, hatch: 3, crank: 2, ammo: 2, snacks: 2, patches: 2, socket: 3, lamp: 2, bunk: 1, part: 0, module: 3 } as Record<ThingKind, number>,
   partPrice: { common: 2, rare: 4, legendary: 5 } as Record<Rarity, number>,
-  repairBoxPrice: 2,
+  repairBoxPrice: 3,
   /** Modules (bolt-on rooms, hull.ts): price when offered, and how near (px) to an attach
    *  point's doorway you must stand to bolt one on. */
-  modulePrice: 3,
+  modulePrice: 4,
+  /** Build breaks that bring a room to bolt on (by the stretch just flown), so the ship grows right
+   *  through the run; the hull holds about four (two side pairs, two engines). */
+  moduleBreaks: [1, 3, 4, 6, 7] as readonly number[],
+  /** Beaten pirates leave a room this often (else salvageScrap); a room with nowhere to go is
+   *  broken up for salvageScrap too. */
+  pirateModule: 0.35,
+  salvageScrap: 3,
+  /** The Scrap Magnet pulls at most this much scrap in a stretch. */
+  magnetMax: 4,
   /** A new gun or crank has a small trait this often ("quick"/"long" gun, "smooth" crank). */
   traitChance: 0.35,
   attachReach: 110,
@@ -472,6 +510,8 @@ export const T = {
   /** Canyon set-piece: its length (px of route), the lane's width inside, the giant rocks' sizes. */
   canyonLen: 2000,
   canyonWidth: 1500,
+  /** ...and at least the ship's own width (it grows over a run) plus this. */
+  canyonRoom: 700,
   giantR: [420, 640] as [number, number],
   /** Island set-piece: the giant rock in the middle of the route. */
   islandR: [560, 700] as [number, number],
@@ -522,7 +562,7 @@ export const T = {
   mothLungeGap: 1.58,
   /** Seconds between her attacks (after the last one ends; each has its tell first). Critic v4
    *  §2: small, frequent blows (constant pressure, not a coin flip). */
-  mothAttackEvery: 4.5,
+  mothAttackEvery: 3.9,
   /** ...x this for crews of 2-3, and of 6-8 (4-5 halfway). */
   mothSmallCrew: 0.55,
   mothBigCrew: 0.55,

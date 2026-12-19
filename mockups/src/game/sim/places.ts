@@ -7,7 +7,7 @@
 import { onTraderSale, thingsOf } from "./build.ts";
 import { spawnPiece } from "./ferry.ts";
 import { addBead } from "./power.ts";
-import { SHIP_CENTER, clearOfHull, hullGap, toShip, toWorld } from "./grid.ts";
+import { SHIP_CENTER, TILE, clearOfHull, hullGap, toShip, toWorld } from "./grid.ts";
 import { chance, int, pick, range, shuffle } from "./rng.ts";
 import { BIOMES } from "./variety.ts";
 import { besideRoute, makeRoute, onRoute, routeAt } from "./route.ts";
@@ -22,7 +22,7 @@ import type { ConditionKind, GameState, Giant, MapNode, ModuleKind, Place, Place
  * (landmarks and passengers' stops). Pirates never in system 1. The run's flavour makes some
  * kinds more common or rarer, and the system's condition adds its own (a whale pod, a convoy...).
  */
-function placeList(s: GameState, kind: SystemKind, index: number, cond: ConditionKind): PlaceKind[] {
+function placeList(s: GameState, kind: SystemKind, index: number, cond: ConditionKind, quiet = false): PlaceKind[] {
   const L: PlaceKind[] = ["planet", "planet"];
   if (chance(s, 0.4)) L.push("planet");
   const either = (a: PlaceKind, b: PlaceKind) => (chance(s, 0.5) ? a : b);
@@ -63,9 +63,11 @@ function placeList(s: GameState, kind: SystemKind, index: number, cond: Conditio
     case "graveyard": L.push("cloud"); break;
     default: break;
   }
-  // System 2 always has one threat that comes at you: pirates who come out to meet you.
-  if (index === 2 && !L.includes("pirates")) L.push("pirates");
-  return index === 1 ? L.filter((k) => k !== "pirates") : L;
+  // Most stretches have one threat that comes at you: pirates who come out to meet you. (Always
+  // in system 2; never in system 1 or a quiet stretch.)
+  if (quiet || index === 1) return L.filter((k) => k !== "pirates");
+  if (!boss && !L.includes("pirates") && (index === 2 || chance(s, 0.6))) L.push("pirates");
+  return L;
 }
 
 const SIZE: Record<PlaceKind, () => number> = {
@@ -119,12 +121,22 @@ export function makeSystem(s: GameState, node: MapNode, index: number): StarSyst
   switch (spKind) {
     case "canyon": {
       const d0 = range(s, 0.36, 0.48) * L, d1 = d0 + T.canyonLen;
-      route.narrow.push({ from: d0, to: d1, width: T.canyonWidth });
+      // (Wide enough for the ship as it is now: it grows over a run.)
+      const cols = s.hull.rows.flatMap((r) => [...r].flatMap((ch, tx) => (ch === " " ? [] : [tx])));
+      const width = Math.max(T.canyonWidth, (Math.max(...cols) - Math.min(...cols) + 1) * TILE + T.canyonRoom);
+      route.narrow.push({ from: d0, to: d1, width });
       for (let d = d0 - 250; d <= d1 + 250; d += range(s, 430, 560)) {
         for (const sd of [-1, 1]) {
           const r = range(s, T.giantR[0], T.giantR[1]);
-          giant(d + range(s, -80, 80), sd * (T.canyonWidth / 2 + r * 0.82), r);
+          giant(d + range(s, -80, 80), sd * (width / 2 + r * 0.82), r);
         }
+      }
+      // (On a bend a rock can land across the lane further on, and wedge the ship between two:
+      // each is moved out to its full distance from the whole lane.)
+      for (const g of giants) for (let i = 0; i < 4; i++) {
+        const at = onRoute(R, g.x, g.y), need = width / 2 + g.r * 0.82, dd = Math.hypot(g.x - at.x, g.y - at.y);
+        if (dd >= need - 1 || dd < 1) break;
+        g.x = at.x + ((g.x - at.x) / dd) * need; g.y = at.y + ((g.y - at.y) / dd) * need;
       }
       // Junk caught between the walls.
       for (let i = 0, n = int(s, 5, 8); i < n; i++) {
@@ -176,7 +188,7 @@ export function makeSystem(s: GameState, node: MapNode, index: number): StarSyst
   const pl0 = places.find((p) => p.id === setpiece.place);
   if (pl0) { setpiece.x = pl0.x; setpiece.y = pl0.y; }
 
-  const kinds = placeList(s, node.system, index, cond);
+  const kinds = placeList(s, node.system, index, cond, node.quiet);
   const others = shuffle(s, kinds.filter((k) => k !== "planet"));
   // The rest, spread along the route, alternating sides (out of the set-piece's stretch).
   const clearOf = (d: number) => {
@@ -506,7 +518,9 @@ export function finishPlace(s: GameState, p: Place) {
   if (p.caught >= T.bigHaul) s.events.push({ type: "bigHaul", place: p.id, kind: p.kind, count: p.caught, x: p.x, y: p.y });
   if (p.kind === "trader") s.boxes = s.boxes.filter((b) => b.trader !== p.id || b.state === "owned");
   // Pirates beaten: salvage from their ship, a module to bolt on at the next build break.
-  if (p.kind === "pirates") {
+  if (p.kind === "pirates" && !chance(s, T.pirateModule)) {
+    s.ship.scrap += T.salvageScrap; s.log.scrapEarned += T.salvageScrap;
+  } else if (p.kind === "pirates") {
     // (A kind the ship has room for, if any.)
     const kinds = (["gunBay", "engine", "deck", "hold"] as ModuleKind[]).filter((k) => s.hull.attach.some((a) => a.ok && fitsKind(a, k)));
     salvageModule(s, pick(s, kinds.length ? kinds : ["gunBay", "engine", "deck", "hold"] as ModuleKind[]), int(s, 1, 0x7fffffff));

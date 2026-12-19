@@ -234,3 +234,14 @@ Each helper adds a dated line here when it finishes a chunk.
   off the hull. Stepping off a station is its own small button (`Input.leave`, pad `#stepoff`,
   Q, Y/Triangle), never the big one. Wins: 2 Easy/Normal/Hard 33/78/74%, 8 Normal 67%; 4 Normal at
   84% is above the 55-75% aimed for, and the Moth still takes 67% of all losses.
+- 18 Dec 2026: Rules v2, longer run: eight short stretches (`sim/map.ts`, `sim/`, `bots.ts`,
+  `headless.ts`). Calm, fork, fork, port, fork, quiet stretch, fork, port, fork, then the Moth's
+  (7 stretches of 84-107 s, her 69 s). A won run is 15.4 min with bots' quick build breaks, about
+  20 with people's (45 s each). Trouble rises by stretch and is set by crew size (`T.danger`,
+  `T.dangerCrew`); nothing repeats the condition or set-piece before it (`dealAhead`); pirate
+  lanes pay more scrap (`MapNode.pay`). Rooms come at set breaks and add max hull, breaks mend the
+  hull a little and sell a repair, scrap from catches and the Scrap Magnet is capped. Fixed: boxes
+  left over sat under new ones on the pad, the ship could wedge between two bodies, in a hull
+  notch or at a lane corner, two crew could block a doorway. Wins (100 runs each): 2 Easy 30%,
+  Normal 73/68/60/64% at 2/4/6/8, Hard 71/81/65/76%; no stretch takes over 22% of losses; stopped
+  0-2%. Open: the Moth's fight is 53-55 s at 4-8 crew (60-90 wanted); 6-8 Easy win only 12-14%.

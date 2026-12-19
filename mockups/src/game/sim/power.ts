@@ -107,7 +107,9 @@ export function startSurge(s: GameState, auto: boolean): boolean {
   if (kinds.length >= 3) s.log.surges3++;
   s.log.biggestSurge = Math.max(s.log.biggestSurge, total);
   // Scrap Magnet: +1 scrap for a busy surge (3+ kinds).
-  if (kinds.length >= 3) for (const p of line) if (p === "scrapMagnet") { s.ship.scrap++; s.log.scrapEarned++; }
+  if (kinds.length >= 3) for (const p of line) if (p === "scrapMagnet" && s.stop && (s.stop.magnet ?? 0) < T.magnetMax) {
+    s.stop.magnet = (s.stop.magnet ?? 0) + 1; s.ship.scrap++; s.log.scrapEarned++;
+  }
   s.events.push({ type: "surge", id: surge.id, total, kinds: kinds.length, power: ctx.power, boost: ctx.boost, auto });
   const share = total / Math.max(1, s.jump.target);
   if (share >= T.bigSurge) s.events.push({ type: "bigSurge", id: surge.id, total, share });

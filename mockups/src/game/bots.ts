@@ -94,6 +94,8 @@ export interface Brain {
   lastX: number; lastY: number; stuckT: number; jiggle: number; jx: number; jy: number;
   /** Build: the box it's after, the tile it'll place on, and whether it's said Ready. */
   boxGoal: number;
+  /** Seconds it's been after that box (give up on it after a while). */
+  boxFor: number;
   placeAt: { tx: number; ty: number } | null;
   readySent: boolean;
   /** Boxes this bot gave up on this break (it couldn't get at them). */
@@ -122,7 +124,7 @@ export function makeBrain(c: Crew, seed: number, level: BotLevel): Brain {
   const b: Brain = {
     crew: c.id, level, p: PROFILES[level], rng, task: { k: "idle" }, think: 0, holdFor: 0, tap: 0, aimNoise: 0,
     helmPlan: 0, goal: -1, goalT: 0, lastX: c.x, lastY: c.y, stuckT: 0, jiggle: 0, jx: 0, jy: 0,
-    boxGoal: -1, placeAt: null, readySent: false, skipBox: [], lane: -1, t: 0,
+    boxGoal: -1, boxFor: 0, placeAt: null, readySent: false, skipBox: [], lane: -1, t: 0,
   };
   b.think = rand(b) * b.p.reaction;
   return b;
@@ -653,6 +655,8 @@ function buildInput(s: GameState, b: Brain, team: Team, c: Crew, dt: number): In
   const valid = (x: Box | undefined) => !!x && x.carriedBy === null && !taken.has(x.id) && !b.skipBox.includes(x.id)
     && (x.state === "owned" || ((build.freeLeft > 0 && x.from !== "trader") || s.ship.scrap >= x.price));
   if (!valid(s.boxes.find((x) => x.id === b.boxGoal))) b.boxGoal = -1;
+  b.boxFor = b.boxGoal < 0 ? 0 : b.boxFor + dt;
+  if (b.boxFor > 12) { b.skipBox.push(b.boxGoal); b.boxGoal = -1; b.boxFor = 0; } // can't get at it
   // Taking too long (a person would give up and leave it to the auto-place): ready up.
   if ((build.t > 45 && b.boxGoal < 0) || build.t > 90) return build.ready[c.id] ? IDLE : { ...IDLE, ready: true };
   if (b.boxGoal < 0) {
@@ -731,6 +735,15 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
   if (tl < b.p.flee || s.devourer.warning) {
     team.plan = { kind: "flee", place: -1, hatch: -1, near: false };
     return fly(s, b, onAhead(2000), { x: 0, y: 0 }, true);
+  }
+
+  // Waiting at the beacon for the gauge: keep to the holding circle (what the ship does with the
+  // stick let go), and let the hatches and guns work.
+  if (sys.atBeacon && !s.jump.full && !s.moth && me.d > sys.route.length - 250) {
+    const r = nearest(s.enemies.filter((e) => e.kind === "raider"), ship.pos);
+    const junk = nearest(s.flotsam.filter((f) => f.place < 0), ship.pos);
+    team.plan = { kind: r ? "pirates" : "none", place: r ? r.place : -1, hatch: -1, near: !!r };
+    if (!junk || Math.hypot(junk.x - ship.pos.x, junk.y - ship.pos.y) > 900) return IDLE;
   }
 
   // Pirates on our tail: fight them with the gun in front (moving, so their shots miss), or run.
@@ -990,10 +1003,10 @@ export type SkipTarget = "build" | "system1" | "break" | "system2" | "port" | "b
  * ended first anyway. Deterministic for a given seed.
  *   build   the starter-kit build break         system1  just arrived in system 1
  *   break   the build break after system 1      system2  just arrived in system 2
- *   port    the port (a build break)            boss     just arrived in the Moth's system
+ *   port    the first port (a build break)      boss     just arrived in the Moth's system
  *   moth    the Moth has just arrived
  */
-export function skipTo(s: GameState, where: SkipTarget, seed = 1, maxSeconds = 1200): boolean {
+export function skipTo(s: GameState, where: SkipTarget, seed = 1, maxSeconds = 2400): boolean {
   const team = makeTeam(s, seed, s.crew.map((c) => c.id), "hard");
   if (s.phase === "lobby") {
     // (Avoid importing flow.ts here: hold the button for the lobby's start instead.)
@@ -1012,14 +1025,24 @@ export function skipTo(s: GameState, where: SkipTarget, seed = 1, maxSeconds = 1
       case "moth": return ph === "system" && !!s.moth?.here;
     }
   };
-  let bestD = -Infinity, stuckFor = 0, sysNode = -1;
+  let bestD = -Infinity, stuckFor = 0, sysNode = -1, hopped = false;
   for (let i = 0; i < maxSeconds * 60; i++) {
     if (done()) return true;
     if (s.phase === "won" || s.phase === "lost") return false;
     step(s, teamInputs(s, team));
     // (Wedged somewhere for 20 s, say between two giant rocks: hop ahead down the lane.)
     if (s.phase === "system" && s.system && s.stop) {
-      if (s.stop.node !== sysNode) { sysNode = s.stop.node; bestD = -Infinity; stuckFor = 0; }
+      if (s.stop.node !== sysNode) { sysNode = s.stop.node; bestD = -Infinity; stuckFor = 0; hopped = false; }
+      // (The way to the second port, the Moth's system or her arrival is long: in each stretch
+      // after the second, after a few seconds, straight on to the beacon with the gauge full and
+      // about the scrap a stretch earns.)
+      // (And a lone bot, who can't fly and fill the gauge at once, is helped along the same way.)
+      if (!hopped && s.stop.system !== "boss" && ((s.stop.index > 2 && s.stop.t > 8) || s.stop.t > 200)) {
+        hopped = true;
+        s.jump.gauge = Math.max(s.jump.gauge, s.jump.target); s.jump.full = true;
+        s.ship.pos = { x: s.system.beacon.x, y: s.system.beacon.y }; s.ship.vel = { x: 0, y: 0 };
+        s.ship.scrap += 4;
+      }
       const d = onRoute(s.system, s.ship.pos.x, s.ship.pos.y).d;
       if (d > bestD + 40) { bestD = d; stuckFor = 0; } else stuckFor += 1 / 60;
       if (stuckFor > 20) {

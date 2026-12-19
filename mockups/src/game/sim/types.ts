@@ -24,7 +24,11 @@
 // be cloned, hashed, saved or sent as JSON. The sim mutates it in place each 60 Hz step.
 //
 // THE LOOP: lobby -> launch -> build (starter kit) -> system 1 -> jump -> build -> fork ->
-//   system 2 -> jump -> build at the port -> fork -> system 3 (the Lantern Moth arrives) -> won/lost.
+//   system 2 -> ... -> system 8 (the Lantern Moth arrives) -> won/lost. EIGHT STRETCHES of about
+//   1.5-2 minutes (18 Dec, map.ts): after stretches 3 and 6 the build break is at a port, and
+//   stretch 5 is a quiet one (`MapNode.quiet`). `stop.index` = the stretch now, 1-based;
+//   `map.stretches` = how many there are; `MapNode.stretch` / `pay` per node. Each break mends
+//   the hull a little (event "mended") and each bolted-on room adds max hull (T.moduleHull).
 //   `phase` says which. In a "system" the ship cruises up the route, the crew visit places beside
 //   it and make power; at the jump beacon (route's far end) with the gauge full the lever opens
 //   (`system.leverOpen`) and holding it jumps. The Devourer's dark front comes up from behind;
@@ -126,6 +130,18 @@
 //            SHIP GROWTH: side rooms pair up amidships-to-aft; guns and hatches in their way
 //            move outward to a free wall spot (event "thingMoved" {thing, kind, tx, ty}); at
 //            most T.maxEngines stern engines.
+//   EIGHT STRETCHES (the longer run, 18 Dec; all additive):
+//            `map.stretches` (8) and per node `stretch` (1-based; a port: the stretch after it),
+//            `quiet` (a breather: gentle condition, thin hazards, no pirates) and `pay` (extra
+//            scrap for a full jump: pirate lanes 2, nebula 1). The map is now 10 columns, two of
+//            them ports, up to 3 lanes. Lanes ahead can be re-dealt on arriving in a system
+//            (condition and set-piece only), so none repeats the system you're in: read the
+//            nodes fresh at the fork. How hard trouble hits rises with the stretch (T.danger).
+//            BREAKS: `ship.maxHull` grows with each room or engine (T.moduleHull), so draw the
+//            hull bar from maxHull; every break starts with event "mended" {amount} and offers a
+//            repair; rooms come at T.moduleBreaks; "brokenUp" {scrap}: a salvaged room with no
+//            place left went for scrap. Boxes left over go back on the pad with the new ones.
+//            A canyon's lane is at least the ship's width + T.canyonRoom (`route.narrow`).
 //
 // DEPRECATED fields (marked @deprecated) are kept only so the v1 renderer still compiles; the
 // sim keeps them roughly in sync but nothing new should read them.
@@ -499,6 +515,8 @@ export interface Crew {
   x: number; y: number;
   facing: number;
   walking: boolean;
+  /** Seconds this one's been walking head-on into another (past T.jamAfter they squeeze by). */
+  jam?: number;
   /** Small thing in hand (shells, patch, snack). */
   carrying: ItemKind | null;
   /** A box in hand (Box id), or null. Hands hold one thing: a box, an item or a cargo crate. */
@@ -579,6 +597,9 @@ export interface Ship {
    *  derelict) without a break; 0 when clear. While > 0 the ship slides along the body's edge
    *  (critic v4 §1): the view may scrape sparks along the hull's touching side. */
   contact?: number;
+  /** Turning out of a pocket between two solid bodies: round the body at (x, y) (WORLD FRAME),
+   *  `dir` 1 or -1, for `left` more seconds (`t` so far); null otherwise. */
+  dodge?: { x: number; y: number; dir: number; left: number; t: number } | null;
   /** @deprecated v1: vel.x */ vx: number;
   /** @deprecated v1 */ drift: number;
   /** @deprecated v1: speed */ cruise: number;
@@ -1186,8 +1207,16 @@ export interface MapNode {
   setpiece: SetpieceKind;
   shape: RouteShape;
   biome: Biome;
+  /** Which stretch of the run it is, 1-based (a port: the stretch after it). */
+  stretch?: number;
+  /** A breather: gentle condition, thin hazards, no pirates coming for you. */
+  quiet?: boolean;
+  /** Extra scrap for jumping out of it with a full gauge (pirate lanes pay more): show it on the
+   *  fork's lane, so the choice is trouble against pay. */
+  pay?: number;
 }
-export interface SectorMap { nodes: MapNode[]; current: number; visited: number[] }
+/** `stretches`: how many star systems a whole run has (the Moth's included, ports not). */
+export interface SectorMap { nodes: MapNode[]; current: number; visited: number[]; stretches: number }
 
 /** @deprecated v1 shop shelf; always null in v2 (boxes on the pad replace it). */
 export type ShopItem =
@@ -1222,11 +1251,15 @@ export interface Stop {
   /** @deprecated v1 kind; use `system`. */
   kind: StopKind;
   system: SystemKind;
-  /** 1-based system number in the sector (1..3). */
+  /** 1-based stretch number in the sector (1..map.stretches). */
   index: number;
   /** Seconds since arrival. */
   t: number;
   /** @deprecated v1 */ fumes: boolean;
+  /** Scrap the Scrap Magnet has pulled this stretch (T.magnetMax at most). */
+  magnet?: number;
+  /** Scrap caught at the hatches this stretch (T.catchScrapMax at most). */
+  catchScrap?: number;
 }
 
 /** The Devourer, from the ship's point of view. */
@@ -1362,6 +1395,10 @@ export type GameEvent =
   | { type: "boxTaken"; crew: number; box: number; item: Box["item"]; price: number; free: boolean }
   | { type: "repairBought"; amount: number }
   | { type: "buildDone" }
+  /** A build break began and the hull was patched up by `amount` (the crew's own quick repairs). */
+  | { type: "mended"; amount: number }
+  /** A salvaged room with nowhere to bolt on was broken up for `scrap`. */
+  | { type: "brokenUp"; scrap: number }
   // ---- v2, run variety and work
   /** A cargo crate came in through a hatch (x, y SHIP FRAME, where it landed inside). */
   | { type: "cargoAboard"; cargo: number; kind: Cargo["kind"]; x: number; y: number }
@@ -1425,6 +1462,13 @@ export interface SystemLog {
   fullWait?: number;
   /** Hull hits taken (hit events) and the crew size, for the trouble budget's report. */
   hits?: number;
+  /** It was a quiet stretch (MapNode.quiet). */
+  quiet?: boolean;
+  /** Hull and max hull on arrival, and how many modules the ship had. */
+  hullIn?: number;
+  scrapIn?: number;
+  maxHull?: number;
+  modules?: number;
   /** ...of them in its first minute. */
   early?: number;
   crew?: number;
