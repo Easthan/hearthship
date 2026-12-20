@@ -45,7 +45,7 @@ export function boxWords(b: Pick<Box, "item" | "part" | "module">): Words {
 const ITEM: Record<ItemKind, string> = { shells: "shells", patch: "a patch", snack: "a snack", cell: "a cell" };
 
 /** The button, in two or three words ("" = it does nothing here). */
-export function actionWords(a: ButtonAction, ctx: { item?: ItemKind | null; price?: number } = {}): string {
+export function actionWords(a: ButtonAction, ctx: { item?: ItemKind | null; price?: number; grab?: boolean } = {}): string {
   switch (a) {
     case "take-helm": return "Fly";
     case "take-gun": return "Take the gun";
@@ -60,7 +60,7 @@ export function actionWords(a: ButtonAction, ctx: { item?: ItemKind | null; pric
     case "crank": return "Hold to cool";
     case "surge": return "Hold to send";
     case "lever": return "Hold to jump";
-    case "hatch": return "Hold to reel in";
+    case "hatch": return ctx.grab ? "Hold to cut her off" : "Hold to reel in";
     case "fire": return "Hold: put it out";
     case "weld": return "Hold: close it";
     case "fix": return "Hold to fix";

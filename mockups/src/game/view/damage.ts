@@ -336,7 +336,7 @@ class Warning {
     this.icon.scale.set(R * 1.5 * (kind === "gust" ? dir : 1), 1, R * 1.5);
     const pulse = kind === "gust" ? 1 : 1 + beat * 0.12;
     this.icon.scale.x *= pulse; this.icon.scale.z *= pulse;
-    const say = kind === "gust" ? `Gust! Steer ${dir > 0 ? "left" : "right"}` : kind === "lunge" ? "Diving! Fly aside" : grab ? "She's got us! Burn" : "Grabbing!";
+    const say = kind === "gust" ? `Gust! Steer ${dir > 0 ? "left" : "right"}` : kind === "lunge" ? "Diving! Fly aside" : grab ? "She's got us! Burn and cut" : "Grabbing!";
     if (say !== this.said) {
       this.said = say;
       if (this.words) { this.root.remove(this.words); (this.words.material as THREE.SpriteMaterial).map?.dispose(); this.words.material.dispose(); }

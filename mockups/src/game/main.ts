@@ -143,7 +143,7 @@ function sayOf(crew: number): string {
   if (s.phase === "won" || s.phase === "lost") return "Hold to fly again";
   if (s.phase === "fork") return "Pull toward a lane";
   const near = s.boxes.filter((b) => b.carriedBy === null).sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0];
-  return actionWords(c.action, { item: c.carrying, price: c.action === "buy" ? near?.price : undefined });
+  return actionWords(c.action, { item: c.carrying, price: c.action === "buy" ? near?.price : undefined, grab: !!s.moth?.grab });
 }
 
 /** 0..1: the hold in progress that this crew member's phone should show. */

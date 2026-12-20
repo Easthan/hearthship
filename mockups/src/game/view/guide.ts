@@ -61,7 +61,7 @@ const FED_COLOR: Record<PowerKind, string> = { hit: "#ffc94d", dodge: "#7cc8ff",
 const MOTH_TIPS: Partial<Record<MothAttack, string>> = {
   gust: "She's drawing back her wings. Steer away from the mark!",
   lunge: "She's about to charge. Steer out of her way!",
-  grab: "She's got hold of us. Everyone to the Hearth!",
+  grab: "She's grabbing us! Burn at the helm and cut at a hatch.",
   larvae: "Her young are coming. Shoot them before they land.",
   dust: "Her dust puts the lights out. Work near a lamp.",
 };
@@ -89,7 +89,7 @@ export class Guide {
   private gap = 0;
   /** Labels seen: "crew:action" -> times, and what each crew member's label is now. */
   private seen = new Map<string, number>();
-  private at = new Map<number, { key: string; t: number; show: boolean }>();
+  private at = new Map<number, { key: string; t: number; show: boolean; what: boolean }>();
   private recapT = 0;
   private phase = "";
 
@@ -181,6 +181,10 @@ export class Guide {
     const sys = s.phase === "system" ? s.system : null;
     this.goal.classList.toggle("on", !!sys);
     if (!sys) return;
+    if (s.moth?.grab) {
+      this.set(this.goal, `<div class="st now"><b>1</b>Hold the burn</div><div class="more">At the helm.</div><div class="st now"><b>2</b>Cut her off</div><div class="more">At a hatch, at the same time.</div>`);
+      return;
+    }
     if (s.moth) {
       this.set(this.goal, `<div class="st now"><b>1</b>Feed the Hearth</div><div class="more">Its beam burns the Moth.</div><div class="st now"><b>2</b>Dodge her blows</div><div class="more">Beat her and we're through.</div>`);
       return;
@@ -252,6 +256,7 @@ export class Guide {
     const build = s.phase === "build";
     let html = "";
     const free = [0, 0];
+    const tags: { x: number; y: number; w: number; h: number; html: (y: number) => string }[] = [];
     if (build || s.phase === "system") for (const c of s.crew) {
       if (!ctx.person(c)) continue;
       const head = ctx.shipPx(c.x, c.y, 3.1), feet = ctx.shipPx(c.x, c.y, 0);
@@ -275,18 +280,32 @@ export class Guide {
         continue;
       }
       // In a stretch: the name and the button, the first few times this person comes to each kind.
-      const words = actionWords(c.action, { item: c.carrying });
+      const words = actionWords(c.action, { item: c.carrying, grab: !!s.moth?.grab });
       const thing = this.thingBy(s, c);
-      const key = words ? `${c.id}:${c.action}:${thing?.kind ?? ""}` : "";
+      const key = words ? `${c.id}:${c.action}:${thing?.kind ?? ""}${s.moth?.grab ? ":grab" : ""}` : "";
       let a = this.at.get(c.id);
       if (!a || a.key !== key) {
         if (a?.show && a.t > 0.8) this.seen.set(a.key, (this.seen.get(a.key) ?? 0) + 1); // (walking past doesn't count)
-        a = { key, t: 0, show: !!key && (this.seen.get(key) ?? 0) < LABEL_TIMES };
+        // (One "what it's for" line at a time: a crew that all arrives together doesn't get a wall of words.)
+        const busy = [...this.at.values()].some((o) => o !== a && o.show && o.what && o.t < 6);
+        a = { key, t: 0, show: !!key && (this.seen.get(key) ?? 0) < LABEL_TIMES, what: !!thing && !this.seen.get(key) && !busy };
         this.at.set(c.id, a);
       }
       a.t += dt;
       if (!a.show || a.t < 0.15 || a.t > 6) continue;
-      html += `<div class="near" style="--pc:${pc};left:${feet.x}px;top:${feet.y + 26}px;opacity:${Math.min(1, (a.t - 0.15) * 6, (6 - a.t) * 2).toFixed(2)}">${thing ? `<small>${THING_WORDS[thing.kind].name}</small>` : ""}${words}${thing && !this.seen.get(key) ? `<em>${THING_WORDS[thing.kind].what}</em>` : ""}</div>`;
+      const name = thing ? THING_WORDS[thing.kind].name : "", what = thing && a.what ? THING_WORDS[thing.kind].what : "";
+      const op = Math.min(1, (a.t - 0.15) * 6, (6 - a.t) * 2).toFixed(2);
+      tags.push({
+        x: feet.x, y: feet.y + 26, w: what ? 308 : 40 + Math.max(name.length * 11, (words ?? "").length * 14), h: (what ? 60 : 8) + (name ? 70 : 44),
+        html: (y) => `<div class="near" style="--pc:${pc};left:${feet.x}px;top:${y}px;opacity:${op}">${name ? `<small>${name}</small>` : ""}${words}${what ? `<em>${what}</em>` : ""}</div>`,
+      });
+    }
+    // Labels of people standing close together stack instead of covering each other.
+    const put: typeof tags = [];
+    for (const t of tags.sort((p, q) => p.y - q.y)) {
+      for (const o of put) if (Math.abs(o.x - t.x) < (o.w + t.w) / 2 && t.y < o.y + o.h && t.y + t.h > o.y) t.y = o.y + o.h;
+      put.push(t);
+      html += t.html(t.y);
     }
     this.set(this.nears, html);
   }
