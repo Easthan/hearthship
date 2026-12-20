@@ -186,7 +186,7 @@ export const T = {
   danger: { 1: 0.7, 2: 0.7, 3: 0.78, 4: 0.9, 5: 1, 6: 1.12, 7: 1.22, 8: 1.3 } as Record<number, number>,
   dangerQuiet: 0.6,
   /** ...and x this by crew size (a bigger crew flies a hotter lane; a pair has fewer to hit). */
-  dangerCrew: { 1: 1.35, 2: 1.75, 3: 1.55, 4: 1.5, 5: 1.28, 6: 1.1, 7: 1.12, 8: 1.16 } as Record<number, number>,
+  dangerCrew: { 1: 1.35, 2: 1.75, 3: 1.55, 4: 1.5, 5: 1.2, 6: 0.95, 7: 0.94, 8: 0.92 } as Record<number, number>,
   /** A quiet stretch: hazard fields this much further apart. */
   quietGap: 1.5,
   /** Extra scrap for a full jump out of a lane, by what it holds (trouble pays). */

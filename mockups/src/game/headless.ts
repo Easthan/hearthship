@@ -210,6 +210,9 @@ const NOTES = `
 - **Catching up.** Trouble starts gentler and ends harder than before (T.danger, 0.7 to 1.3), a
   battered crew gets more mended at a break, and hits land at half once the hull is under 45%
   (T.mercy). That helps weaker crews most; T.dangerCrew is what balances the crew sizes.
+- **Who it's tuned for.** Weaker (Easy) crews win a bit over a third of runs at every size, since
+  first-time players are nearer those than the Normal bots, who never forget a job. That leaves
+  Normal above its 55-75% target on purpose, until real playtests say otherwise.
 - **Job sizes are set against bots**, who catch far more than people will (a crew of eight reels in
   about 200 pieces a stretch). "salvage" and "catch" are the first to check with real players:
   T.missionNeed.
