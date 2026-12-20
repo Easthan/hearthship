@@ -219,6 +219,11 @@ export class GameAudio {
       case "buy": x.buy(ev.item === "part"); return;
       case "sold": x.sold(); return;
       case "ready": x.ready(ev.crew); return;
+      // The job: a coin for each step, a fanfare when it's done; and the Hearth burning low.
+      case "missionStep": x.tip(1); return;
+      case "missionDone": x.tip(3); x.buy(true); return;
+      case "missionFailed": x.nope(); return;
+      case "hearthLow": x.creak(1); return;
       case "lane": x.lane(); return;
       case "won": this.music!.setMood("none"); x.won(); return;
       case "lost": this.music!.setMood("none"); x.lost(); return;

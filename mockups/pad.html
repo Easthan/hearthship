@@ -54,8 +54,14 @@
     #ready path { fill: none; stroke: #f6ecd2; stroke-width: 12; stroke-linecap: round; stroke-linejoin: round; }
     #ready.ok { background: #63d97a; border-color: #16120e; }
     #ready.ok path { stroke: #16120e; }
-    body.game #name { display: none; }
-    body.game #holding { top: calc(14% + 26vh + 6px); }
+    body.game #name { font-size: 20px; top: calc(14% + 26vh - 2px); }
+    body.game #holding { top: calc(14% + 26vh + 28px); }
+    /* What the button does right now, in words, just above it. */
+    #say { position: absolute; right: calc(env(safe-area-inset-right) + 6vw + min(23vh, 15vw)); bottom: calc(50% + min(17.5vh, 11.4vw) + 10px); transform: translateX(50%);
+      font-size: 22px; white-space: nowrap; pointer-events: none; text-shadow: 0 2px 0 rgba(0,0,0,.5); }
+    /* Choosing a character: what the stick does. */
+    #how { position: absolute; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 20px); transform: translateX(-50%); display: none; font-size: 18px; line-height: 1.5; text-align: center; white-space: nowrap; pointer-events: none; opacity: .9; }
+    body.pick #how { display: block; } body.pick #holding, body.pick #ready { display: none; }
     body.game #lag { font-size: 12px; opacity: .6; }
     /* Middle: you, and what you're holding. */
     #me { position: absolute; left: 50%; top: 14%; width: 22vh; height: 26vh; transform: translateX(-50%); pointer-events: none;
@@ -92,7 +98,7 @@
   <div id="pad">
     <div id="stickZone"><div class="sbase" id="sbase"><div class="sknob" id="sknob"></div></div></div>
     <div id="me"></div><div id="name"></div><div id="holding"></div>
-    <div id="btn"></div>
+    <div id="btn"></div><div id="say"></div><div id="how">◄ ► who you are<br>▲ ▼ your color</div>
     <div id="shout"><svg viewBox="-20 -20 40 40"><path d="M-14 -10 H14 A4 4 0 0 1 18 -6 V6 A4 4 0 0 1 14 10 H-2 L-10 17 V10 H-14 A4 4 0 0 1 -18 6 V-6 A4 4 0 0 1 -14 -10 Z" fill="none" stroke="#f6ecd2" stroke-width="3" stroke-linejoin="round"/></svg></div>
     <div id="lag"></div>
     <div id="mini"><i id="mtimer"></i><div id="mgauge"><b></b></div></div>

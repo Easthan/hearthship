@@ -137,11 +137,16 @@ function onGame(m: GameTv) {
   if (m.k !== "state") return;
   $("full").classList.remove("on");
   const hex = `#${m.color.toString(16).padStart(6, "0")}`;
-  if (me !== hex + m.acc) {
-    me = hex + m.acc;
+  const looks = `${hex}/${m.acc}/${m.head}/${m.name}`;
+  if (me !== looks) {
+    me = looks;
     $("pad").style.setProperty("--pc", hex);
-    $("me").innerHTML = portraitSvg(hex, m.acc);
+    $("me").innerHTML = portraitSvg(hex, m.acc, false, m.head);
+    $("name").textContent = m.name ?? "";
   }
+  const say = m.say ?? "";
+  if ($("say").textContent !== say) $("say").textContent = say;
+  document.body.classList.toggle("pick", !!m.pick);
   // At a station the big button always acts (a tap fires / gives a short burn); stepping off is
   // its own small button (critic v4 §9). (An older TV still says "leave": the badge, as before.)
   const body = BUTTON_ICONS[m.icon] ?? BUTTON_ICONS.hand;

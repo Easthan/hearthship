@@ -4,7 +4,7 @@
 // to a bot until it comes back (design §3.7); the same phone id gets the same crew member back.
 import { buttonIcon } from "../sim/crew.ts";
 import type { GameState, Input } from "../sim/types.ts";
-import type { Accessory } from "../ui/icons.ts";
+import type { Accessory, Head } from "../ui/icons.ts";
 import { PAD_CHANNEL, TV_CHANNEL } from "./protocol.ts";
 import type { Buzz, PadMsg, TvMsg } from "./protocol.ts";
 
@@ -28,7 +28,12 @@ export interface HostGame {
   join(id: string): number;
   /** A phone went quiet (true) or came back (false). */
   dropped(crew: number, gone: boolean): void;
-  accessory(crew: number): Accessory;
+  /** Their character, for the phone's portrait. */
+  look(crew: number): { acc: Accessory; head: Head; name: string };
+  /** What their button does right now, in words. */
+  say(crew: number): string;
+  /** In the character select: whether they've said they're ready (null: not in the select). */
+  picking(crew: number): boolean | null;
   /** 0..1 hold progress to show on that phone (shop buy, lobby launch, end card). */
   hold(crew: number): number;
 }
@@ -122,12 +127,15 @@ export class Host {
       const c = s.crew[p.crew];
       if (!c) continue;
       const stop = s.phase === "system";
+      const look = this.game.look(p.crew), picking = this.game.picking(p.crew);
       const msg: TvMsg = {
-        k: "state", to: p.id, color: c.color, acc: this.game.accessory(p.crew), icon: buttonIcon(s, p.crew), carry: c.carrying, phase: s.phase,
+        k: "state", to: p.id, color: c.color, acc: look.acc, head: look.head, name: look.name, icon: buttonIcon(s, p.crew), carry: c.carrying, phase: s.phase,
         timer: stop && s.devourer.total ? +(s.devourer.timeLeft / s.devourer.total).toFixed(3) : null,
         gauge: stop ? +Math.min(1, s.jump.gauge / Math.max(1, s.jump.target)).toFixed(3) : null,
         full: stop && s.jump.full && s.stop?.system !== "boss",
-        ready: s.phase === "build" && s.build ? s.build.ready[p.crew] ?? false : null,
+        say: this.game.say(p.crew),
+        pick: picking !== null,
+        ready: picking !== null ? picking : s.phase === "build" && s.build ? s.build.ready[p.crew] ?? false : null,
         action: c.action,
         canLeave: c.leave,
         hold: +this.game.hold(p.crew).toFixed(2),

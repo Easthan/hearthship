@@ -903,7 +903,27 @@ function accessory(acc: Accessory): string {
 
 /** A crew member's portrait: a gumdrop in their color, with their accessory. Robots get
  *  glowing square eyes, a metal antenna with a red bulb and two rivets. */
-export function portraitSvg(color: string, acc: Accessory, robot = false): string {
+/** What a character's head is like (view/cast.ts). "round" is the plain gumdrop. */
+export type Head = "round" | "cat" | "bunny" | "bear" | "mouse" | "frog" | "horns" | "fin";
+
+/** The bits of a head that show behind the body (ears, horns, a fin), in the suit color. */
+function headBits(head: Head, color: string): string {
+  const inner = `fill="#f6ecd2" opacity=".55"`;
+  const two = (one: string) => `${one}<g transform="scale(-1 1)">${one}</g>`;
+  switch (head) {
+    case "cat": return two(`<path d="M-37 -18 L-41 -58 L-8 -42 Z" fill="${color}" ${S} stroke-width="4"/><path d="M-32 -28 L-35 -47 L-19 -38 Z" ${inner}/>`);
+    case "bunny": return two(`<path d="M-24 -32 C-40 -58 -36 -84 -24 -84 C-12 -84 -8 -60 -8 -38 Z" fill="${color}" ${S} stroke-width="4"/><path d="M-21 -42 C-29 -60 -28 -74 -23 -74 C-17 -74 -15 -58 -15 -44 Z" ${inner}/>`);
+    case "bear": return two(`<circle cx="-29" cy="-38" r="15" fill="${color}" ${S} stroke-width="4"/><circle cx="-29" cy="-38" r="7" ${inner}/>`);
+    case "mouse": return two(`<circle cx="-37" cy="-40" r="21" fill="${color}" ${S} stroke-width="4"/><circle cx="-37" cy="-40" r="12" ${inner}/>`);
+    case "frog": return two(`<circle cx="-22" cy="-42" r="15" fill="${color}" ${S} stroke-width="4"/>`);
+    case "horns": return two(`<path d="M-24 -34 C-42 -38 -50 -54 -42 -68 C-38 -56 -28 -50 -12 -44 Z" fill="#e8dcc0" ${S} stroke-width="4"/>`);
+    case "fin": return `<path d="M-16 -38 C-10 -66 6 -76 22 -74 C14 -62 16 -48 18 -36 Z" fill="${color}" ${S} stroke-width="4"/>` +
+      two(`<path d="M-38 -2 L-58 -14 L-54 6 Z" fill="${color}" ${S} stroke-width="3.5"/>`);
+    default: return "";
+  }
+}
+
+export function portraitSvg(color: string, acc: Accessory, robot = false, head: Head = "round"): string {
   const body = `<ellipse cy="50" rx="38" ry="7" fill="rgba(0,0,0,.4)"/>` +
     `<path d="M-40 44 C-46 10 -36 -40 0 -46 C36 -40 46 10 40 44 Z" fill="${color}" ${S} stroke-width="4"/>` +
     `<circle cx="-44" cy="16" r="9" fill="${color}" ${S} stroke-width="3.5"/><circle cx="44" cy="16" r="9" fill="${color}" ${S} stroke-width="3.5"/>`;
@@ -922,9 +942,12 @@ export function portraitSvg(color: string, acc: Accessory, robot = false): strin
       `<circle cx="${bx}" cy="${by}" r="7" fill="#ff4a4a" ${S} stroke-width="3"/>` +
       `<circle cx="${bx - 2.5}" cy="${by - 2.5}" r="2" fill="#fff"/>`;
   } else {
-    face = `<ellipse cx="-11" cy="-14" rx="5" ry="7" fill="${INK}"/><ellipse cx="11" cy="-14" rx="5" ry="7" fill="${INK}"/>` +
+    // (A frog's eyes sit up on top of its head.)
+    if (head === "frog") face = `<circle cx="-22" cy="-44" r="9" fill="#fff8e8" ${S} stroke-width="2.5"/><circle cx="22" cy="-44" r="9" fill="#fff8e8" ${S} stroke-width="2.5"/>` +
+      `<circle cx="-21" cy="-43" r="4.5" fill="${INK}"/><circle cx="21" cy="-43" r="4.5" fill="${INK}"/><path d="M-13 -10 Q0 0 13 -10" fill="none" stroke="${INK}" stroke-width="3.5" stroke-linecap="round"/>`;
+    else face = `<ellipse cx="-11" cy="-14" rx="5" ry="7" fill="${INK}"/><ellipse cx="11" cy="-14" rx="5" ry="7" fill="${INK}"/>` +
       `<circle cx="-12.5" cy="-17" r="1.8" fill="#fff"/><circle cx="9.5" cy="-17" r="1.8" fill="#fff"/>`;
   }
   const a = robot && acc === "antenna" ? "" : accessory(acc);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -80 120 140">${body}${face}${extra}${a}</svg>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -80 120 140">${headBits(head, color)}${body}${face}${extra}${a}</svg>`;
 }

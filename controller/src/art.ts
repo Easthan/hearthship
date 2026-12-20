@@ -34,9 +34,9 @@ export function stationIcon(name: string, color: string, width: number, scale = 
     `<g transform="translate(-11 -11) scale(.74)">${body}</g><g transform="translate(22 22) scale(.5)">${leave}</g></g></svg>`;
 }
 
-/** Your crew member: a gumdrop in your color with your accessory. */
-export function portrait(color: number, acc: string): string {
-  const svg = PORTRAITS[acc] ?? PORTRAITS.antenna;
+/** Your crew member: their head and accessory, in your color. */
+export function portrait(color: number, acc: string, head = "round"): string {
+  const svg = PORTRAITS[`${head}/${acc}`] ?? PORTRAITS[acc] ?? PORTRAITS.antenna;
   return svg.split(PORTRAIT_COLOR).join(hex(color));
 }
 

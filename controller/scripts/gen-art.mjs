@@ -8,7 +8,12 @@ const ui = await import(new URL("../../mockups/src/game/ui/icons.ts", import.met
 const PC = "#C0102A"; // a placeholder for the crew color, swapped at runtime
 const ACCESSORIES = ["antenna", "scarf", "beanie", "propeller", "sprout", "bow", "headphones", "goggles"];
 
-const portraits = Object.fromEntries(ACCESSORIES.map((a) => [a, ui.portraitSvg(PC, a)]));
+// Plain ones by accessory (older TVs), and each character with their own head as "head/accessory".
+const { CAST } = await import(new URL("../../mockups/src/game/view/cast.ts", import.meta.url).href);
+const portraits = Object.fromEntries([
+  ...ACCESSORIES.map((a) => [a, ui.portraitSvg(PC, a)]),
+  ...CAST.map((c) => [`${c.head}/${c.acc}`, ui.portraitSvg(PC, c.acc, false, c.head)]),
+]);
 for (const [a, svg] of Object.entries(portraits)) {
   if (!svg.includes(PC)) throw new Error(`portrait ${a}: the color placeholder went missing`);
 }
@@ -26,4 +31,4 @@ export const PORTRAITS: Record<string, string> = ${JSON.stringify(portraits, nul
 export const PORTRAIT_COLOR = ${JSON.stringify(PC)};
 `;
 writeFileSync(new URL("../src/art.gen.ts", import.meta.url), out);
-console.log(`art.gen.ts: ${Object.keys(ui.BUTTON_ICONS).length} button icons, ${ACCESSORIES.length} portraits`);
+console.log(`art.gen.ts: ${Object.keys(ui.BUTTON_ICONS).length} button icons, ${Object.keys(portraits).length} portraits`);

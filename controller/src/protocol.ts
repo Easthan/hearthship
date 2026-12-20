@@ -30,6 +30,13 @@ export interface PadState {
   /** At a station (helm or gun): show the small "step off" button (its taps go in `leave`). The
    *  big button there always acts (steer/burn, fire). Newer TVs only. */
   canLeave?: boolean;
+  /** Your character: their head and name. Newer TVs only. */
+  head?: string; name?: string;
+  /** The button in words ("Load the gun"), shown above it. "" = nothing to do here. */
+  say?: string;
+  /** Choosing a character: the stick's left/right changes who you are, up/down your color, and the
+   *  button says you're ready. `ready` carries whether you are. */
+  pick?: boolean;
 }
 
 /** TV -> phone. */

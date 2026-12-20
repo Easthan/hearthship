@@ -100,7 +100,7 @@ export function Pad({ url, id, debug, onLeave }: { url: string; id: string; debu
     });
   }
   useEffect(() => { thumbs.current?.setLayout(layout); }, [layout]);
-  if (thumbs.current) thumbs.current.readyShown = st?.ready !== null && st?.ready !== undefined;
+  if (thumbs.current) thumbs.current.readyShown = st?.ready !== null && st?.ready !== undefined && !st.pick;
 
   const gesture = useManualGesture(useMemo(() => ({
     disableReanimated: true,
@@ -122,7 +122,7 @@ export function Pad({ url, id, debug, onLeave }: { url: string; id: string; debu
   const R = 56, C = 2 * Math.PI * R;
   const ready = readyFlash ?? st?.ready ?? null;
   const bs = g.btn.size;
-  const portraitXml = useMemo(() => portrait(st?.color ?? DEFAULT_COLOR, st?.acc ?? "antenna"), [st?.color, st?.acc]);
+  const portraitXml = useMemo(() => portrait(st?.color ?? DEFAULT_COLOR, st?.acc ?? "antenna", st?.head), [st?.color, st?.acc, st?.head]);
   // (An older TV says "leave" at a station: the step-off badge, as before. A newer one sends
   // canLeave: the big button always acts there, and stepping off is its own small button.)
   const leave = st?.action === "leave";
@@ -151,10 +151,20 @@ export function Pad({ url, id, debug, onLeave }: { url: string; id: string; debu
         <View pointerEvents="none" style={{ position: "absolute", left: win.width / 2 - meW / 2, top: meTop, width: meW, height: meH }}>
           <SvgXml xml={portraitXml} width="100%" height="100%" />
         </View>
-        <View pointerEvents="none" style={[styles.holding, { left: win.width / 2 - 28, top: meTop + meH + 8 },
-          st?.carry ? styles.holdingOn : null]}>
-          {carryXml ? <SvgXml xml={carryXml} width="100%" height="100%" /> : null}
-        </View>
+        {st?.name ? (
+          <Text pointerEvents="none" selectable={false} style={[styles.name, { left: win.width / 2 - 100, top: meTop + meH - 2 }]}>{st.name}</Text>
+        ) : null}
+        {st?.pick ? (
+          // Choosing a character: what the stick does.
+          <Text pointerEvents="none" selectable={false} style={[styles.how, { left: win.width / 2 - 120, bottom: insets.bottom + 18 }]}>
+            {"◄ ► who you are\n▲ ▼ your color"}
+          </Text>
+        ) : (
+          <View pointerEvents="none" style={[styles.holding, { left: win.width / 2 - 28, top: meTop + meH + (st?.name ? 28 : 8) },
+            st?.carry ? styles.holdingOn : null]}>
+            {carryXml ? <SvgXml xml={carryXml} width="100%" height="100%" /> : null}
+          </View>
+        )}
 
         {/* The Devourer's timer and the jump gauge, small, during a stop. */}
         {st && st.timer !== null ? (
@@ -182,6 +192,12 @@ export function Pad({ url, id, debug, onLeave }: { url: string; id: string; debu
           }]} />
         </Animated.View>
 
+        {/* What the button does right now, in words, just above it. */}
+        {st?.say ? (
+          <Text pointerEvents="none" selectable={false} numberOfLines={1}
+            style={[styles.say, { left: g.btn.x - 130, top: g.btn.y - bs / 2 - 36 }]}>{st.say}</Text>
+        ) : null}
+
         {/* The big button. */}
         <View pointerEvents="none" style={{ position: "absolute", left: g.btn.x - bs / 2, top: g.btn.y - bs / 2, width: bs, height: bs + 8 }}>
           <View style={[styles.btnShadow, { width: bs, height: bs, borderRadius: bs / 2, top: btnDown ? 1 : 7, backgroundColor: mix(pc, "#000000", 0.55) }]} />
@@ -204,7 +220,7 @@ export function Pad({ url, id, debug, onLeave }: { url: string; id: string; debu
         </View>
 
         {/* Ready, between stops. */}
-        {ready !== null ? (
+        {ready !== null && !st?.pick ? (
           <View pointerEvents="none" style={[styles.ready, { left: g.ready.x - 48, top: g.ready.y - 28 }, ready ? styles.readyOk : null]}>
             <SvgXml xml={check(ready ? INK : PAPER)} width={40} height={40} />
           </View>
@@ -298,6 +314,9 @@ const styles = StyleSheet.create({
     paddingVertical: 6, paddingHorizontal: 12, borderRadius: 12, backgroundColor: "rgba(0,0,0,0.35)" },
   gauge: { width: 130, height: 12, borderRadius: 6, borderWidth: 2, borderColor: "rgba(232,220,192,0.7)",
     backgroundColor: "rgba(0,0,0,0.5)", overflow: "hidden" },
+  name: { position: "absolute", width: 200, textAlign: "center", color: PAPER, opacity: 0.9, fontSize: 19, fontFamily: font.body },
+  how: { position: "absolute", width: 240, textAlign: "center", color: PAPER, opacity: 0.9, fontSize: 17, lineHeight: 25, fontFamily: font.body },
+  say: { position: "absolute", width: 260, textAlign: "center", color: PAPER, fontSize: 21, fontFamily: font.body },
   debug: { position: "absolute", color: PAPER, opacity: 0.7, fontSize: 13, fontFamily: font.body },
   over: { position: "absolute", left: 0, right: 0, top: 0, bottom: 0, backgroundColor: "rgba(21,18,26,0.94)", alignItems: "center", justifyContent: "center", padding: 24 },
   lostRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 6 },

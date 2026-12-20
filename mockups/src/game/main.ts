@@ -3,18 +3,20 @@
 // takes phones' thumbs through the dev-server relay, plays the sound, and draws the state with
 // the inked-storybook renderer at 1920x1080 scaled to fit.
 //
-// URL:   game.html                     lobby; phones join at the address on screen
+// URL:   game.html                     the title, then the character select; phones join there
+//        &intro=0                      skip the title and the story
 //        ?bots=4                       four bots play a whole run by themselves (no phones needed)
 //        &level=easy|normal|hard       their skill        &seed=7     a fixed run
 //        &at=build|system1|break|system2|port|boss|moth|fork|won|lost   start straight there
 //        &speed=2                      run the game faster     &shake=0   no screen shake
-//        &helpers=0                    no helper trails on the floor
+//        &helpers=0                    no helper trails on the floor    &tips=0   no tips
+//        &labels=1                     name labels for bots too (to look at them)
 // Hooks: window.hs.step(seconds)       advance the game by hand and draw one frame (the built-in
 //                                      browser pane doesn't animate while it's hidden); after
 //                                      that the page holds still until hs.play()
 //        window.hs.state               the game state         hs.at("boss")  jump to a phase
 //        hs.crop(x, y, w)              magnify part of the stage            hs.restart(seed)
-// Keys:  in the lobby B adds a bot, Backspace removes one; arrows/WASD + Space (+ E to shout,
+// Keys:  in the character select B adds a bot, Backspace removes one; arrows/WASD + Space (+ E to shout,
 //        R ready, Q to step off a station) let someone at the PC play too.
 // Pads:  game controllers join like phones (net/gamepads.ts); the controller app joins through the
 //        dev server's /hs-ws bridge (vite.config.ts) and looks just like a phone here.
@@ -22,7 +24,7 @@ import "@fontsource/im-fell-english-sc/400.css";
 import "@fontsource/fredoka/600.css";
 import * as THREE from "three";
 import { InkPipeline } from "../three/ink";
-import { GameAudio } from "./audio/index.ts";
+import { CREW_VOICES, GameAudio, babble } from "./audio/index.ts";
 import { makeBrain, makeTeam, skipTo, teamInputs } from "./bots.ts";
 import type { SkipTarget, Team } from "./bots.ts";
 import { Gamepads } from "./net/gamepads.ts";
@@ -31,18 +33,22 @@ import { addCrew, newGame, setControl, startRun, step } from "./sim/index.ts";
 import { end } from "./sim/flow.ts";
 import { T } from "./sim/tuning.ts";
 import { NO_INPUT } from "./sim/types.ts";
-import type { BotLevel, CrewSpec, GameState, Input } from "./sim/types.ts";
-import { ACCESSORIES } from "./view/crew";
+import type { BotLevel, Crew, CrewSpec, GameState, Input } from "./sim/types.ts";
+import { actionWords } from "./ui/words.ts";
+import { CAST, castOf } from "./view/cast.ts";
+import { Guide } from "./view/guide.ts";
 import { GameView } from "./view/index";
+import { Intro } from "./view/intro.ts";
+import { SUITS, Select } from "./view/select.ts";
 
 const W = 1920, H = 1080;
 const params = new URLSearchParams(location.search);
 const LEVELS: BotLevel[] = ["easy", "normal", "hard"];
-/** The crew's suit colors, in joining order: eight that are easy to tell apart from the couch and
- *  kept clear of the power colors (yellow, sky, orange, green, teal, white, pink) and the Devourer's
- *  purple (design §9.7). Most distinct first, so small crews get the clearest pairs. */
-const CREW_PALETTE = [0xd8343c, 0x2f55e0, 0xc08a10, 0x2f7d34, 0xb0308a, 0x3a3c46, 0x7a4a28, 0x8c1d4a];
-const add = (spec: Partial<CrewSpec>) => addCrew(s, { color: CREW_PALETTE[s.crew.length], ...spec });
+const add = (spec: Partial<CrewSpec>) => {
+  const id = addCrew(s, { color: SUITS[s.crew.length], ...spec });
+  if (spec.cast === undefined) select?.seat(s, id);
+  return id;
+};
 const num = (k: string, d: number) => { const v = Number(params.get(k)); return Number.isFinite(v) && params.has(k) ? v : d; };
 
 let seed = num("seed", Math.floor(Math.random() * 1e6));
@@ -53,6 +59,14 @@ const speed = Math.max(0.1, Math.min(8, num("speed", 1)));
 // ------------------------------------------------------------------ the game and who drives whom
 
 let s: GameState;
+/** What's on before the flight: the title scene, choosing characters, then the story (once a page
+ *  load). The rules stand still while one is up. null = the game itself. */
+let screen: "title" | "select" | "story" | null = null;
+let select: Select | null = null;
+let intro: Intro | null = null;
+let guide: Guide | null = null;
+let toldStory = params.get("intro") === "0";
+const staged = autoBots > 0 || params.has("at"); // bots-only runs and reviews go straight in
 let team: Team;
 /** Crew drawn as crew robots: filler bots and the stand-ins of a ?bots= run. */
 const robots = new Set<number>();
@@ -96,7 +110,9 @@ const host = new Host({
     if (gone) { setControl(s, crew, "bot", botLevel); brainFor(crew); }
     else { setControl(s, crew, "human"); dropBrain(crew); }
   },
-  accessory: (crew) => ACCESSORIES[crew % 8],
+  look: (crew) => { const k = castOf(s.crew[crew]); return { acc: k.acc, head: k.head, name: k.name }; },
+  say: (crew) => sayOf(crew),
+  picking: (crew) => (screen === "select" ? select!.isReady(crew) : null),
   hold: (crew) => holdOf(crew),
 });
 
@@ -118,11 +134,24 @@ function joinCrew(_who: string): number {
   return bot.id;
 }
 
+/** What a person's button does right now, in words (their phone shows it under the button). */
+function sayOf(crew: number): string {
+  const c = s.crew[crew];
+  if (!c) return "";
+  if (screen === "select") return select!.isReady(crew) ? "Ready!" : "I'm ready";
+  if (screen) return "Hold to skip";
+  if (s.phase === "won" || s.phase === "lost") return "Hold to fly again";
+  if (s.phase === "fork") return "Pull toward a lane";
+  const near = s.boxes.filter((b) => b.carriedBy === null).sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0];
+  return actionWords(c.action, { item: c.carrying, price: c.action === "buy" ? near?.price : undefined });
+}
+
 /** 0..1: the hold in progress that this crew member's phone should show. */
 function holdOf(crew: number) {
   const c = s.crew[crew];
   if (!c) return 0;
-  if (s.phase === "lobby") return s.startHold / 1.5;
+  if (screen === "title" || screen === "story") return intro!.held;
+  if (s.phase === "lobby") return 0;
   if (s.phase === "won" || s.phase === "lost") return againHold / 1.5;
   if (c.buying !== null) return s.boxes.find((b) => b.id === c.buying)?.buy ?? 0;
   const j = c.job;
@@ -141,7 +170,7 @@ let kbShout = false, kbReady = false, kbLeave = false;
 addEventListener("keydown", (e) => {
   if (e.repeat) return;
   keys.add(e.code);
-  if (s.phase === "lobby" && e.code === "KeyB" && s.crew.length < 8) { const id = add({ control: "bot", botLevel }); robots.add(id); brainFor(id); return; }
+  if (s.phase === "lobby" && e.code === "KeyB") { addRobot(); return; }
   if (s.phase === "lobby" && e.code === "Backspace") { removeLastBot(); return; }
   const play = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "KeyW", "KeyA", "KeyS", "KeyD", "Space"].includes(e.code);
   if (play && kbCrew < 0) kbCrew = joinCrew("keyboard");
@@ -158,6 +187,12 @@ function kbInput(): Input {
   const out = { sx, sy, btn: keys.has("Space"), shout: kbShout, ready: kbReady, leave: kbLeave };
   kbShout = kbReady = kbLeave = false;
   return out;
+}
+function addRobot() {
+  if (s.phase !== "lobby" || s.crew.length >= 8) return;
+  const id = add({ control: "bot", botLevel });
+  robots.add(id);
+  brainFor(id);
 }
 function removeLastBot() {
   const last = s.crew[s.crew.length - 1];
@@ -176,10 +211,13 @@ let view: GameView;
 function tick() {
   const bots = teamInputs(s, team);
   const inputs: Input[] = s.crew.map((c) => host.input(c.id) ?? (c.id === kbCrew ? kbInput() : null) ?? bots[c.id] ?? NO_INPUT);
-  step(s, inputs);
+  if (screen) { screenTick(inputs); return; }
+  // (In the lobby nobody's button starts the run: the character select does.)
+  step(s, s.phase === "lobby" ? s.crew.map(() => NO_INPUT) : inputs);
   if (fastForward) return;
   audio.frame(s, T.dt);
   view.onEvents(s, s.events);
+  guide?.onEvents(s, s.events);
   for (const e of s.events) {
     if (e.type === "hit" || e.type === "shieldBlock") host.buzzAll("hit");
     else if (e.type === "bite" || e.type === "mothAttack" && !e.countered && e.attack !== "dust") host.buzzAll("big");
@@ -199,13 +237,36 @@ function tick() {
   }
 }
 
+// ------------------------------------------------------------------ the title, choosing, the story
+
+function openScreen(to: typeof screen) {
+  screen = to;
+  if (to === "title") intro!.play("title", s, () => openScreen("select"));
+  else if (to === "select") select!.open();
+  else if (to === "story") { select!.close(); toldStory = true; intro!.play("story", s, setOff); }
+}
+/** Everyone's chosen and the story's told: the run begins. */
+function setOff() {
+  openScreen(null);
+  select!.close();
+  startRun(s);
+  view.settle();
+}
+function screenTick(inputs: readonly Input[]) {
+  audio.frame(s, T.dt); // (the lobby's music and the ship's hum)
+  if (screen === "select") { if (select!.tick(s, inputs, T.dt)) { if (toldStory) setOff(); else openScreen("story"); } }
+  else intro!.tick(T.dt, inputs.some((i, k) => i.btn && people.has(k)) || keys.has("Space"));
+}
+
 function flyAgain() {
   const specs: CrewSpec[] = s.crew.map((c) => ({
-    name: c.name, color: c.color, botLevel: c.botLevel ?? botLevel,
+    name: c.name, color: c.color, cast: c.cast, botLevel: c.botLevel ?? botLevel,
     control: robots.has(c.id) && autoBots && c.control === "human" ? "human" : c.control,
   }));
   seed = (seed * 16807 + 11) % 2147483647 % 1e6;
   newRun(specs);
+  guide?.reset();
+  if (!staged) openScreen("select");
 }
 
 // ------------------------------------------------------------------ jumping straight to a phase (reviews)
@@ -270,20 +331,43 @@ async function start() {
   view = new GameView(stage, {
     robot: (c) => robots.has(c.id),
     minded: (c) => people.has(c.id) && c.control === "bot",
-    joinUrl: () => joinUrl, online: () => host.online, botLevel: () => botLevel, again: () => againHold / 1.5,
+    joinUrl: () => joinUrl, online: () => host.online, again: () => againHold / 1.5,
     shake: params.get("shake") !== "0",
     helpers: params.get("helpers") !== "0",
   });
-  view.hud.onSlot = (slot, act) => {
-    if (s.phase !== "lobby") return;
-    const c = s.crew[slot];
-    if (act === "add" && s.crew.length < 8) { const id = add({ control: "bot", botLevel }); robots.add(id); brainFor(id); }
-    else if (act === "cycle" && c && robots.has(c.id)) {
-      const next = LEVELS[(LEVELS.indexOf(c.botLevel ?? "normal") + 1) % 3];
-      c.botLevel = next; brainFor(c.id, next);
-    } else if (act === "remove" && c && robots.has(c.id) && slot === s.crew.length - 1) removeLastBot();
+  select = new Select(stage, {
+    robot: (c) => robots.has(c.id), joinUrl: () => joinUrl, online: () => host.online, botLevel: () => botLevel,
+    addRobot, removeRobot: removeLastBot, setLevel: (l) => { botLevel = l; },
+    cycleRobot: (slot) => {
+      const c = s.crew[slot];
+      if (!c || !robots.has(slot)) return;
+      c.botLevel = LEVELS[(LEVELS.indexOf(c.botLevel ?? "normal") + 1) % 3];
+      brainFor(c.id, c.botLevel);
+    },
+    click: (crew, kind) => {
+      host.buzz(crew, kind === "ready" ? "buy" : "tick");
+      if (kind === "move") audio.sfx?.tick(CAST.indexOf(castOf(s.crew[crew])) % 5);
+      else {
+        audio.sfx?.ready(crew);
+        if (audio.eng && select!.isReady(crew)) babble(audio.eng, CREW_VOICES[crew % CREW_VOICES.length], { mood: "happy" }); // "here!"
+      }
+    },
+  });
+  intro = new Intro(stage, view);
+  intro.onShot = (kind, i) => {
+    const x = audio.sfx;
+    if (!x || kind !== "story") return;
+    if (i === 1) { x.creak(1.4); x.heartbeat(1); } // the dark
+    else if (i === 2) x.docked(); // the old ship
+    else if (i === 3) x.gaugeFull(); // its fire
   };
-  view.hud.onLevel = (l) => { botLevel = l; };
+  guide = new Guide(stage);
+  guide.tips = params.get("tips") !== "0";
+  const guideCtx = { person: (c: Crew) => people.has(c.id) && c.control === "human" || (params.get("labels") === "1"), shipPx: (x: number, y: number, h = 0) => view.shipPx(x, y, h) };
+  /** One picture's worth of everything drawn. */
+  const draw = (dt: number) => { view.update(s, dt); if (!screen) guide!.update(s, dt, guideCtx); };
+  for (const c of s.crew) if (c.cast === undefined || c.cast < 0) select.seat(s, c.id);
+  if (!staged) openScreen(toldStory ? "select" : "title");
 
   let crop = params.get("crop")?.split(",").map(Number);
   const fit = () => {
@@ -306,9 +390,12 @@ async function start() {
   if (at) jumpTo(at);
 
   const render = () => {
-    ink.uniforms.devourAmt.value = view.devour;
-    (ink.uniforms.devourDir.value as THREE.Vector2).copy(view.devourDir);
-    ink.render(view.scene, view.camera, performance.now() / 1000);
+    view.hud.el.style.visibility = guide!.el.style.visibility = screen ? "hidden" : "";
+    if (screen === "select") select!.draw(s, performance.now() / 1000);
+    const f = screen ? intro!.frame() : null;
+    ink.uniforms.devourAmt.value = f ? f.devour : view.devour;
+    (ink.uniforms.devourDir.value as THREE.Vector2).copy(f ? f.dir : view.devourDir);
+    ink.render(f ? f.scene : view.scene, f ? f.camera : view.camera, performance.now() / 1000);
   };
   let acc = 0;
   let last = performance.now();
@@ -325,7 +412,7 @@ async function start() {
     let n = 0;
     while (acc >= T.dt && n < 30) { tick(); acc -= T.dt; n++; }
     host.frame(dt);
-    view.update(s, dt);
+    draw(dt);
     render();
   });
 
@@ -339,7 +426,7 @@ async function start() {
       manual = true;
       pads.poll();
       const ticks = Math.round(seconds / T.dt);
-      for (let i = 0; i < ticks; i++) { tick(); view.update(s, T.dt); }
+      for (let i = 0; i < ticks; i++) { tick(); draw(T.dt); }
       host.frame(seconds);
       render();
       return { phase: s.phase, system: s.stop?.system ?? s.build?.kind ?? null, t: +(s.stop?.t ?? s.phaseTime).toFixed(1), hull: Math.round(s.ship.hull), gauge: Math.round(s.jump.gauge), target: s.jump.target };
@@ -351,6 +438,9 @@ async function start() {
     /** Magnify a part of the 1920x1080 stage to fill the window (x, y, width), or no args to fit. */
     crop(x?: number, y?: number, w?: number) { crop = x === undefined ? undefined : [x, y ?? 0, w ?? 640]; fit(); view.update(s, 0); render(); },
     restart(sd?: number) { if (sd !== undefined) seed = sd; newRun(); },
+    /** Open the title, the character select or the story by hand. */
+    screen(to: typeof screen) { openScreen(to); view.update(s, T.dt); render(); },
+    key(code: string, down = true) { dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code })); },
     /** Where a WORLD FRAME point is on the stage (px). */
     screenOf(x: number, y: number) { return view.screenOf(x, y); },
   };

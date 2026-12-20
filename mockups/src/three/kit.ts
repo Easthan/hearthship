@@ -94,6 +94,7 @@ export class Bean {
   private body = new THREE.Group();
   private legs: THREE.Group[] = [];
   private hands: THREE.Mesh[] = [];
+  private eyes: THREE.Object3D[] = [];
   private spin?: THREE.Object3D;
   private tail?: THREE.Object3D;
   private yaw = 0;
@@ -171,9 +172,11 @@ export class Bean {
       eye.rotation.x = -0.35;
       eye.castShadow = false;
       this.body.add(eye);
+      this.eyes.push(eye);
       const glint = mesh(new THREE.SphereGeometry(0.026, 8, 6), lit(0xfff8e8), s * 0.13 - 0.02, 0.75, 0.395);
       glint.castShadow = false;
       this.body.add(glint);
+      this.eyes.push(glint);
     }
     if (!robot) {
       const smile = mesh(new THREE.TorusGeometry(0.06, 0.016, 6, 14, Math.PI), toon(0x16120e), 0, 0.6, 0.405);
@@ -273,6 +276,54 @@ export class Bean {
     }
   }
 
+  /** A character's head: ears, horns, a fin or a frog's eyes, and their build (game/view/cast.ts). */
+  dress(head: "round" | "cat" | "bunny" | "bear" | "mouse" | "frog" | "horns" | "fin", color: number, wide = 1, tall = 1) {
+    const suit = toon(color), pale = toon(new THREE.Color(color).lerp(new THREE.Color(0xfff0dc), 0.6).getHex());
+    const b = new THREE.Group();
+    for (const s of [-1, 1]) {
+      if (head === "cat") {
+        const ear = mesh(new THREE.ConeGeometry(0.16, 0.36, 4), suit, s * 0.27, 1.02, 0);
+        ear.rotation.set(0, Math.PI / 4, -s * 0.35); b.add(ear);
+        const inn = mesh(new THREE.ConeGeometry(0.085, 0.2, 4), pale, s * 0.27, 1.0, 0.075);
+        inn.rotation.set(0, Math.PI / 4, -s * 0.35); b.add(inn);
+      } else if (head === "bunny") {
+        const ear = mesh(new THREE.CapsuleGeometry(0.1, 0.44, 6, 14), suit, s * 0.2, 1.26, -0.04);
+        ear.rotation.z = -s * 0.2; b.add(ear);
+        const inn = mesh(new THREE.CapsuleGeometry(0.05, 0.34, 6, 12), pale, s * 0.2, 1.26, 0.045);
+        inn.rotation.z = -s * 0.2; b.add(inn);
+      } else if (head === "bear" || head === "mouse") {
+        const r = head === "bear" ? 0.15 : 0.23, x = head === "bear" ? 0.29 : 0.36;
+        const ear = mesh(new THREE.SphereGeometry(r, 18, 14), suit, s * x, 0.98, -0.02);
+        ear.scale.z = 0.5; b.add(ear);
+        const inn = mesh(new THREE.SphereGeometry(r * 0.6, 14, 10), pale, s * x, 0.98, 0.06);
+        inn.scale.z = 0.35; b.add(inn);
+      } else if (head === "frog") {
+        b.add(mesh(new THREE.SphereGeometry(0.16, 18, 14), suit, s * 0.2, 1.0, 0.1));
+        b.add(mesh(new THREE.SphereGeometry(0.105, 16, 12), lit(0xfff8e8), s * 0.2, 1.05, 0.185));
+        const pupil = mesh(new THREE.SphereGeometry(0.055, 12, 10), toon(0x16120e), s * 0.2, 1.07, 0.265);
+        pupil.castShadow = false; b.add(pupil);
+      } else if (head === "horns") {
+        const horn = mesh(new THREE.ConeGeometry(0.085, 0.36, 10), toon(0xe8dcc0), s * 0.33, 1.0, 0);
+        horn.rotation.z = -s * 0.75; b.add(horn);
+      } else if (head === "fin") {
+        const gill = mesh(new THREE.ConeGeometry(0.1, 0.24, 4), suit, s * 0.46, 0.6, -0.02);
+        gill.rotation.z = -s * 1.35; b.add(gill);
+      }
+    }
+    if (head === "fin") {
+      const sh = new THREE.Shape();
+      sh.moveTo(-0.26, 0); sh.quadraticCurveTo(-0.22, 0.4, 0.16, 0.46); sh.quadraticCurveTo(0.06, 0.22, 0.26, 0); sh.closePath();
+      const fin = mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.09, bevelEnabled: false }), suit, 0.045, 0.94, -0.02);
+      fin.rotation.y = Math.PI / 2; b.add(fin);
+    }
+    // A frog looks out of the eyes on top, not the pair on its face.
+    if (head === "frog") for (const e of this.eyes) e.visible = false;
+    this.body.add(b);
+    this.build.set(wide, tall, wide);
+    this.body.scale.copy(this.build);
+  }
+  private build = new THREE.Vector3(1, 1, 1);
+
   /** Face a direction on the floor (dx, dz). */
   face(dx: number, dz: number) {
     if (Math.hypot(dx, dz) > 1e-4) this.wantYaw = Math.atan2(dx, dz);
@@ -297,7 +348,7 @@ export class Bean {
     this.body.rotation.z = this.walking ? Math.sin(p) * 0.12 : 0;
     this.body.rotation.x = this.walking ? 0.08 : this.working ? 0.14 + Math.sin(t * 11) * 0.06 : 0;
     const sq = this.walking ? 1 + Math.sin(p * 2) * 0.035 : 1 + Math.sin(p) * 0.012;
-    this.body.scale.set(1 / Math.sqrt(sq), sq, 1 / Math.sqrt(sq));
+    this.body.scale.set(this.build.x / Math.sqrt(sq), this.build.y * sq, this.build.z / Math.sqrt(sq));
     this.legs.forEach((l, i) => { l.rotation.x = this.walking ? Math.sin(p) * 0.7 * (i ? 1 : -1) : 0; });
     // Mittens: swing when walking, take turns when working.
     this.hands.forEach((h, i) => {
