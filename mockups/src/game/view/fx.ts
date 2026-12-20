@@ -38,6 +38,26 @@ void main() {
   gl_FragColor = vec4(c, vAlpha * smoothstep(1.0, 0.92, d));
 }`;
 
+/** A few words on a sprite, outlined so they read over anything, always the same size on screen
+ *  however far out the camera is. `px`: the type size on the 1920x1080 stage. */
+export function wordSprite(text: string, color: string, px = 46) {
+  const c = document.createElement("canvas"), g = c.getContext("2d")!;
+  const font = "600 84px Fredoka, sans-serif";
+  g.font = font;
+  c.width = Math.ceil(g.measureText(text).width) + 44; c.height = 124;
+  g.font = font; g.textBaseline = "middle"; g.textAlign = "center"; g.lineJoin = "round";
+  g.strokeStyle = "#15121a"; g.lineWidth = 22; g.strokeText(text, c.width / 2, 66);
+  g.fillStyle = color; g.fillText(text, c.width / 2, 66);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false, sizeAttenuation: false }));
+  const h = (px / 84) * 124 / 1080 * 2 * Math.tan(Math.PI / 12); // (the camera's 30 degrees)
+  s.scale.set(h * c.width / c.height, h, 1);
+  s.renderOrder = 12;
+  s.layers.set(1);
+  return s;
+}
+
 export interface Burst {
   x: number; y: number; z: number;
   n: number;

@@ -58,38 +58,12 @@
     .jflash { position: absolute; inset: 0; background: radial-gradient(circle at 50% 42%, #ffffff 0, #f2feff 18%, rgba(140,244,255,.75) 42%, rgba(80,200,255,0) 72%); opacity: 0; mix-blend-mode: plus-lighter; }
     .fade { position: absolute; inset: 0; background: #030205; opacity: 0; transition: opacity .3s; }
 
-    /* ---- lobby */
-    .lobby { position: absolute; inset: 0; opacity: 0; transition: opacity .5s; }
-    .lobby.on { opacity: 1; pointer-events: auto; }
-    .lobby .title { position: absolute; left: 60px; top: 40px; font-size: 104px; color: #f6ecd2; text-shadow: 0 6px 0 rgba(0,0,0,.5); }
-    .lobby .joinbig { position: absolute; left: 64px; top: 200px; width: 420px; padding: 24px; border-radius: 20px; background: rgba(21,18,26,.9);
-      border: 3px solid #e8dcc0; box-sizing: border-box; text-align: center; }
-    .lobby .joinbig .qr { width: 300px; height: 300px; margin: 0 auto 16px; border-radius: 10px; overflow: hidden; }
-    .lobby .joinbig .qr svg { width: 100%; height: 100%; display: block; }
-    .lobby .joinbig .addr { font: 600 34px Fredoka, sans-serif; color: #ffe2a0; }
-    .lobby .slots { position: absolute; right: 60px; top: 60px; width: 600px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; }
-    .slot { position: relative; height: 200px; border-radius: 18px; background: rgba(21,18,26,.88); border: 3px solid var(--pc, rgba(232,220,192,.35)); box-sizing: border-box;
-      display: grid; place-items: center; cursor: pointer; box-shadow: 0 0 22px color-mix(in srgb, var(--pc, transparent) 40%, transparent); }
-    .slot > svg { width: 110px; height: 128px; }
-    .slot.empty { border: 3px dashed rgba(232,220,192,.35); box-shadow: none; }
-    .slot .plus { width: 90px; height: 90px; position: relative; opacity: .5; }
-    .slot .plus svg { width: 100%; height: 100%; }
-    .slot .plus b { position: absolute; right: -8px; bottom: -14px; font: 600 54px Fredoka, sans-serif; color: #f6ecd2; }
-    .slot.empty:hover .plus { opacity: .9; }
     .pips { display: flex; gap: 6px; justify-content: center; }
     .pips i { width: 14px; height: 14px; border-radius: 50%; background: #86f4ff; border: 2.5px solid #16120e; }
     .pips i.off { background: rgba(232,220,192,.2); }
-    .slot .pips { position: absolute; bottom: 12px; left: 0; right: 0; }
-    .lobby .levels { position: absolute; right: 60px; top: 520px; display: flex; gap: 14px; }
-    .lvl { width: 92px; height: 104px; border-radius: 14px; background: rgba(21,18,26,.85); border: 3px solid rgba(232,220,192,.3); box-sizing: border-box; cursor: pointer;
-      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; }
-    .lvl svg { width: 56px; height: 56px; }
-    .lvl.on { border-color: #86f4ff; box-shadow: 0 0 18px rgba(134,244,255,.45); }
-    .lobby .start, .end .again { position: absolute; width: 170px; height: 170px; opacity: .25; transition: opacity .3s; }
-    .lobby .start { right: 275px; bottom: 90px; }
-    .lobby .start.on { opacity: 1; }
-    .start svg, .again svg { width: 100%; height: 100%; }
-    .start .bg, .again .bg { fill: #ff6fae; stroke: #16120e; stroke-width: 5; }
+    .end .again { position: absolute; width: 170px; height: 170px; opacity: .25; transition: opacity .3s; }
+    .again svg { width: 100%; height: 100%; }
+    .again .bg { fill: #ff6fae; stroke: #16120e; stroke-width: 5; }
     .cicon { fill: none; stroke: #f6ecd2; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
     .cicon .f { fill: #f6ecd2; }
 
@@ -163,7 +137,10 @@
     .end.won .card { background: radial-gradient(ellipse at 50% 20%, #3a3424, #18140e); }
     .end .big { font-size: 110px; line-height: 1; color: #f6ecd2; text-shadow: 0 6px 0 rgba(0,0,0,.5); }
     .end.won .big { color: #ffe2a0; }
-    .end .hero { position: relative; width: 300px; height: 300px; margin: 0 auto; } .end .hero svg { width: 100%; height: 100%; }
+    .end .title { font: 400 84px "IM Fell English SC", serif; line-height: 1; text-align: center; color: #f6ecd2; } .end.won .title { color: #ffe2a0; }
+    .end .line { margin: 6px 0 4px; font: 600 32px Fredoka, sans-serif; text-align: center; color: #f6ecd2; opacity: .9; }
+    .end .again span { position: absolute; right: -6px; top: -46px; white-space: nowrap; font: 600 30px Fredoka, sans-serif; color: #f6ecd2; }
+    .end .hero { position: relative; width: 230px; height: 230px; margin: 0 auto; } .end .hero svg { width: 100%; height: 100%; }
     .end .hero .why { position: absolute; right: -150px; top: 70px; width: 150px; height: 150px; filter: drop-shadow(0 0 16px rgba(226,72,60,.55)); }
     .end .hero.won { filter: drop-shadow(0 0 30px rgba(255,210,122,.45)); }
     .end .path { display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 8px; }
@@ -171,6 +148,7 @@
     .dash { width: 30px; height: 6px; border-radius: 3px; background: #ffd27a; }
     .end .rows { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 40px; margin: 24px 60px 0; text-align: left; }
     .row { display: flex; align-items: center; gap: 8px; height: 60px; }
+    .end .row { height: 54px; gap: 16px; font: 600 28px Fredoka, sans-serif; color: #f6ecd2; } .end .row svg { width: 46px; height: 46px; flex: none; } .end .row b { margin-left: auto; color: #ffd27a; }
     .row .ic { width: 58px; height: 58px; flex: none; } .row .ic svg { width: 100%; height: 100%; }
     .pics { display: flex; align-items: center; }
     .pic { width: 58px; height: 58px; flex: none; margin-right: -6px; } .pic svg { width: 100%; height: 100%; }

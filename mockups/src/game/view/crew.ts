@@ -7,20 +7,17 @@
 // button does now), and each one's helper: a soft trail of chevrons on the floor in their color
 // toward the most useful job for them (on by default; `&helpers=0` turns it off).
 import * as THREE from "three";
-import { Accessory, Bean, onLayer1 } from "../../three/kit";
+import { Bean, onLayer1 } from "../../three/kit";
 import { navStep } from "../sim/nav.ts";
 import { GRID_X0, GRID_Y0, TILE, isFloor, tileAt, tileKind } from "../sim/grid.ts";
 import { buttonIcon } from "../sim/crew.ts";
 import type { ButtonAction, Crew, GameState, ItemKind } from "../sim/types.ts";
 import { BUTTON_ICONS, MISC } from "../ui/icons.ts";
+import { castOf } from "./cast.ts";
 import { P, damp, hexStr, picture, svgTexture, yawOf } from "./common";
 import { carriedItem } from "./props";
 import { SPOTS } from "./ship";
 
-export const ACCESSORIES: Exclude<Accessory, "none">[] = ["scarf", "antenna", "beanie", "propeller", "sprout", "bow", "headphones", "goggles"];
-/** Accessory colors, the same as the portraits (icons.ts): cream scarf, gold antenna bulb, cream
- *  beanie, red propeller cap, green sprout, pink bow, pink headphones, brass goggles. */
-export const ACC_COLORS = [0xf6ecd2, 0xffd27a, 0xf6ecd2, 0xe2483c, 0, 0xff6f9a, 0xff6f9a, 0xeab24c];
 /** The crew are drawn 1.4x life size (and what they hold with them), so they read at the flying zoom. */
 export const BEAN_SCALE = 1.4;
 /** A suit colour lifted toward white: each crew member's bright floor ring (so families find themselves). */
@@ -135,6 +132,8 @@ interface CrewMesh {
   sleep: number;
   robot: boolean;
   color: number;
+  /** Which character is drawn (view/cast.ts). */
+  who: string;
 }
 
 export class CrewView {
@@ -146,10 +145,11 @@ export class CrewView {
     s.crew.forEach((c, i) => {
       const robot = robots(c);
       const cur = this.list[i];
-      if (cur && cur.robot === robot && cur.color === c.color) return;
+      const who = castOf(c);
+      if (cur && cur.robot === robot && cur.color === c.color && cur.who === who.name) return;
       if (cur) this.group.remove(cur.root, cur.trail.group);
-      const acc = ACCESSORIES[i % ACCESSORIES.length];
-      const bean = new Bean(c.color, acc, ACC_COLORS[i] || c.color, c.color, robot);
+      const bean = new Bean(c.color, who.acc, who.accColor || c.color, c.color, robot);
+      bean.dress(who.head, c.color, who.wide, who.tall);
       const root = new THREE.Group();
       bean.root.scale.setScalar(BEAN_SCALE);
       root.add(bean.root);
@@ -188,7 +188,7 @@ export class CrewView {
       root.add(zzz);
       const trail = new Trail(c.color);
       this.group.add(root, trail.group);
-      this.list[i] = { root, bean, carrying: null, box: null, edges: [edge, halo], bubble, badge, chip, act, actIcon: "", actK: 0, trail, robot, color: c.color, zzz, idle: 0, sleep: 0 };
+      this.list[i] = { root, bean, carrying: null, box: null, edges: [edge, halo], bubble, badge, chip, act, actIcon: "", actK: 0, trail, robot, color: c.color, who: who.name, zzz, idle: 0, sleep: 0 };
     });
     while (this.list.length > s.crew.length) { const m = this.list.pop()!; this.group.remove(m.root, m.trail.group); }
   }

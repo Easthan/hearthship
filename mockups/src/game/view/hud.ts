@@ -6,19 +6,19 @@
 //   raiders and strays coming in;
 // - in a build break: the scrap you have (nuts), the free picks left (gifts) and who's ready;
 // - the sector map at launch, the join corner between systems;
-// - the lobby (join address, QR, crew slots) and the end cards (wreck / win, a short logbook).
-// Icons and pictures, not text.
+// - the end cards (wreck / win, a short logbook).
+// (The character select is select.ts.) Icons and pictures, not text.
 import * as THREE from "three";
-import { T } from "../sim/tuning.ts";
-import type { BotLevel, Crew, GameState } from "../sim/types.ts";
-import { MISC, SETPIECE_ICONS, PLACE_ICONS, SYSTEM_ICONS, BUTTON_ICONS, portraitSvg } from "../ui/icons.ts";
+import type { Crew, GameState } from "../sim/types.ts";
+import { MISC, SETPIECE_ICONS, PLACE_ICONS, SYSTEM_ICONS, BUTTON_ICONS } from "../ui/icons.ts";
 import { qrSvg } from "../ui/qr.ts";
-import { ACCESSORIES } from "./crew";
+import { portraitOf } from "./cast.ts";
 import { clamp, hexStr } from "./common";
+import { forkCardsHtml, forkCardsTick, mapHtml, mapStyles } from "./map";
 
 const W = 1920, H = 1080;
 const svg = (body: string, vb = "-50 -50 100 100") => `<svg viewBox="${vb}">${body}</svg>`;
-const portrait = (c: Crew, robot: boolean) => portraitSvg(hexStr(c.color), ACCESSORIES[c.id % 8], robot);
+const portrait = portraitOf;
 const div = (cls: string, html = "") => { const d = document.createElement("div"); d.className = cls; d.innerHTML = html; return d; };
 
 /** Scrap as one nut per piece, in tidy rows of ten (a little gap after each five, so a glance
@@ -55,8 +55,6 @@ export interface HudCtx {
   joinUrl: string;
   /** Can phones reach us (dev-server relay present)? */
   online: boolean;
-  /** Lobby: the level new filler bots get. */
-  botLevel: BotLevel;
   camera: THREE.Camera;
   /** The place worth going to now (its id), or -1. */
   goal: number;
@@ -78,7 +76,6 @@ export class Hud {
   private join: HTMLDivElement;
   private markers: HTMLDivElement;
   private jflash: HTMLDivElement;
-  private lobby: HTMLDivElement;
   private build: HTMLDivElement;
   private jbar: HTMLDivElement;
   private map: HTMLDivElement;
@@ -91,26 +88,21 @@ export class Hud {
   private leapK = 0;
   private trackLen = 400;
   private plateFor = -1;
-  private mapShownFor = -1;
-  /** Lobby clicks: add a bot / cycle a bot's level / remove it. */
-  onSlot: (slot: number, action: "add" | "cycle" | "remove") => void = () => undefined;
-  onLevel: (level: BotLevel) => void = () => undefined;
 
   constructor(parent: HTMLElement) {
+    mapStyles();
     const el = this.el = div("hud");
     el.innerHTML = `
       <div class="plate"><div class="timer"><i></i></div><div class="track"><div class="fill"></div><div class="jump"></div></div></div>
       <div class="fade"></div><div class="markers"></div>
       <div class="join"><div class="qr"></div><div class="addr"></div></div>
-      <div class="lobby"></div><div class="build"></div><div class="jbar"><svg viewBox="0 0 60 800"></svg></div><div class="map"></div><div class="end"></div>
+      <div class="build"></div><div class="jbar"><svg viewBox="0 0 60 800"></svg></div><div class="map"></div><div class="end"></div>
       <div class="forkui"></div><div class="jflash"></div>`;
     parent.appendChild(el);
     const q = (s: string) => el.querySelector(s) as HTMLDivElement;
     this.plate = q(".plate"); this.ringEl = q(".timer"); this.fill = q(".fill");
     this.join = q(".join"); this.markers = q(".markers"); this.jflash = q(".jflash");
-    this.lobby = q(".lobby"); this.build = q(".build"); this.jbar = q(".jbar"); this.map = q(".map"); this.end = q(".end"); this.fade = q(".fade"); this.forkUi = q(".forkui");
-    this.lobby.addEventListener("click", (e) => this.lobbyClick(e));
-    this.lobby.addEventListener("contextmenu", (e) => { e.preventDefault(); const s = (e.target as HTMLElement).closest("[data-slot]") as HTMLElement | null; if (s) this.onSlot(+s.dataset.slot!, "remove"); });
+    this.build = q(".build"); this.jbar = q(".jbar"); this.map = q(".map"); this.end = q(".end"); this.fade = q(".fade"); this.forkUi = q(".forkui");
   }
 
   /** Only touch the DOM when something visible changed. */
@@ -160,20 +152,22 @@ export class Hud {
       this.plate.classList.toggle("over", over && !boss);
       this.plate.classList.toggle("boss", boss);
     }
-    // ---- the fork: the timer rings the lane the nose points at, and everyone's pull shows as
-    // their mitten tugging left or right at the nose (so a tie reads as a tie, and straight on wins).
+    // ---- the fork: a card for each lane (map.ts), the time left along the chosen one's foot, and
+    // everyone's pull as their mitten tugging left or right at the nose (straight on wins a tie).
     if (ph === "fork" && s.fork && ctx.fork) {
-      const f = ctx.fork, k = clamp(s.fork.timeLeft / T.forkTime);
+      const f = ctx.fork;
+      if (!this.forkUi.firstElementChild) this.forkUi.innerHTML = `<div class="lanecards"></div><div class="tugs"></div>`;
+      const cards = this.forkUi.firstElementChild as HTMLElement;
+      this.set("lanecards", cards, forkCardsHtml(s));
+      forkCardsTick(cards, s);
       const pullers = s.crew.filter((c) => c.control === "human");
-      const mitts = pullers.map((c, i) => {
+      (this.forkUi.lastElementChild as HTMLElement).innerHTML = pullers.map((c, i) => {
         const pull = clamp(c.pointer.x, -1, 1);
-        const x = f.nose.x + pull * 190, y = f.nose.y + 30 + (i % 4) * 34 - Math.floor(i / 4) * 0;
+        const x = f.nose.x + pull * 190, y = f.nose.y + 30 + (i % 4) * 34;
         const flip = pull < -0.05 ? -1 : 1;
         return `<i class="tug" style="left:${x}px;top:${y}px;--pc:${hexStr(c.color)};transform:translate(-50%,-50%) scaleX(${flip}) rotate(${Math.abs(pull) > 0.05 ? 90 : 0}deg)">${MITT}</i>`;
       }).join("");
-      this.forkUi.innerHTML = `<svg class="fring" style="left:${f.icon.x}px;top:${f.icon.y}px" viewBox="-120 -120 240 240">
-        <circle r="104" fill="none" stroke="rgba(0,0,0,.45)" stroke-width="16"/>${ring(104, k, "#86f4ff", 12)}</svg>${mitts}`;
-    } else if (this.forkUi.innerHTML) this.forkUi.innerHTML = "";
+    } else if (this.forkUi.firstElementChild) { this.forkUi.innerHTML = ""; this.lastKey.delete("lanecards"); }
 
     // ---- markers at the screen edge: places off screen (the goal big), raiders and larvae coming
     this.markers.innerHTML = stop ? this.drawMarkers(s, ctx, time) : "";
@@ -188,19 +182,15 @@ export class Hud {
 
     this.jflash.style.opacity = String(ctx.flash * 0.85);
 
-    // ---- lobby
-    this.lobby.classList.toggle("on", ph === "lobby");
-    if (ph === "lobby") this.drawLobby(s, ctx);
-
     // ---- build break: scrap, free picks, who's ready
     const building = ph === "build" && !!s.build;
     this.build.classList.toggle("on", building);
     if (building) this.drawBuild(s, ctx);
 
-    // ---- the sector map (at launch only; it no longer flashes up on arrival)
-    const showMap = ph === "launch";
+    // ---- the sector map (at launch, and as a slim strip over the fork's cards)
+    const showMap = ph === "launch" || ph === "fork";
     this.map.classList.toggle("on", showMap);
-    if (showMap && this.mapShownFor !== s.map.current + 100 * s.map.visited.length) { this.mapShownFor = s.map.current + 100 * s.map.visited.length; this.drawMap(s); }
+    if (showMap) this.map.classList.toggle("strip", ph === "fork");
     if (showMap) this.drawMap(s);
 
     // ---- end cards
@@ -211,41 +201,6 @@ export class Hud {
     if (over) this.drawEnd(s, ctx);
     this.fade.style.opacity = ph === "lost" ? String(clamp((s.phaseTime - 2.6) / 1.6) * 0.55) : "0";
     void dt;
-  }
-
-  // ------------------------------------------------------------------ lobby
-
-  private drawLobby(s: GameState, ctx: HudCtx) {
-    const slots: string[] = [];
-    for (let i = 0; i < 8; i++) {
-      const c = s.crew[i];
-      if (!c) {
-        slots.push(`<div class="slot empty" data-slot="${i}" data-act="add"><div class="plus">${svg(MISC.bot)}<b>+</b></div></div>`);
-        continue;
-      }
-      const robot = ctx.robot(c);
-      const lvl = c.botLevel === "hard" ? 3 : c.botLevel === "easy" ? 1 : 2;
-      slots.push(`<div class="slot${robot ? " bot" : ""}" data-slot="${i}" data-act="${robot ? "cycle" : ""}" style="--pc:${hexStr(c.color)}">
-        ${portrait(c, robot)}${robot ? `<div class="pips">${"<i></i>".repeat(lvl)}${"<i class=off></i>".repeat(3 - lvl)}</div>` : ""}</div>`);
-    }
-    const hold = clamp(s.startHold / 1.5);
-    const html = `
-      <div class="title">Hearthship</div>
-      <div class="joinbig">${ctx.online ? `<div class="qr">${qrSvg(ctx.joinUrl)}</div>` : ""}<div class="addr">${ctx.online ? addrLines(ctx.joinUrl) : "npm run dev"}</div></div>
-      <div class="slots">${slots.join("")}</div>
-      <div class="levels">${(["easy", "normal", "hard"] as BotLevel[]).map((l, i) => `<div class="lvl${ctx.botLevel === l ? " on" : ""}" data-level="${l}">${svg(MISC.bot)}<div class="pips">${"<i></i>".repeat(i + 1)}</div></div>`).join("")}</div>
-      <div class="start${s.crew.length ? " on" : ""}"><svg viewBox="-60 -60 120 120"><circle r="50" class="bg"/>${ring(50, hold, "#f6ecd2", 10)}<g class="cicon" transform="scale(.9)">${BUTTON_ICONS.ready}</g></svg></div>`;
-    this.set("lobby", this.lobby, html);
-  }
-
-  private lobbyClick(e: MouseEvent) {
-    const t = e.target as HTMLElement;
-    const lv = t.closest("[data-level]") as HTMLElement | null;
-    if (lv) { this.onLevel(lv.dataset.level as BotLevel); return; }
-    const slot = t.closest("[data-slot]") as HTMLElement | null;
-    if (!slot) return;
-    const act = slot.dataset.act;
-    if (act === "add" || act === "cycle") this.onSlot(+slot.dataset.slot!, act);
   }
 
   // ------------------------------------------------------------------ edge markers
@@ -347,66 +302,36 @@ export class Hud {
 
   // ------------------------------------------------------------------ the sector map
 
-  private drawMap(s: GameState) {
-    const nodes = s.map.nodes;
-    const cols = Math.max(...nodes.map((n) => n.col)) + 1;
-    const cx = (c: number) => 110 + c * 250, cy = (n: { col: number; lane: number }) => {
-      const k = nodes.filter((m) => m.col === n.col).length;
-      return 130 + (n.lane - (k - 1) / 2) * 92;
-    };
-    const cur = s.map.current;
-    const visited = new Set(s.map.visited);
-    const curCol = cur >= 0 ? nodes[cur].col : -1;
-    let lines = "", dots = "";
-    for (const n of nodes) for (const m of n.next.map((i) => nodes[i])) {
-      const on = visited.has(n.id) && visited.has(m.id);
-      const avail = n.id === cur && m.col === curCol + 1;
-      lines += `<path d="M${cx(n.col)} ${cy(n)} C${cx(n.col) + 120} ${cy(n)} ${cx(m.col) - 120} ${cy(m)} ${cx(m.col)} ${cy(m)}" class="${on ? "on" : avail ? "next" : ""}"/>`;
-    }
-    for (const n of nodes) {
-      const here = n.id === cur, been = visited.has(n.id);
-      const gone = n.col < curCol && !been;
-      dots += `<g transform="translate(${cx(n.col)} ${cy(n)})" class="node${here ? " here" : ""}${been ? " been" : ""}${gone ? " gone" : ""}">
-        <circle r="${n.system === "boss" ? 46 : 38}" class="plate"/><g transform="scale(${n.system === "boss" ? 0.8 : 0.62})">${SYSTEM_ICONS[n.system]}</g></g>`;
-    }
-    const dark = curCol >= 1 ? cx(curCol - 1) - 40 : 0; // the Devourer has eaten all but the last hop
-    // The dream planet glows at the far end, past the last system: where all this is going (a
-    // little clearer the further along you are).
-    const last = nodes.filter((n) => n.col === cols - 1)[0];
-    const dx = cx(cols - 1) + 230, dy = last ? cy(last) : 130;
-    const near = clamp(0.55 + (curCol + 1) / cols * 0.45);
-    lines += last ? `<path d="M${cx(cols - 1) + 50} ${dy} L${dx - 70} ${dy}" class="dreamway"/>` : "";
-    dots += `<g transform="translate(${dx} ${dy}) scale(1.45)" class="dream" opacity="${near.toFixed(2)}">${DREAM_PLANET}</g>`;
-    const html = `<svg viewBox="0 0 ${110 * 2 + (cols - 1) * 250 + 230} 260">
-      <defs><linearGradient id="dev" x1="0" x2="1"><stop offset="0" stop-color="#030205" stop-opacity=".85"/><stop offset=".8" stop-color="#030205" stop-opacity=".7"/><stop offset="1" stop-color="#2a1640" stop-opacity="0"/></linearGradient></defs>
-      <g class="lines">${lines}</g>${dots}<rect x="-10" y="0" width="${Math.max(0, dark + 10)}" height="260" fill="url(#dev)"/></svg>`;
-    this.set("map", this.map, html);
-  }
+  private drawMap(s: GameState) { this.set("map", this.map, mapHtml(s, s.phase !== "fork", DREAM_PLANET)); }
 
   // ------------------------------------------------------------------ end cards
 
   private drawEnd(s: GameState, ctx: HudCtx) {
     const L = s.log, won = s.phase === "won";
     const path = s.map.visited.map((id) => `<i class="pnode">${svg(SYSTEM_ICONS[s.map.nodes[id].system])}</i>`).join(`<i class="dash"></i>`);
-    const row = (icon: string, n: number) => n > 0 ? `<div class="row">${pictures(icon, n)}</div>` : "";
+    const row = (icon: string, what: string, n: number) => n > 0 ? `<div class="row">${svg(icon)}<span>${what}</span><b>${n}</b></div>` : "";
     const rows = [
-      row(MISC.kill, L.kills), row(MISC.flame, L.firesOut), row(MISC.hull, L.breachesWelded), row(MISC.passenger, L.passengersServed),
-      row(MISC.bolt, L.surges3), row(MISC.star, s.log.bought.length),
+      row(MISC.kill, "Shot down", L.kills), row(MISC.flame, "Fires put out", L.firesOut), row(MISC.hull, "Holes closed", L.breachesWelded),
+      row(MISC.passenger, "Passengers fed", L.passengersServed), row(MISC.nut, "Scrap found", Math.round(L.scrapEarned)),
     ].join("");
     const crew = s.crew.map((c) => `<i class="who" style="--pc:${hexStr(c.color)}">${portrait(c, ctx.robot(c))}</i>`).join("");
     const hold = ctx.again;
-    // No words: one big pictogram. Won: the Moth with a gold star. Lost: the wreck, and why (the hull
-    // at zero, or the Devourer's maw when its time ran out).
-    const why = L.endReason === "devourer" ? MISC.devourer : MISC.hullZero;
+    // What happened, in words, and the picture: the dream world, or the wreck and what did it.
+    const dark = L.endReason === "devourer" || L.endReason === "bite", moth = !!s.moth;
+    const why = dark ? MISC.devourer : MISC.hullZero;
+    const done = s.map.visited.filter((id) => s.map.nodes[id].system !== "port").length;
+    const title = won ? "We made it" : dark ? "The dark caught us" : "The ship broke up";
+    const line = won ? "The world from the dream was real." : moth ? "We fell to the Moth, right at the end." : `We got to stretch ${done} of ${s.map.stretches}.`;
     const hero = won
       ? `<div class="hero won">${svg(DREAM_PLANET)}</div>`
       : `<div class="hero">${svg(MISC.wreck)}<i class="why">${svg(why)}</i></div>`;
     const html = `<div class="card">
       ${hero}
+      <div class="title">${title}</div><div class="line">${line}</div>
       <div class="path">${path}</div>
       <div class="rows">${rows}</div>
       <div class="crew">${crew}</div>
-      <div class="again"><svg viewBox="-60 -60 120 120"><circle r="50" class="bg"/>${ring(50, hold, "#f6ecd2", 10)}<g class="cicon" transform="scale(.9)">${BUTTON_ICONS.ready}</g></svg></div></div>`;
+      <div class="again"><svg viewBox="-60 -60 120 120"><circle r="50" class="bg"/>${ring(50, hold, "#f6ecd2", 10)}<g class="cicon" transform="scale(.9)">${BUTTON_ICONS.ready}</g></svg><span>Hold to fly again</span></div></div>`;
     this.set("end", this.end, html);
   }
 }

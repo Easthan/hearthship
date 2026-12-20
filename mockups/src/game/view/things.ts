@@ -6,7 +6,9 @@
 import * as THREE from "three";
 import { Beckon } from "./beckon";
 import { glow, lit, mesh, onLayer1, PAL, shade, toon } from "../../three/kit";
+import { tileCenter, wallSpot } from "../sim/grid.ts";
 import { PARTS } from "../sim/parts.ts";
+import { gunArc } from "../sim/threats.ts";
 import type { PartId } from "../sim/parts.ts";
 import { T } from "../sim/tuning.ts";
 import type { GameState, Thing, ThingKind, ThingTrait } from "../sim/types.ts";
@@ -15,6 +17,43 @@ import { P, clamp, damp, smooth } from "./common";
 import type { Fx } from "./fx";
 import { partModel, snack } from "./props";
 import { FLOOR_Y, WALL_H } from "./ship";
+
+// ------------------------------------------------------------------ what a gun can reach
+
+/** A gun's reach laid out flat round its muzzle, under the hull (so the ship always covers it): a
+ *  soft fan fading out to the end of its range, with a clear line at each end of its swing. */
+class Wedge {
+  mesh: THREE.Mesh;
+  private u = { uMid: { value: 0 }, uHalf: { value: 1 }, uR: { value: 20 }, uCol: { value: new THREE.Color() }, uFill: { value: 0 }, uEdge: { value: 0 }, uLen: { value: 1 }, uT: { value: 0 } };
+  constructor() {
+    const mat = new THREE.ShaderMaterial({
+      uniforms: this.u, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+      vertexShader: "varying vec2 vP; uniform float uR; void main() { vP = position.xz * uR; gl_Position = projectionMatrix * modelViewMatrix * vec4(position.x * uR, 0.0, position.z * uR, 1.0); }",
+      fragmentShader: `varying vec2 vP; uniform float uMid, uHalf, uR, uFill, uEdge, uLen, uT; uniform vec3 uCol;
+        void main() {
+          float r = length(vP), a = atan(vP.y, vP.x) - uMid;
+          float gap = uHalf - abs(atan(sin(a), cos(a)));            // inside the swing: > 0
+          float in_ = smoothstep(0.0, 0.25 / max(r, 0.3), gap);
+          float out_ = 1.0 - smoothstep(uLen * 0.25, uLen, r / uR);
+          float wave = 0.85 + 0.15 * sin(r * 1.6 - uT * 3.0);
+          float line = (1.0 - smoothstep(0.09, 0.22, abs(gap) * r)) * (1.0 - smoothstep(uLen * 0.35, uLen, r / uR));
+          float al = max(in_ * out_ * wave * uFill, line * uEdge);
+          if (al < 0.004) discard;
+          gl_FragColor = vec4(uCol, al);
+        }`,
+    });
+    this.mesh = onLayer1(new THREE.Mesh(new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2), mat));
+    this.mesh.frustumCulled = false;
+  }
+  /** `at`: the wall tile (the rules narrow the swing where the hull's in the way). `len`: how much
+   *  of the range to draw. */
+  set(at: { tx: number; ty: number }, facing: number, trait: ThingTrait | null, color: number, fill: number, edge: number, len: number, t: number) {
+    const r = gunArc(facing, trait, at), { x, y } = tileCenter(at.tx, at.ty);
+    this.mesh.position.copy(P(x + Math.cos(facing) * 25, y + Math.sin(facing) * 25, -0.5));
+    this.u.uMid.value = (r.from + r.to) / 2; this.u.uHalf.value = (r.to - r.from) / 2; this.u.uR.value = r.range / 50;
+    this.u.uCol.value.setHex(color); this.u.uFill.value = fill; this.u.uEdge.value = edge; this.u.uLen.value = len; this.u.uT.value = t;
+  }
+}
 
 const cyl = (rt: number, rb: number, h: number, seg = 16) => new THREE.CylinderGeometry(rt, rb, h, seg);
 const box = (w: number, h: number, d: number) => new THREE.BoxGeometry(w, h, d);
@@ -310,6 +349,7 @@ export class ThingsView {
   private lamps: THREE.PointLight[] = [];
   private fresh = new Set<number>();
   private placedBy = new Map<number, number>();
+  private wedges: Wedge[] = [];
   /** Set by the main view: where a crew member's hands are (world), for the lift. */
   handsOf: (crew: number) => THREE.Vector3 = () => new THREE.Vector3();
 
@@ -365,6 +405,8 @@ export class ThingsView {
     }
     for (const [id, v] of this.views) if (!seen.has(id)) { this.group.remove(v.root, v.ring); this.views.delete(id); }
 
+    this.reaches(s, t);
+
     // Lifting: up, shrink, toward the carrier's hands.
     this.lifting = this.lifting.filter((l) => {
       l.t += dt / 0.3;
@@ -384,6 +426,27 @@ export class ThingsView {
       l.intensity = lp ? (lp.powered ? 9 : 6.5) * (0.95 + Math.sin(t * 13 + i) * 0.02) : 0;
       if (lp) l.position.copy(P(lp.x, lp.y, 1.4));
     });
+  }
+
+  /** Guns' reach: while someone carries a gun in a break, its fan from the ghost on the wall (green,
+   *  red where it can't go) and every placed gun's, fainter, so a side nothing covers stays dark; in
+   *  flight, just the ends of the swing of each gun someone's on. */
+  private reaches(s: GameState, t: number) {
+    let n = 0;
+    const next = () => { let w = this.wedges[n++]; if (!w) { w = new Wedge(); this.wedges.push(w); this.group.add(w.mesh); } w.mesh.visible = true; return w; };
+    const guns = s.things.filter((x) => x.kind === "gun");
+    if (s.phase === "build") {
+      const held = s.crew.map((c) => ({ c, b: c.carryBox === null ? undefined : s.boxes.find((b) => b.id === c.carryBox) })).filter((x) => x.b?.item === "gun");
+      if (held.length) for (const g of guns) next().set(g, g.facing, g.trait, 0x7fd4ff, 0.2, 0.28, 0.8, t);
+      for (const { c, b } of held) {
+        const at = c.placeTile, w = at ? wallSpot(at.tx, at.ty) : null;
+        if (!at || !w) continue;
+        next().set(at, w.facing, b!.trait, at.ok ? 0x8ff0a4 : 0xff6a5a, 0.36, 0.95, 1, t);
+      }
+    } else if (s.phase === "system") {
+      for (const g of guns) if (g.user !== null && !g.shorted) next().set(g, g.facing, g.trait, 0xffe2a0, 0.05, 0.42, 0.7, t);
+    }
+    for (; n < this.wedges.length; n++) this.wedges[n].mesh.visible = false;
   }
 
   private animate(v: ThingView, s: GameState, t: number, dt: number) {

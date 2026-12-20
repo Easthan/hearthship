@@ -25,9 +25,11 @@ import {
 } from "../sim/grid.ts";
 import { T } from "../sim/tuning.ts";
 import { fitsKind } from "../sim/hull.ts";
-import type { AttachPoint, GameState, HullStyle, ModuleKind, ShipModule } from "../sim/types.ts";
+import type { AttachPoint, GameState, HullStyle, ModuleKind, PowerKind, ShipModule } from "../sim/types.ts";
 import { MISC, THING_ICONS } from "../ui/icons.ts";
-import { P, X, Z, additive, clamp, damp, noise1, picture, smooth, svgTexture } from "./common";
+import { Beckon } from "./beckon";
+import { P, POWER_HEX, X, Z, additive, clamp, damp, noise1, picture, smooth, svgTexture } from "./common";
+import { wordSprite } from "./fx";
 
 /** The hull shell's top (the plated band round the cabin): guns and hatches sit on it. */
 export const WALL_H = 0.36;
@@ -223,14 +225,22 @@ export class ShipView {
   private lineGlow = new THREE.MeshBasicMaterial({ color: 0x5fd8e8, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
   private padRing = new THREE.MeshBasicMaterial({ color: 0xffd27a, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
   private padGlow = glow(0xffd27a, 4.5, 0.18);
-  private coreOrb!: THREE.Mesh;
-  private coreGlow = glow(PAL.core, 2.2, 0.85);
-  private coreLight = new THREE.PointLight(0x6ff2ff, 4, 0, 2);
+  /** The Hearth (the Core): a real fire in an iron basket. Its flames stand as tall as `ship.heat`. */
+  private hearth = new Hearth();
+  private coreGlow = glow(0xff9a3a, 2.2, 0.85);
+  private coreLight = new THREE.PointLight(0xffa050, 4, 0, 2);
+  /** What the fire ate this frame (the beads' kinds): index.ts makes it spit sparks in their colour. */
+  ate: PowerKind[] = [];
+  private beadsSeen = new Map<number, PowerKind>();
+  private surgeSeen = -1;
   private needle = new THREE.Group();
   private needleK = 0.1;
   private lever = new THREE.Group();
   private knobMat = new THREE.MeshToonMaterial({ color: 0xd24b3a, gradientMap: toonGradient(), emissive: 0xd24b3a, emissiveIntensity: 0 });
   private knobGlow = glow(0xff7a5c, 1.4, 0);
+  /** The lever is ready: a pulsing ring, a bobbing arrow and the word for it. */
+  private leverCall = new Beckon(0xffc24d, true, 1.25);
+  private leverWord = wordSprite("Pull to jump!", "#ffe08a", 42);
   private drive!: THREE.Mesh;
   private driveGlow = glow(0x86f4ff, 1.6, 0.6);
   private driveMat = new THREE.MeshBasicMaterial({ color: 0x86f4ff });
@@ -298,6 +308,8 @@ export class ShipView {
     this.lever.add(mesh(new THREE.SphereGeometry(0.17, 16, 12), this.knobMat, 0, 0.92, 0));
     this.knobGlow.position.set(0, 0.92, 0);
     this.lever.add(this.knobGlow);
+    this.inner.add(this.leverCall.root, this.leverWord);
+    this.leverWord.center.set(1, 0.5); // (off to the left, clear of the fire)
     this.rebuild(null);
   }
 
@@ -594,17 +606,12 @@ export class ShipView {
     const cx = SPOTS.core.x, cy = SPOTS.core.y;
     g.add(mesh(new THREE.CylinderGeometry(0.5, 0.54, 0.22, 28), toon(PAL.metalDark), X(cx), 0.11 + FLOOR_Y, Z(cy)));
     g.add(mesh(new THREE.CylinderGeometry(0.42, 0.45, 0.16, 28), toon(PAL.metal), X(cx), 0.3 + FLOOR_Y, Z(cy)));
-    for (let i = 0; i < 4; i++) {
-      const a = i * Math.PI / 2 + Math.PI / 4;
-      g.add(mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.75, 6), toon(PAL.metal), X(cx) + Math.cos(a) * 0.38, 0.75, Z(cy) + Math.sin(a) * 0.38));
-    }
-    const cage = mesh(new THREE.TorusGeometry(0.38, 0.04, 6, 28), toon(PAL.metal), X(cx), 1.12, Z(cy));
-    cage.rotation.x = Math.PI / 2;
-    g.add(cage);
-    this.coreOrb = mesh(new THREE.SphereGeometry(0.28, 24, 18), lit(PAL.core), X(cx), 0.72, Z(cy));
-    this.coreOrb.castShadow = false;
-    g.add(this.coreOrb);
-    this.coreGlow.position.copy(P(cx, cy, 0.75));
+    const rim = mesh(new THREE.TorusGeometry(0.48, 0.06, 8, 32), toon(0xd9a441), X(cx), 0.44, Z(cy));
+    rim.rotation.x = Math.PI / 2;
+    g.add(rim);
+    this.hearth.root.position.copy(P(cx, cy, 0.4));
+    g.add(this.hearth.root);
+    this.coreGlow.position.copy(P(cx, cy - 45, 0.9));
     g.add(this.coreGlow);
     const dial = new THREE.Group();
     dial.position.copy(P(cx, cy + 25, 0.42));
@@ -1361,16 +1368,35 @@ export class ShipView {
 
     const coreT = s.things.find((x) => x.kind === "core");
     const tap = coreT && coreT.user !== null ? coreT.progress : 0;
-    this.coreLight.intensity = 3 + fill * 6 + tap * 5;
-    (this.coreGlow.material as THREE.SpriteMaterial).opacity = 0.5 + fill * 0.45;
-    this.coreGlow.scale.setScalar(1.8 + fill * 1.6 + tap * 0.8 + Math.sin(t * 3) * 0.1 * fill);
-    this.coreOrb.scale.setScalar(0.85 + fill * 0.3 + tap * 0.15);
+    // The Hearth: as tall and bright as it's hot; it leaps at every bite (a bead landing, a crate
+    // fed in), and roars as a surge leaves it.
+    this.ate = [];
+    const beads = new Map(s.beads.map((b) => [b.id, b.kind]));
+    for (const [id, k] of this.beadsSeen) if (!beads.has(id)) { this.ate.push(k); this.hearth.eat(0.45, POWER_HEX[k]); }
+    if (this.ate.length > 6) this.ate.length = 6;
+    this.beadsSeen = beads;
+    if (s.surge && s.surge.id !== this.surgeSeen) this.hearth.eat(1, 0xb8fbff);
+    this.surgeSeen = s.surge?.id ?? -1;
+    if (this.fuelFlash > 0.98) this.hearth.eat(0.9, POWER_HEX.delivery);
+    const fire = this.hearth.update(clamp(ship.heat ?? 0.7), fill + tap * 0.5, t, dt);
+    this.coreLight.intensity = 1.2 + fire * 7 + fill * 3 + tap * 4;
+    this.coreLight.color.setHex(0xff5a24).lerp(WARM, clamp(fire));
+    (this.coreGlow.material as THREE.SpriteMaterial).color.setHex(0xff5020).lerp(WARM, clamp(fire));
+    (this.coreGlow.material as THREE.SpriteMaterial).opacity = 0.14 + clamp(fire) * 0.16;
+    this.coreGlow.scale.setScalar(1.6 + fire * 2.4 + tap * 0.8);
     this.needleK = damp(this.needleK, ship.needle, 6, dt);
     this.needle.rotation.z = 1.2 - this.needleK * 2.4 + Math.sin(t * 7) * 0.02 * (ship.needle > T.needleRed ? 4 : 1);
 
     const lev = s.things.find((x) => x.kind === "lever");
-    this.lever.rotation.z = 0.5 - (lev?.progress ?? 0) * 1.1;
     const ready = inSystem && !!s.system?.leverOpen && s.stop?.system !== "boss";
+    const pulled = lev?.progress ?? 0;
+    // Ready: it stands taller, trembles, and calls out to be pulled (until someone's on it).
+    this.lever.rotation.z = 0.5 - pulled * 1.1 + (ready && !pulled ? Math.sin(t * 19) * 0.05 : 0);
+    this.lever.scale.setScalar(damp(this.lever.scale.x, ready ? 1.5 : 1, 6, dt));
+    this.leverCall.root.position.copy(P(SPOTS.lever.x, SPOTS.lever.y, FLOOR_Y));
+    this.leverCall.update(ready && !pulled, t, dt);
+    this.leverWord.position.copy(P(SPOTS.lever.x - 45, SPOTS.lever.y, 2.4));
+    this.leverWord.visible = ready && !pulled;
     this.knobMat.emissiveIntensity = ready ? 0.8 + Math.sin(t * 7) * 0.2 : 0;
     (this.knobGlow.material as THREE.SpriteMaterial).opacity = ready ? 0.75 + Math.sin(t * 7) * 0.2 : 0;
     this.knobGlow.scale.setScalar(ready ? 1.6 + Math.sin(t * 7) * 0.3 : 1.2);
@@ -1438,6 +1464,91 @@ export class ShipView {
   /** Where the steering thrusters are (ship-frame px), for their puffs. */
   thruster(side: "nose" | "left" | "right") { return this.thrusters[side]; }
 }
+
+const WARM = new THREE.Color(0xffb060);
+
+// ------------------------------------------------------------------ the Hearth's fire
+
+/** One band of drawn fire: a flat cut-out with three swaying tongues, reshaped every frame. Flat, so
+ *  the ink pass draws one clean line round it and none inside (solid little flames turn to scribble). */
+class Flame {
+  mesh: THREE.Mesh;
+  private pos: THREE.BufferAttribute;
+  private static N = 36;
+  constructor(public mat: THREE.MeshBasicMaterial, private size: number, z: number) {
+    const N = Flame.N, geo = new THREE.BufferGeometry(), ix: number[] = [];
+    this.pos = new THREE.BufferAttribute(new Float32Array((N + 1) * 6), 3).setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < N; i++) ix.push(i * 2, i * 2 + 2, i * 2 + 1, i * 2 + 1, i * 2 + 2, i * 2 + 3);
+    geo.setAttribute("position", this.pos);
+    geo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array((N + 1) * 6).map((_, i) => (i % 3 === 2 ? 1 : 0)), 3));
+    geo.setIndex(ix);
+    this.mesh = new THREE.Mesh(geo, mat);
+    this.mesh.position.z = z;
+    this.mesh.frustumCulled = false;
+  }
+  /** `w`: half its width (m), `h`: how tall its middle tongue stands (m). */
+  shape(w: number, h: number, t: number) {
+    const N = Flame.N, k = this.size, n = (i: number, sp: number) => noise1(t * sp + i * 17.3, 5) - 0.5;
+    // Side tongues come and go; the middle one only flickers.
+    const tongues = [[0, 0.8, 1 + n(0, 5) * 0.35], [-0.5, 0.5, 0.56 + n(1, 4.3) * 0.5], [0.52, 0.48, 0.5 + n(2, 4.9) * 0.5]];
+    const sway = n(4, 2.2) * 0.75;
+    for (let i = 0; i <= N; i++) {
+      const u = (i / N) * 2 - 1;
+      let y = 0;
+      for (const [c, wide, tall] of tongues) y = Math.max(y, tall * Math.pow(Math.max(0, 1 - Math.abs(u - c) / wide), 0.8));
+      y = y * h * k + 0.02;
+      // The foot's round; the tips lean and curl.
+      const lean = sway * (y / Math.max(0.2, h)) ** 1.5 * w * 1.2 + Math.sin(t * 7 + y * 3) * 0.05 * y, x = u * w * Math.sqrt(k);
+      this.pos.setXYZ(i * 2, x, -0.16 * Math.sqrt(1 - u * u), 0);
+      this.pos.setXYZ(i * 2 + 1, x * (1 - 0.18 * Math.min(1, y / h)) + lean, y, 0);
+    }
+    this.pos.needsUpdate = true;
+  }
+}
+
+/** The ship's fire, standing in an iron bowl of coals. */
+class Hearth {
+  root = new THREE.Group();
+  private fire = new THREE.Group();
+  private bands = [1, 0.66, 0.36].map((k, i) => new Flame(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), k, i * 0.02));
+  private coal = new THREE.MeshBasicMaterial({ color: 0xff5a1c });
+  private heat = 0.7;
+  private gulp = 0;
+  private food = new THREE.Color(0xffffff);
+  constructor() {
+    this.fire.add(...this.bands.map((b) => b.mesh));
+    // It leans back toward the camera's line of sight, so it shows its full height from above.
+    this.fire.rotation.x = -0.6;
+    this.fire.position.set(0, 0.08, 0.16);
+    this.root.add(this.fire);
+    for (let i = 0; i < 7; i++) {
+      // (Coals heaped along the front, at the fire's foot.)
+      const a = (i / 6) * Math.PI, lump = mesh(new THREE.DodecahedronGeometry(0.12 + (i % 3) * 0.02), i % 2 ? toon(0x2a2024) : this.coal, Math.cos(a) * 0.36, 0.03, Math.sin(a) * 0.36);
+      lump.rotation.set(i, i * 2, 0);
+      lump.castShadow = false;
+      this.root.add(lump);
+    }
+  }
+  /** Something reached it: it leaps, flushed for a moment with what it ate. */
+  eat(k: number, color: number) { this.gulp = Math.min(1.2, Math.max(this.gulp, k * 0.6) + k * 0.4); this.food.setHex(color); }
+  /** Returns how strongly it burns (0..1.3), for the light round it. */
+  update(heat: number, fed: number, t: number, dt: number) {
+    this.heat = damp(this.heat, heat, 2, dt);
+    this.gulp = Math.max(0, this.gulp - dt * 1.9);
+    const k = this.heat, g = this.gulp;
+    // Low and sullen when cold; a tall bright blaze when hot.
+    const tall = 0.5 + Math.pow(k, 1.15) * 2.1 + clamp(fed) * 0.25 + g * 0.8, wide = 0.42 + k * 0.4 + g * 0.16, hot = clamp(k * 1.5 + g * 0.4);
+    const paint = [[0x6a1c10, 0xff5a1c, 0], [0xa83a18, 0xffa32a, 0.35], [0xd86a28, 0xffe070, 0.75]];
+    this.bands.forEach((b, i) => {
+      b.shape(wide, tall, t * (0.8 + k * 0.5));
+      const [cold, warm, tint] = paint[i];
+      b.mat.color.setHex(cold).lerp(TMP.setHex(warm), hot).lerp(this.food, Math.min(0.6, g * tint));
+    });
+    this.coal.color.setHex(0x8a2410).lerp(TMP.setHex(0xff8a3a), clamp(k + g * 0.5));
+    return k + g * 0.4;
+  }
+}
+const TMP = new THREE.Color();
 
 const slideEnd = 2.2;
 

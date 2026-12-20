@@ -10,11 +10,11 @@ import type { PartId } from "../sim/parts.ts";
 import type { Box, Crew, GameState, ModuleKind, ThingKind, ThingTrait } from "../sim/types.ts";
 import { MISC, SHOP_ICONS } from "../ui/icons.ts";
 import { P, damp, picture, svgTexture } from "./common";
-import type { Fx } from "./fx";
+import { wordSprite, type Fx } from "./fx";
 import { FLOOR_Y, WALL_H } from "./ship";
 import { thingModel } from "./things";
 
-const CARD = 0xc8924f, CARD_D = 0x9a6a38, TAPE = 0xe8d4a8, RIBBON = 0xff6f9a;
+const CARD = 0xc8924f, CARD_D = 0x9a6a38, TAPE = 0xe8d4a8, RIBBON = 0xff6f9a, GOLD = 0xffc83a;
 
 /** A cardboard box with what's inside turning above it. */
 export function boxModel(item: Box["item"], part: PartId | null, look = 0, trait: ThingTrait | null = null, module: ModuleKind | null = null) {
@@ -58,6 +58,26 @@ function priceSvg(n: number, afford: boolean) {
   return { svg: `<svg width="${w}" height="${h}" preserveAspectRatio="none" viewBox="-55 -60 ${w} ${h}"><g ${afford ? "" : 'opacity=".5" style="filter:grayscale(1)"'}>${items.reverse().join("")}</g></svg>`, w, h };
 }
 
+/** The last stretch's job earned this one: a wide gold ribbon with a star on it, a glow round its
+ *  foot and the word itself, so it never looks like just another thing handed over. */
+function earned() {
+  const g = new THREE.Group();
+  g.add(mesh(new THREE.BoxGeometry(0.66, 0.475, 0.13), toon(GOLD), 0, 0.24, 0));
+  g.add(mesh(new THREE.BoxGeometry(0.13, 0.475, 0.6), toon(GOLD), 0, 0.24, 0));
+  const sh = new THREE.Shape();
+  for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i / 10) * Math.PI * 2, r = i % 2 ? 0.11 : 0.24; if (i) sh.lineTo(Math.cos(a) * r, -Math.sin(a) * r); else sh.moveTo(Math.cos(a) * r, -Math.sin(a) * r); }
+  const star = mesh(new THREE.ExtrudeGeometry(sh, { depth: 0.07, bevelEnabled: false }), toon(0xfff0b0), 0, 0.27, 0.3);
+  star.name = "star";
+  g.add(star);
+  const ring = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.56, 0.7, 48), new THREE.MeshBasicMaterial({ color: GOLD, transparent: true, opacity: 0.9, depthWrite: false })));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.03; ring.name = "ring";
+  g.add(ring, glow(GOLD, 3.4, 0.55));
+  const w = wordSprite("Earned!", "#ffe08a", 32);
+  w.position.set(0, 0.1, 0.95);
+  g.add(w);
+  return g;
+}
+
 function ribbonBow() {
   const g = new THREE.Group();
   g.add(mesh(new THREE.BoxGeometry(0.64, 0.465, 0.08), toon(RIBBON), 0, 0.235, 0));
@@ -82,6 +102,7 @@ class BoxView {
   ringMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95, depthWrite: false, side: THREE.DoubleSide });
   lastBuy = -1;
   halo = glow(0xffe2a0, 1.6, 0);
+  earned: THREE.Group | null = null;
   born = 0;
   constructor(public b: Box) {
     this.model = boxModel(b.item, b.part, b.look ?? 0, b.trait ?? null, b.module ?? null);
@@ -154,10 +175,17 @@ export class BoxesView {
       show.position.y = 0.62 + Math.sin(t * 2 + b.id) * 0.05;
       const offered = b.state === "offered";
       const free = offered && b.from !== "trader" && freeLeft > 0;
-      v.ribbon.visible = free;
+      v.ribbon.visible = free && !b.reward;
+      if (b.reward && !v.earned) { v.earned = earned(); v.root.add(v.earned); }
+      if (v.earned) {
+        v.earned.visible = !!b.reward;
+        const ring = v.earned.getObjectByName("ring");
+        ring?.scale.setScalar(1 + Math.sin(t * 4 + b.id) * 0.07);
+        if (Math.random() < dt * 5) this.fx.burst({ x: v.root.position.x + (Math.random() - 0.5) * 0.9, y: 0.5 + Math.random() * 0.7, z: v.root.position.z + (Math.random() - 0.5) * 0.7, n: 1, color: 0xffe08a, speed: 0.5, size: 0.32, life: 0.8, grow: -1 });
+      }
       if (free && Math.random() < dt * 3) this.fx.burst({ x: v.root.position.x + (Math.random() - 0.5) * 0.7, y: 0.6 + Math.random() * 0.5, z: v.root.position.z + (Math.random() - 0.5) * 0.6, n: 1, color: 0xfff0b0, speed: 0.4, size: 0.28, life: 0.7, grow: -1 });
       // Price: nuts floating in front of the box (only when it costs something now).
-      const showPrice = offered && !free && b.price > 0;
+      const showPrice = offered && !free && !b.reward && b.price > 0;
       const afford = s.ship.scrap >= b.price;
       const key = showPrice ? `${b.price}|${afford}` : "";
       if (key !== v.priceKey) {

@@ -8,7 +8,7 @@
 import * as THREE from "three";
 import { SHIP_CENTER, tileCenter } from "../sim/grid.ts";
 import { glow } from "../../three/kit";
-import type { BotLevel, Crew, GameEvent, GameState } from "../sim/types.ts";
+import type { Crew, GameEvent, GameState } from "../sim/types.ts";
 import { P, POWER_HEX, X, Z, clamp, damp, smooth } from "./common";
 import { BoxesView } from "./boxes";
 import { CargoView } from "./cargo";
@@ -36,7 +36,7 @@ export interface ViewOpts {
   minded: (c: Crew) => boolean;
   joinUrl: () => string;
   online: () => boolean;
-  botLevel: () => BotLevel;
+ 
   again: () => number;
   shake: boolean;
   /** Helper trails on the floor (default on). */
@@ -101,6 +101,8 @@ export class GameView {
   private flyerPool: THREE.Sprite[] = [];
   private goal = -1;
   private lastPos = { x: 0, y: 0 };
+  /** 0..1: someone's carrying a gun in a break (the camera gives its reach some room). */
+  private gunCarry = 0;
 
   constructor(stage: HTMLElement, private o: ViewOpts) {
     const s = this.scene;
@@ -231,6 +233,7 @@ export class GameView {
         case "shot": fw.burst({ x: P(e.x, e.y).x, y: 1.0, z: P(e.x, e.y).z, n: 1, color: 0xfff0c0, speed: 0, size: 1.2, life: 0.08 }); break;
         case "enemyShot": fw.burst({ x: P(e.x, e.y).x, y: 0.6, z: P(e.x, e.y).z, n: 1, color: 0xff6a3a, speed: 0, size: 1.4, life: 0.15 }); break;
         case "hit": {
+          if (e.source === "moth") break; // (her blows land in their own way: see "mothAttack")
           const p = P(e.x, e.y, 0.8);
           fx.explosion(p, e.source === "bite" ? 1.8 : 0.7);
           this.shake(0.08 + Math.min(0.25, e.damage * 0.03));
@@ -339,8 +342,9 @@ export class GameView {
           for (let i = 0; i < 10; i++) { const a = (i / 10) * Math.PI * 2; fx.sparks(P(SHIP_BOX.cx + Math.cos(a) * SHIP_BOX.w * 0.45, SHIP_BOX.cy + Math.sin(a) * SHIP_BOX.h * 0.45, 0.6), 0xd8dee6, 6, 2); }
           break;
         case "mothAttack":
-          if (!e.countered && (e.attack === "gust" || e.attack === "lunge" || e.attack === "grab")) this.shake(0.3);
-          if (e.attack === "gust") for (let i = 0; i < 6; i++) fx.burst({ x: X(SHIP_CENTER.x) - 8, y: 1.5, z: Z(SHIP_CENTER.y) + (i - 3) * 2, n: 6, color: 0xcfe0f0, speed: 14, dir: [1, 0, 0], spread: 0.08, size: 0.2, life: 0.6, drag: 0 });
+          // Her arms close round the nose (the bite, if it comes, lands as a new mark: see update).
+          if (e.attack === "grab") { this.shake(0.25); fx.pop(P(SHIP_BOX.nose.x, SHIP_BOX.nose.y, 1), 0xff7ad0, 3); }
+          else if (e.x !== undefined && e.y !== undefined) this.blow(e.attack === "gust" ? "scorch" : "claw", e.x, e.y, e.damage ?? (e.countered ? 0 : 3));
           break;
         case "mothPhase": if (s.moth) { this.camPush(this.w(s.moth.x, s.moth.y), 0.9, 1.4); this.shake(0.2); } break;
         case "eyesOpen": if (s.moth) fw.pop(this.world.worldToLocal(this.moth.eyesWorld()), 0xffd070, 2.5); break;
@@ -450,6 +454,56 @@ export class GameView {
     if (this.dmgAt.size > 200) this.dmgAt.clear();
   }
 
+  /** One of the Moth's blows lands on the hull at (x, y) (ship px): a bang, torn plating and a
+   *  shake, all as big as the damage; a dodged one (0) only whistles past. */
+  private blow(kind: "scorch" | "claw" | "bite", x: number, y: number, dmg: number) {
+    const fx = this.fx, p = P(x, y, 0.9);
+    // Outward from the ship's middle: what's torn off flies that way.
+    const dx = x - SHIP_BOX.cx, dy = y - SHIP_BOX.cy, l = Math.hypot(dx, dy) || 1;
+    if (dmg <= 0) {
+      fx.burst({ x: p.x, y: 1, z: p.z, n: 16, color: POWER_HEX.dodge, speed: 8, size: 0.25, life: 0.5, drag: 1.5 });
+      return;
+    }
+    const k = clamp(dmg / 4, 0.5, 1.6), hot = kind === "scorch" ? 0xff9a3a : kind === "claw" ? 0xffe0b0 : 0xff9ae0;
+    fx.explosion(p, 1.1 * k);
+    fx.pop(p, 0xffffff, 3.2 * k);
+    fx.burst({ x: p.x, y: 1, z: p.z, n: Math.round(26 * k), color: hot, speed: 9, dir: [dx / l, 0.35, dy / l], spread: 0.8, size: 0.34, life: 0.8, drag: 1.6 });
+    fx.burst({ x: p.x, y: 0.8, z: p.z, n: Math.round(14 * k), color: 0xa8a29a, speed: 6, dir: [dx / l, 0.4, dy / l], spread: 0.7, size: 0.42, life: 1.3, gravity: 3, drag: 0.8, solid: true });
+    if (kind === "scorch") for (let i = 0; i < 5; i++) fx.smoke(P(x + (i - 2) * 12, y, 0.9), 2, 0x3a3230);
+    this.flash = Math.max(this.flash, 0.12 + dmg * 0.03);
+    this.shake(0.16 + dmg * 0.06);
+  }
+  private bites = new Set<number>();
+
+  /** Whales keep well clear of the fight: while the Moth's here, one that drifts between her and
+   *  the ship (or close to either) dives: small, far down and off to the side, so nothing is ever
+   *  between you and her face. Only the picture: the rules still have it swimming where it was. */
+  private dives = new Map<number, number>();
+  private whalesDive(s: GameState, dt: number) {
+    const m = s.moth;
+    if (!s.system || !m) { this.dives.clear(); return; }
+    const a = s.ship.pos, vx = m.x - a.x, vy = m.y - a.y, vv = vx * vx + vy * vy || 1;
+    for (const p of s.system.places) {
+      const v = p.kind === "whale" && p.state !== "eaten" ? this.places["views"].get(p.id) : undefined;
+      if (!v || v.gone) continue;
+      const root = v.root;
+      // How near its middle is to the line from the ship to her.
+      const k = clamp(((p.x - a.x) * vx + (p.y - a.y) * vy) / vv), ox = p.x - a.x - vx * k, oy = p.y - a.y - vy * k, off = Math.hypot(ox, oy);
+      const was = this.dives.get(p.id) ?? (m.here && off < p.r * 3 ? 1 : 0);
+      const d = damp(was, m.here && off < p.r * (was > 0.5 ? 3.8 : 3) ? 1 : 0, 0.9, dt);
+      this.dives.set(p.id, d);
+      const q = smooth(d);
+      if (q < 0.005) { root.scale.setScalar(1); continue; }
+      // Off to whichever side of that line it's already on.
+      const l = Math.sqrt(vv), side = (p.x - a.x) * -vy + (p.y - a.y) * vx >= 0 ? 1 : -1;
+      const out = Math.max(0, p.r * 2.8 - off) * q, down = 14 * q;
+      root.position.copy(P(p.x + (-vy / l) * side * out, p.y + (vx / l) * side * out, -down));
+      root.position.z -= down * SINK;
+      root.scale.setScalar(1 - q * 0.55);
+      if (v.ring) v.ring.root.visible = false;
+    }
+  }
+
   /** Jumped straight into a phase (reviews), or arrived: tidy up and snap the camera. */
   settle() {
     this.fx.clear(); this.fxWorld.clear(); this.outside.clear();
@@ -457,6 +511,7 @@ export class GameView {
     this.flyers = [];
     this.lead.set(0, 0);
     this.goal = -1;
+    this.dives.clear(); this.bites.clear();
   }
 
   // ------------------------------------------------------------------ frame
@@ -475,6 +530,11 @@ export class GameView {
     this.lastPos = { x: pos.x, y: pos.y };
     const jumpMove = Math.hypot(moved.x, moved.y) > 400; // a new system: don't streak the stars
     this.space.update(s, t, dt, this.camTarget, jumpMove ? { x: 0, y: 0 } : moved);
+    // (The fork's lanes wear their cards, map.ts: no second badge out in space.)
+    if (s.phase === "fork") {
+      for (const l of this.space["laneList"]) l.icon.visible = l.ring.visible = false;
+      for (const o of [this.space["dream"].root, this.space["dreamGlow"], this.space["dreamVeil"]]) o.visible = false; // (it's on the map)
+    }
     this.journey.flavourLook = s.run?.flavour?.look ?? 0;
     this.journey.update(s, t, dt, this.camTarget, jumpMove ? { x: 0, y: 0 } : moved, this.camera.position);
     this.space.tint(this.journey.look.stars);
@@ -484,7 +544,13 @@ export class GameView {
       const b = s.boxes.find((x) => x.id === c.carryBox);
       return !!b && (b.item === "gun" || b.item === "hatch");
     });
+    this.gunCarry = damp(this.gunCarry, s.phase === "build" && s.crew.some((c) => c.carryBox !== null && s.boxes.find((b) => b.id === c.carryBox)?.item === "gun") ? 1 : 0, 3, dt);
     this.ship.update(s, t, dt, carryingWall);
+    // The Hearth spits sparks in the colour of what it just ate; cold, it only smokes.
+    for (const k of this.ship.ate) this.fx.burst({ x: X(SPOTS.core.x), y: 1.1, z: Z(SPOTS.core.y), n: 9, color: POWER_HEX[k], speed: 2.6, dir: [0, 1, 0], spread: 0.6, size: 0.2, life: 0.7, drag: 1.2 });
+    if (s.phase === "system" && Math.random() < dt * (3.5 - 14 * (s.ship.heat ?? 0.7))) this.fx.smoke(P(SPOTS.core.x, SPOTS.core.y, 1));
+    // A grab she held on through bites as it ends (it has no event of its own).
+    for (const k of s.moth?.marks ?? []) if (k.kind === "bite" && !this.bites.has(k.id)) { this.bites.add(k.id); if (k.age < 0.5) this.blow("bite", k.x, k.y, k.dmg); }
     const frozen = this.breakup.active;
     this.things.update(s, t, dt, frozen);
     this.boxes.update(s, t, dt);
@@ -492,6 +558,7 @@ export class GameView {
     this.crew.update(s, t, dt, this.o.robot, this.o.minded);
     this.power.update(s, t, dt);
     this.places.update(s, t, dt);
+    this.whalesDive(s, dt);
     this.hazards.update(s, t, dt);
     this.landmarks.update(s, t, dt);
     this.outside.update(s, t, dt);
@@ -561,7 +628,7 @@ export class GameView {
 
     const cam = this.camera;
     this.hud.update(s, {
-      robot: this.o.robot, joinUrl: this.o.joinUrl(), online: this.o.online(), botLevel: this.o.botLevel(), camera: cam,
+      robot: this.o.robot, joinUrl: this.o.joinUrl(), online: this.o.online(), camera: cam,
       goal: this.goal, flash: this.flash, again: this.o.again(),
       fork: s.fork && this.space.forkBest ? { icon: this.stagePx(this.space.forkBest), nose: this.stagePx(this.ship.inner.localToWorld(P(SHIP_BOX.nose.x, SHIP_BOX.nose.y, 1.2))) } : null,
       toScreen: (x, y, h = 0.4) => {
@@ -592,6 +659,9 @@ export class GameView {
 
   /** A WORLD FRAME point (px) in stage px (for reviews). */
   screenOf(x: number, y: number, h = 0.5) { return this.stagePx(this.w(x, y, h)); }
+
+  /** A SHIP FRAME point (px), h meters up, in stage px (the guide's labels). */
+  shipPx(x: number, y: number, h = 0) { return this.stagePx(P(x, y, h)); }
 
   /** A scene point in stage px (the 1920x1080 frame). */
   private stagePx(p: THREE.Vector3) {
@@ -665,10 +735,15 @@ export class GameView {
       // The whole ship framed, refitting as it grows (a module bolts on: SHIP_BOX grows with it),
       // and any room ghost being held out at an attach point (a stern engine, a pair of side rooms).
       const F = this.ship.frame, fw = F.x1 - F.x0, fh = F.y1 - F.y0;
-      target = P((F.x0 + F.x1) / 2, (F.y0 + F.y1) / 2 - 8); dist = Math.max(30, fh * 0.049, fw * 0.032);
+      target = P((F.x0 + F.x1) / 2, (F.y0 + F.y1) / 2 - 8); dist = Math.max(30, fh * 0.049, fw * 0.032) * (1 + this.gunCarry * 0.4);
     }
     else if (ph === "lobby") { target = P(B.cx, B.cy - H * 0.22); dist = clamp(H * 0.062, 36, 60); } // the dream planet above
-    else if (ph === "fork") { target = P(B.cx, B.y0 - H * 0.3); dist = fly * 1.15; } // lanes ahead and the ship below
+    else if (ph === "fork") {
+      // The ship low on the screen, its nose always clear of the lanes' cards (map.ts: fixed, over
+      // the top two thirds) however big it's grown: what doesn't fit runs off the bottom.
+      dist = clamp(B.w * 0.062, 46, 90);
+      target = P(B.cx, B.y0 - dist * 50 * 0.17);
+    }
     else if (s.moth && (ph === "system" || ph === "won")) {
       target = P(B.cx + this.lead.x * 0.5 + this.mothLean.x, B.cy + this.lead.y * 0.5 + this.mothLean.y);
       dist = fly * 0.68;
