@@ -130,6 +130,13 @@
 //            SHIP GROWTH: side rooms pair up amidships-to-aft; guns and hatches in their way
 //            move outward to a free wall spot (event "thingMoved" {thing, kind, tx, ty}); at
 //            most T.maxEngines stern engines.
+//   MAKING SENSE OF IT (20 Dec; docs/redesign.md has the why; all additive):
+//            THE HEARTH = the Core. Work feeds it; it flies the ship (`ship.heat`: cold is slow)
+//            and charges the jump. JOBS: `MapNode.job` (offer), `system.job` (under way), events
+//            jobStep / jobDone / jobFailed; the reward is the only free thing at the next break
+//            (`box.reward`, already owned); the rest costs scrap. `build.recap`: how the stretch
+//            just left went. GUNS: grid-wide `gunReach` helpers in threats.ts; raiders never settle where
+//            no gun reaches. `crew.cast`: the character picked (looks only).
 //   EIGHT STRETCHES (the longer run, 18 Dec; all additive):
 //            `map.stretches` (8) and per node `stretch` (1-based; a port: the stretch after it),
 //            `quiet` (a breather: gentle condition, thin hazards, no pirates) and `pay` (extra
@@ -443,6 +450,8 @@ export interface Box {
   /** Procedural look seed (the thing or module it becomes keeps it), and its trait (guns, cranks). */
   look: number;
   trait: ThingTrait | null;
+  /** The last stretch's job earned this: it's free and already yours. Say so on it. */
+  reward?: boolean;
 }
 
 /** The current build break (between systems, untimed, like PlateUp's night). */
@@ -458,6 +467,17 @@ export interface Build {
   /** Seconds before the break may end (it lasts at least T.buildMin, T.buildMinKit for the kit);
    *  0 = it ends as soon as every person is Ready. Show it as a small countdown on the Ready faces. */
   minLeft: number;
+  /** How the stretch just left went, for the recap card (absent in the starter kit's break). */
+  recap?: Recap;
+}
+
+/** "You got away, because": the stretch just left, for the card at the start of a break. */
+export interface Recap {
+  stretch: number; of: number;
+  /** Jumped with a full charge at the gate; false = the dark caught the ship and threw it clear. */
+  clean: boolean;
+  seconds: number; hullLost: number; scrap: number;
+  job: Job | null;
 }
 
 // ------------------------------------------------------------------ crew
@@ -507,6 +527,8 @@ export interface Crew {
   name: string;
   /** Suit color, 0xRRGGBB. */
   color: number;
+  /** The character they picked (view/cast.ts). Looks only: the rules never read it. */
+  cast?: number;
   /** A person on a phone, or a filler bot (a visible crew robot). The headless runner marks its
    *  bots "human" because they stand in for players. */
   control: "human" | "bot";
@@ -574,6 +596,9 @@ export interface Ship {
   burning: boolean;
   /** Engines' effort this tick, 0..1 (for the exhaust glow; heats the reactor). */
   thrust: number;
+  /** How hot the Hearth burns, 0..1: feeding it (power beads landing) warms it, time cools it. It
+   *  flies the ship: cold = slow, hot = full speed. Draw the Core's fire from it. */
+  heat?: number;
   /** The reactor needle: 0 = calm, 1 = pinned. Green below T.needleGreen, red from T.needleRed
    *  (engines sputter). */
   needle: number;
@@ -804,6 +829,8 @@ export interface StarSystem {
    */
   goal: number;
   goalFor: "visit" | "dropoff" | "jump" | "run" | "none";
+  /** This stretch's job (a copy of the map node's, counting). null: none here. */
+  job?: Job | null;
 
   // ---- THE JOURNEY (Ethan 17 Dec: "like a journey, not stuck in the same place in space")
   /**
@@ -1214,7 +1241,21 @@ export interface MapNode {
   /** Extra scrap for jumping out of it with a full gauge (pirate lanes pay more): show it on the
    *  fork's lane, so the choice is trouble against pay. */
   pay?: number;
+  /** The job on offer in this stretch (20 Dec, "Making sense of it"): show it on the fork's lane
+   *  with its reward. Absent: stretch 1, ports and the Moth's. */
+  job?: JobOffer;
 }
+
+/** What a stretch's job asks for (docs/redesign.md, "Jobs"). Optional to do; never needed to jump. */
+export type JobKind = "rescue" | "hunt" | "salvage" | "mine" | "outrun" | "catch";
+/** What doing it earns: the only free thing at the next break. */
+export type JobReward = "room" | "gun" | "hatch" | "part" | "repair" | "scrap";
+/** `need`: how many (rescue: people, hunt: raiders, salvage: crates, mine: rocks, catch: pieces;
+ *  outrun: the seconds you have to jump in). */
+export interface JobOffer { kind: JobKind; need: number; reward: JobReward }
+/** The job under way (`StarSystem.job`). `have` counts up to `need` (outrun: seconds used so far,
+ *  and `state` turns "done" only on the jump). "failed": it can't be done any more this stretch. */
+export interface Job extends JobOffer { have: number; state: "open" | "done" | "failed" }
 /** `stretches`: how many star systems a whole run has (the Moth's included, ports not). */
 export interface SectorMap { nodes: MapNode[]; current: number; visited: number[]; stretches: number }
 
@@ -1397,6 +1438,10 @@ export type GameEvent =
   | { type: "buildDone" }
   /** A build break began and the hull was patched up by `amount` (the crew's own quick repairs). */
   | { type: "mended"; amount: number }
+  /** The stretch's job moved on (at WORLD x, y), was finished, or can't be done any more. */
+  | { type: "jobStep"; kind: JobKind; have: number; need: number; x: number; y: number }
+  | { type: "jobDone"; kind: JobKind; reward: JobReward }
+  | { type: "jobFailed"; kind: JobKind }
   /** A salvaged room with nowhere to bolt on was broken up for `scrap`. */
   | { type: "brokenUp"; scrap: number }
   // ---- v2, run variety and work
@@ -1621,4 +1666,6 @@ export interface CrewSpec {
   color: number;
   control: "human" | "bot";
   botLevel?: BotLevel;
+  /** Which character they picked (view/cast.ts); -1 or absent: the usual one for their seat. Looks only. */
+  cast?: number;
 }

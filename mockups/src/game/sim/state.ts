@@ -28,7 +28,7 @@ export function makeCrew(s: GameState, id: number, spec: CrewSpec): Crew {
   const c = tileCenter(PAD_TILES[1].tx + dx, PAD_TILES[1].ty + dy);
   const at = nearestWalkable(s, c.x, c.y);
   return {
-    id, name: spec.name, color: spec.color, control: spec.control, botLevel: spec.botLevel ?? null,
+    id, name: spec.name, color: spec.color, cast: spec.cast ?? -1, control: spec.control, botLevel: spec.botLevel ?? null,
     x: at.x, y: at.y, facing: -Math.PI / 2, walking: false, carrying: null, carryBox: null, carryCargo: null, carryCell: null, buying: null,
     station: null, stationThing: null, job: null, working: false, hop: 0, hopV: 0, sinceShout: 99,
     btnPrev: false, btnHeld: 0, tookThisPress: false, pointer: { x: 0.5, y: 0.5 },
@@ -108,7 +108,7 @@ export function addCrew(s: GameState, spec: Partial<CrewSpec> = {}, remake = tru
   const id = s.crew.length;
   s.crew.push(makeCrew(s, id, {
     name: spec.name ?? CREW_NAMES[id], color: spec.color ?? CREW_COLORS[id],
-    control: spec.control ?? "human", botLevel: spec.botLevel,
+    control: spec.control ?? "human", botLevel: spec.botLevel, cast: spec.cast,
   }));
   if (remake) remakeShip(s);
   return id;

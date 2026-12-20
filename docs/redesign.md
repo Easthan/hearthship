@@ -103,3 +103,45 @@ Devourer is behind you the whole way.
 - **Difficulty:** not easy. It should take constant effort, or it gets boring. Never brutal or unfair.
 - **Ship growth:** free-form (for now).
 - **Run length (decided 18 Dec):** more 2-minute stretches, not fewer 6–8 minute ones.
+
+## Making sense of it (Ethan, 20 Dec)
+Ethan: "everything was just handed to you, nothing was explained, and none of the objects made much
+sense. What kept the ship going and what caused me to beat a stage didn't make sense at all." Also:
+guns could be placed where they couldn't reach enemies. He wants an intro cutscene, a character select
+for everyone, a very short story, and more ideas of objectives.
+
+**The wordless rule is dropped.** Icons stay, but every thing has a name, every goal is written out, and
+every reward says what it was for. Words are short and plain. No lore, no jokes, no paragraphs.
+
+### One rule that explains the ship
+**The Hearth is the fire in the middle of the ship (the Core). Work feeds it. It does two things:**
+1. **It flies the ship.** Fed, she runs at full speed; left to go cold, she slows (`ship.heat`).
+2. **It charges the jump.** Charge full + at the gate + pull the lever = you got away.
+
+The same three steps win every stretch: **feed the Hearth, reach the gate, pull the lever**. The dark
+(the Devourer) is why you can't stay. The hull is why you must fix things. The last stretch swaps the
+gate for the Moth: the Hearth's beam is what hurts her.
+
+### Jobs (objectives)
+Each stretch after the first also has one **job**, shown at the fork before you choose, with its reward:
+| Job | What you do |
+|---|---|
+| rescue | bring drifting people aboard |
+| hunt | shoot down raiders |
+| salvage | haul cargo aboard |
+| mine | break open ore rocks |
+| outrun | jump before the dark gets close (a short clock) |
+| catch | hook loose scrap with the hatch |
+
+Jobs are never needed to jump. They are how the ship grows: **the job's reward is the only free thing at
+the next break** (a room, gun, hatch, part, repair or scrap). Everything else on the pad costs scrap.
+Nothing is just handed over any more.
+
+### Guns
+- Guns swing wider, and the arc is drawn while you place one, so a bad spot looks bad.
+- Raiders don't park where no gun can reach them.
+
+### The opening
+Title scene -> **pick your character** (everyone, on their own phone or controller) -> a short story with
+the crew you picked (the dream, the dark, the old ship, the fire) -> the ship, with one-time tips as each
+thing first matters. Holding the button skips any of it.
