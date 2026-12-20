@@ -24,6 +24,16 @@ Phones must be on the same Wi-Fi as the computer (or on the same Tailscale netwo
 
 More detail on the phone app: [controller/README.md](controller/README.md).
 
+## How a run works
+
+1. **Pick your character.** Left and right change who you are, up and down change your color, and the button says you're ready. Shout adds a robot.
+2. **Each stretch (about 2 minutes) has three steps:** feed the Hearth, reach the gate, pull the lever. Good work feeds the Hearth: shooting, dodging, fixing, catching scrap, delivering crates. The Hearth is the ship's engine, so a low fire means a slow ship, and the dark is right behind you.
+3. **Choose the way.** Each route shows what's out there, a job, and what the job earns. Job rewards are free; everything else at a break costs scrap.
+4. **Build between stretches.** Guns and hatches go on outside walls. While you carry a gun, the TV shows what it will be able to reach.
+5. **Beat the Moth** at the end of eight stretches: a fed Hearth burns her with its beam.
+
+Hold the button to skip the title or the story.
+
 ## Docs
 
 - [Game overview](docs/game-overview.html): one game night, start to finish
