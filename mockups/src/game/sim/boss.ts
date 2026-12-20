@@ -18,7 +18,7 @@ import { hurt, spawnDamage } from "./damage.ts";
 import { hullGap, HULL_REACH, SHIP_CENTER, clearOfHull, nearestHullPoint, shipTop, toShip, toWorld } from "./grid.ts";
 import { addBead, clutch } from "./power.ts";
 import { chance, pick, range } from "./rng.ts";
-import { spawnLarva } from "./threats.ts";
+import { anyGunReaches, spawnLarva } from "./threats.ts";
 import { troubleRoom } from "./damage.ts";
 import { T } from "./tuning.ts";
 import type { GameState, Moth, MothAttack } from "./types.ts";
@@ -42,11 +42,22 @@ export function grabSpot() { return clearOfHull(SHIP_CENTER.x, shipTop() - foldG
 /** @deprecated use grabSpot() (the hull changes during the run). */
 export const GRAB_SPOT = { x: SHIP_CENTER.x, y: SHIP_CENTER.y - 1000 };
 
-/** Her place on the sweep, SHIP FRAME: round the front half of the ship, wings clear of the hull. */
-function sweepSpot(orbit: number) {
-  const th = -Math.PI / 2 + SWEEP_HALF * Math.sin(orbit * 0.9);
-  const R = HULL_REACH + restGap();
-  return clearOfHull(SHIP_CENTER.x + Math.cos(th) * R, SHIP_CENTER.y + Math.sin(th) * R, restGap());
+/** Her place on the sweep, SHIP FRAME: round the front half of the ship, wings clear of the hull, and
+ *  never where no gun aboard can hit her (she turns back sooner; with guns only aft, she comes round). */
+function sweepSpot(s: GameState, orbit: number) {
+  const th0 = -Math.PI / 2 + SWEEP_HALF * Math.sin(orbit * 0.9), R = HULL_REACH + restGap();
+  const at = (th: number) => clearOfHull(SHIP_CENTER.x + Math.cos(th) * R, SHIP_CENTER.y + Math.sin(th) * R, restGap());
+  const hit = (p: { x: number; y: number }) => {
+    // (Her near side counts: shots hit her within T.mothBody of her middle.)
+    const l = Math.hypot(p.x - SHIP_CENTER.x, p.y - SHIP_CENTER.y) || 1, k = 1 - (T.mothBody * 0.8) / l;
+    const w = toWorld(s, SHIP_CENTER.x + (p.x - SHIP_CENTER.x) * k, SHIP_CENTER.y + (p.y - SHIP_CENTER.y) * k);
+    return anyGunReaches(s, w.x, w.y);
+  };
+  const p0 = at(th0);
+  if (hit(p0) || !s.things.some((t) => t.kind === "gun")) return p0;
+  const sg = Math.sin(orbit * 0.9) > 0 ? -1 : 1; // (back toward the nose first)
+  for (let k = 1; k <= 31; k++) for (const d of [sg, -sg]) { const p = at(th0 + d * k * 0.1); if (hit(p)) return p; }
+  return p0;
 }
 
 /** The closest she can come to the hull along the line from the ship's center through (x, y), SHIP FRAME. */
@@ -83,7 +94,7 @@ export function mothArrives(s: GameState) {
   const m = s.moth;
   if (!m || m.here) return;
   m.here = true;
-  const off = sweepSpot(m.orbit);
+  const off = sweepSpot(s, m.orbit);
   const w = toWorld(s, off.x - 900, off.y - 600);
   m.x = w.x; m.y = w.y;
   const pre = Math.min(s.jump.gauge, m.maxHp * T.mothPreMax);
@@ -145,7 +156,7 @@ export function updateBoss(s: GameState, dt: number) {
   // Where she is (worked out in the ship's frame, so she keeps up with it).
   const a = m.attack;
   m.orbit += dt * 0.2;
-  let { x: tx, y: ty } = sweepSpot(m.orbit);
+  let { x: tx, y: ty } = sweepSpot(s, m.orbit);
   const here = toShip(s, m.x, m.y);
   if (a?.kind === "lunge") {
     const spot = lungeSpot(here.x, here.y);

@@ -9,13 +9,15 @@
 import { isWallKind } from "./build.ts";
 import { danger, hullHit, hurt, spawnDamage, troubleRoom } from "./damage.ts";
 import { SHIP_CENTER, WALL_SPOTS, TILE, clearOfHull, hullDistance, inHull, tileCenter, toShip, toWorld } from "./grid.ts";
+import { anyGunReaches, gunCanAim, gunMuzzle, gunSwing } from "./reach.ts";
+import { missionStep } from "./missions.ts";
 import { spawnPiece } from "./ferry.ts";
 import { finishPlace, hitRock, markActive } from "./places.ts";
 import { shootHazard } from "./hazards.ts";
 import { addBead } from "./power.ts";
 import { chance, pick, range } from "./rng.ts";
 import { T } from "./tuning.ts";
-import type { Enemy, EnemyKind, GameState, Place, StarSystem, Thing, Vec } from "./types.ts";
+import type { Enemy, EnemyKind, GameState, Place, StarSystem, Vec } from "./types.ts";
 
 const ENEMY_R: Record<EnemyKind, number> = { raider: 28, leech: 20, larva: 16 };
 /** Shots hit her body: this far from her middle (px). */
@@ -24,13 +26,8 @@ const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a
 
 // ------------------------------------------------------------------ guns
 
-/** A gun's muzzle (WORLD FRAME). */
-export function gunMuzzle(s: GameState, g: Thing): Vec {
-  return toWorld(s, g.x + Math.cos(g.facing) * TILE * 0.5, g.y + Math.sin(g.facing) * TILE * 0.5);
-}
-
-/** Can this gun point that way? It covers the half facing out, plus a little either side. */
-export const gunCanAim = (g: Thing, a: number) => Math.abs(angDiff(a, g.facing)) <= Math.PI / 2 + T.gunArcSlack;
+// (What a gun can reach is in reach.ts, so build.ts can use it for placing one.)
+export { anyGunReaches, gunArc, gunCanAim, gunMuzzle, gunReaches } from "./reach.ts";
 
 export interface Target { x: number; y: number; vx: number; vy: number; r: number; kind: "raider" | "larva" | "rock" | "moth" | "hazard"; id: number }
 
@@ -78,9 +75,9 @@ export function updateGuns(s: GameState, dt: number) {
       const a = leadAngle(s, from, t), d = Math.abs(angDiff(a, gun.want));
       if (d < bestD && gunCanAim(g, a)) { bestD = d; want = a; }
     }
-    const lim = Math.PI / 2 + T.gunArcSlack;
-    const u = Math.max(-lim, Math.min(lim, angDiff(gun.yaw, g.facing)));
-    const wu = Math.max(-lim, Math.min(lim, angDiff(want, g.facing)));
+    const w = gunSwing(g.tx, g.ty, g.facing);
+    const u = Math.max(-w.lo, Math.min(w.hi, angDiff(gun.yaw, g.facing)));
+    const wu = Math.max(-w.lo, Math.min(w.hi, angDiff(want, g.facing)));
     const turn = T.gunTurn * dt;
     gun.yaw = g.facing + u + Math.max(-turn, Math.min(turn, wu - u));
     if (gun.trigger && gun.ammo > 0 && gun.cooldown <= 0) {
@@ -170,6 +167,7 @@ function killEnemy(s: GameState, e: Enemy, by: number) {
   s.events.push({ type: "kill", id: e.id, kind: e.kind, x: e.x, y: e.y, by });
   if (e.kind === "raider") {
     for (let i = 0; i < 2; i++) spawnPiece(s, "loot", e.x + range(s, -20, 20), e.y + range(s, -20, 20), e.vx * 0.3 + range(s, -30, 30), e.vy * 0.3 + range(s, -30, 30), e.place, 30);
+    missionStep(s, "hunt", e.x, e.y);
     s.events.push({ type: "pirateDown", id: e.id, place: e.place, x: e.x, y: e.y, by });
     const p = s.system?.places.find((x) => x.id === e.place);
     if (p) {
@@ -191,12 +189,15 @@ export function spawnRaider(s: GameState, p: Place, i: number) {
   s.enemies.push(e);
 }
 
-/** A raider on patrol (condition "pirates"): comes up from behind, off to a side, and chases the
- *  ship until it's shot down or the dark gets it (no patch to go home to). */
+/** A raider on patrol (condition "pirates", or a hunt): comes in from off to a side, one a gun can
+ *  reach, and chases the ship until it's shot down or the dark gets it (no patch to go home to). */
 export function spawnPatrol(s: GameState, sys: StarSystem): Enemy {
-  const side = chance(s, 0.5) ? 1 : -1;
-  const back = range(s, 900, 1300), off = range(s, 600, 1000) * side;
-  const x = s.ship.pos.x - sys.ahead.x * back - sys.ahead.y * off, y = s.ship.pos.y - sys.ahead.y * back + sys.ahead.x * off;
+  let side = chance(s, 0.5) ? 1 : -1;
+  const back = range(s, -700, 500), off = range(s, 1250, 1450);
+  const at = (sd: number, k = 1) => ({ x: s.ship.pos.x + (-sys.ahead.x * back - sys.ahead.y * off * sd) * k, y: s.ship.pos.y + (-sys.ahead.y * back + sys.ahead.x * off * sd) * k });
+  // (Somewhere near the guns' reach: the other side if only that one's covered.)
+  if (!anyGunReaches(s, at(side, 0.55).x, at(side, 0.55).y) && anyGunReaches(s, at(-side, 0.55).x, at(-side, 0.55).y)) side = -side;
+  const { x, y } = at(side);
   const e = baseEnemy(s, "raider", x, y);
   e.mode = "chase"; e.place = -1; e.hp = e.maxHp = s.crew.length <= 2 ? 3 : T.raiderHp - 1;
   e.fireIn = range(s, 3, T.raiderFire + 1);
@@ -260,11 +261,19 @@ function hullExtent(a: number) {
   return r + TILE * 0.5;
 }
 
+/** A point on the standoff ring round the ship, at a screen angle (WORLD FRAME). */
+function ringSpot(s: GameState, a: number): Vec {
+  const R = hullExtent(a) + T.raiderStandoff;
+  return { x: s.ship.pos.x + Math.cos(a) * R, y: s.ship.pos.y + Math.sin(a) * R };
+}
+
 /**
  * Where a chasing raider holds off (WORLD FRAME): round the ship at T.raiderStandoff from the
- * hull's edge, the chasers spread evenly round it (in the order they sit), drifting slowly round.
+ * hull's edge, the chasers spread evenly round it (in the order they sit), drifting slowly round,
+ * and only ever where a gun aboard can reach: a spot none covers moves round to the nearest one
+ * that is, clear of the other chasers. (No gun at all: anywhere.)
  */
-function holdSpot(s: GameState, e: Enemy, all: Enemy[]): Vec {
+function holdSpot(s: GameState, e: Enemy, all: Enemy[], armed: boolean): Vec {
   const ship = s.ship.pos;
   const chasers = all.includes(e) ? all : [...all, e];
   const ang = (x: Enemy) => Math.atan2(x.y - ship.y, x.x - ship.x);
@@ -274,8 +283,20 @@ function holdSpot(s: GameState, e: Enemy, all: Enemy[]): Vec {
   const lead = order[0];
   const base = ang(lead) + (lead.id % 2 ? 0.35 : -0.35);
   const a = n > 1 ? base + (2 * Math.PI * i) / n : ang(e) + (e.id % 2 ? 0.35 : -0.35);
-  const R = hullExtent(a) + T.raiderStandoff;
-  return { x: ship.x + Math.cos(a) * R, y: ship.y + Math.sin(a) * R };
+  let to = a;
+  if (armed) {
+    // (Well inside the arc, so the drifting round doesn't slip it back out of reach.)
+    const ok = (b: number) => [-0.16, 0, 0.16].every((k) => { const p = ringSpot(s, b + k); return anyGunReaches(s, p.x, p.y); });
+    const clear = (b: number) => chasers.every((o) => o === e || o.id > e.id || Math.abs(angDiff(b, ang(o))) > 0.45);
+    const find = (good: (b: number) => boolean) => {
+      for (let k = 0; k <= 21; k++) for (const sg of [1, -1]) if (good(a + sg * k * 0.15)) return a + sg * k * 0.15;
+      return null;
+    };
+    to = find((b) => ok(b) && clear(b)) ?? find(ok) ?? a;
+  }
+  // Round the ship, never across it: a step along the ring toward the spot.
+  const now = ang(e), turn = Math.max(-0.7, Math.min(0.7, angDiff(to, now)));
+  return ringSpot(s, now + turn);
 }
 
 export function updateEnemies(s: GameState, dt: number) {
@@ -283,6 +304,7 @@ export function updateEnemies(s: GameState, dt: number) {
   const sys = s.system;
   updateStrays(s, dt);
   const chasers = s.enemies.filter((e) => e.kind === "raider" && e.mode === "chase" && e.hp > 0);
+  const armed = s.things.some((t) => t.kind === "gun");
   // (Too many chasing, say after a patrol joined in: the newest goes back to wait.)
   for (let i = chasers.length - 1; i >= 0 && chasers.length > maxChasers(s); i--) {
     if (chasers[i].place < 0) continue;
@@ -299,7 +321,7 @@ export function updateEnemies(s: GameState, dt: number) {
       // They come out to meet you when you cross their patch (at most one chasing per two crew:
       // the rest wait at home until one is shot down).
       if (e.mode === "guard" && (toShip_ < T.raiderAggro || Math.hypot(ship.x - home.x, ship.y - home.y) < T.raiderSally)
-        && chasers.length < maxChasers(s)) {
+        && chasers.length < maxChasers(s) && (armed || (e.chased ?? 0) >= 0)) {
         e.mode = "chase";
         chasers.push(e);
         if (p && p.state === "waiting") markActive(s, p);
@@ -307,16 +329,27 @@ export function updateEnemies(s: GameState, dt: number) {
       if (e.mode === "chase" && e.place >= 0 && Math.hypot(ship.x - home.x, ship.y - home.y) > T.raiderLeash) e.mode = "home";
       // A patrol gives up after a while and flies off (no patch to go home to).
       if (e.mode === "chase") e.chased = (e.chased ?? 0) + dt;
-      if (e.mode === "chase" && e.place < 0 && (e.chased ?? 0) > T.patrolStay) {
+      // (So does any raider with nothing aboard to fight it.)
+      if (e.mode === "chase" && e.place >= 0 && !armed && (e.chased ?? 0) > T.raiderBored) { e.mode = "home"; e.chased = -T.raiderBored; }
+      if (e.mode === "chase" && e.place < 0 && (e.chased ?? 0) > (armed ? T.patrolStay : T.raiderBored)) {
         e.mode = "home";
         const ox = e.x - ship.x, oy = e.y - ship.y, ol = Math.hypot(ox, oy) || 1;
         e.leaveTo = { x: e.x + (ox / ol) * 3000 - (sys?.ahead.x ?? 0) * 1500, y: e.y + (oy / ol) * 3000 - (sys?.ahead.y ?? -1) * 1500 };
       }
+      if (e.mode !== "chase" && (e.chased ?? 0) < 0) e.chased = Math.min(0, e.chased! + dt);
       let tx: number, ty: number, sp = T.raiderSpeed;
+      let fx = 0, fy = 0; // (carried along with the ship while chasing it)
       if (e.mode === "chase") {
         // Hold off round the ship at a standoff from the hull's edge, spread evenly (never stacked).
-        const at = holdSpot(s, e, chasers);
+        const at = holdSpot(s, e, chasers, armed);
         tx = at.x; ty = at.y;
+        const reached = e.seen && anyGunReaches(s, e.x, e.y);
+        s.log.raiderChase = (s.log.raiderChase ?? 0) + dt;
+        if (!reached) s.log.raiderOut = (s.log.raiderOut ?? 0) + dt;
+        // Racing in from far off, and round to where a gun reaches; holding station, easy.
+        const far = hullGapWorld(s, e.x, e.y) > T.raiderNear;
+        fx = s.ship.vel.x; fy = s.ship.vel.y;
+        sp = far ? T.raiderRush : armed && !reached ? T.raiderSwing : T.raiderSpeed * 0.6;
         e.fireIn -= dt;
         const room = troubleRoom(s);
         const gap = hullGapWorld(s, e.x, e.y);
@@ -348,9 +381,9 @@ export function updateEnemies(s: GameState, dt: number) {
         e.fireIn = Math.max(e.fireIn, 2);
       }
       const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy) || 1;
-      const k = Math.min(1, dt * 2.5);
-      e.vx += ((dx / d) * Math.min(sp, d * 2) - e.vx) * k;
-      e.vy += ((dy / d) * Math.min(sp, d * 2) - e.vy) * k;
+      const k = Math.min(1, dt * (sp > T.raiderSpeed ? 4 : 2.5));
+      e.vx += ((dx / d) * Math.min(sp, d * 2) + fx - e.vx) * k;
+      e.vy += ((dy / d) * Math.min(sp, d * 2) + fy - e.vy) * k;
       e.x += e.vx * dt; e.y += e.vy * dt;
       // Never on top of another raider...
       for (const o of s.enemies) {
@@ -385,7 +418,8 @@ export function updateEnemies(s: GameState, dt: number) {
         spawnDamage(s, "breach", e.insideX, e.insideY);
       }
     }
-    e.seen = Math.hypot(e.x - ship.x, e.y - ship.y) <= s.ship.sight;
+    // (A raider at its standoff shows, even in a nebula or a storm: it's right there, shooting.)
+    e.seen = Math.hypot(e.x - ship.x, e.y - ship.y) <= s.ship.sight || (e.mode === "chase" && hullGapWorld(s, e.x, e.y) < T.raiderStandoff + 120);
     if (sys && e.x * sys.front.nx + e.y * sys.front.ny < sys.front.edge && e.mode !== "latched") e.hp = 0;
   }
   s.enemies = s.enemies.filter((e) => e.hp > 0);

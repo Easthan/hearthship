@@ -16,6 +16,7 @@ import { SHIP_CENTER, HULL_REACH, hullGap, toShip } from "./grid.ts";
 import { dealAhead, stopIndexOf } from "./map.ts";
 import { biteLands, sweepLeft } from "./flight.ts";
 import { makeSystem, settlePlaces } from "./places.ts";
+import { dealMissions, missionJump } from "./missions.ts";
 import { resetPower } from "./power.ts";
 import { clearOutside } from "./threats.ts";
 import { STOP_OF_SYSTEM, T, crewFactor } from "./tuning.ts";
@@ -36,6 +37,7 @@ export function updateLobby(s: GameState, inputs: readonly Input[], dt: number) 
 /** Leave the lobby: the engine coughs and catches. */
 export function startRun(s: GameState) {
   if (s.phase !== "lobby") return;
+  dealMissions(s); // (for the crew that's going)
   setPhase(s, "launch");
 }
 
@@ -79,7 +81,9 @@ export function enterNode(s: GameState, node: number) {
   const index = stopIndexOf(s.map, node);
   dealAhead(s, node);
   const sys = makeSystem(s, n, index);
+  sys.mission = n.mission ? { ...n.mission, have: 0, state: "open" } : null;
   s.system = sys;
+  s.ship.heat = Math.max(s.ship.heat ?? 0, T.heatStart);
   s.stop = { node, kind: n.kind, system: n.system, index, t: 0, fumes: false };
   s.ship.pos = { ...sys.start };
   s.ship.vel = { x: 0, y: -T.cruiseSpeed };
@@ -110,6 +114,7 @@ export function enterNode(s: GameState, node: number) {
     places: sys.places.filter((p) => p.kind !== "planet").length, bitten: false,
     condition: sys.condition, setpiece: sys.setpiece.kind, setpieceDone: false, fed: 0, gaugeFull: false, fullAt: -1, hullLost: 0, scrap: 0,
     fullProgress: -1, fullWait: -1, hits: 0, crew: s.crew.length, stopped: 0,
+    mission: sys.mission, clean: false, earnedIn: s.log.scrapEarned, heatSum: 0,
     quiet: !!n.quiet, hullIn: s.ship.hull, scrapIn: s.ship.scrap, maxHull: s.ship.maxHull, modules: s.hull.modules.length,
     present: sys.places.reduce<Partial<Record<PlaceKind, number>>>((o, p) => { if (p.kind !== "planet") o[p.kind] = (o[p.kind] ?? 0) + 1; return o; }, {}),
   });
@@ -127,6 +132,7 @@ export function updateSystem(s: GameState, dt: number) {
   const sl = sysLog(s);
   if (sl) {
     sl.seconds += dt;
+    sl.heatSum = (sl.heatSum ?? 0) + (s.ship.heat ?? 0) * dt;
     const sys = s.system!;
     const speed = Math.hypot(s.ship.vel.x, s.ship.vel.y);
     // (A planet counts while the ship's pulled up at it to set a passenger down; a rock from gun
@@ -190,6 +196,8 @@ export function jump(s: GameState, caught: boolean) {
     if (s.parts.includes("furnace")) s.ship.furnace = Math.round((j.gauge - j.target) * 0.25);
   }
   if (sl && sl.fullAt >= 0) sl.fullWait = stop.t - sl.fullAt;
+  missionJump(s, !caught && full);
+  if (sl) { sl.clean = !caught && full; sl.mission = s.system?.mission ? { ...s.system.mission } : null; }
   if (caught) {
     const dmg = biteDamage(s);
     hurt(s, dmg, SHIP_CENTER.x, SHIP_CENTER.y + 300, "bite", true);
@@ -198,7 +206,6 @@ export function jump(s: GameState, caught: boolean) {
     if (sl) sl.bitten = true;
     s.events.push({ type: "bite", damage: dmg });
   }
-  scrap += Math.min(1, Math.floor(s.ship.scrap / 6)); // interest
   s.ship.scrap += scrap;
   s.log.scrapEarned += scrap;
   s.log.stopsCleared++;

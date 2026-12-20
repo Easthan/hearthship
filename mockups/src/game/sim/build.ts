@@ -1,7 +1,7 @@
 // Placed things and the build break (redesign §1, like PlateUp's night). The ship starts bare:
 // walls, floor, the helm, the Core and its lever. New things arrive as boxes on the delivery pad:
-// the starter kit before system 1, then a few offers after each system (free picks, then hold to
-// buy with scrap), more at the port. Carry a box and tap facing a free tile to place it (a wall
+// the starter kit before system 1, then after each system the reward its mission earned (the one
+// free thing) and a few boxes for sale (hold to buy with scrap), more at the port. Carry a box and tap facing a free tile to place it (a wall
 // tile for guns and hatches, the power line for parts). In a build break anything placed can be
 // picked up and moved. The break ends when every person taps Ready.
 //
@@ -15,9 +15,11 @@ import {
   distToTile, idx, inGrid, nearestWalkable, reachableTiles, tileAt, tileCenter, tileKind, walkable as walkableAt, wallSpot,
 } from "./grid.ts";
 import { MODULE_KINDS, attachModule, fitsKind, holdRow, moduleBox, refreshAttach, suggestAttach } from "./hull.ts";
+import { finishPlace } from "./places.ts"; // (these files import each other: never call across at load time)
 import { chance, int, pickWeighted } from "./rng.ts";
+import { newCover } from "./reach.ts";
 import { T } from "./tuning.ts";
-import type { Box, Crew, GameState, GearKind, Input, ModuleKind, Thing, ThingKind, ThingTrait } from "./types.ts";
+import type { Box, Crew, GameState, GearKind, Input, ModuleKind, Recap, Thing, ThingKind, ThingTrait } from "./types.ts";
 
 export const WALL_KINDS: readonly ThingKind[] = ["gun", "hatch"];
 /** A wall thing's standing spot sits this far (px) back from the middle of its inside tile. */
@@ -200,7 +202,10 @@ export function suggestTile(s: GameState, kind: ThingKind, moving: number | null
       case "gun": {
         // The nose first (it sees where you fly), then the sides of the cockpit, away from other guns.
         const up = Math.abs(Math.atan2(Math.sin(w!.facing + Math.PI / 2), Math.cos(w!.facing + Math.PI / 2)));
-        return 10 - up * 3 - ty * 0.3 + Math.min(4, minDist(tx, ty, near("gun").map((g) => ({ x: g.x, y: g.y }))) * 0.8) + balance(tx);
+        // ...and most of all where it covers what the guns aboard can't reach yet.
+        const guns = near("gun");
+        return 10 - up * 3 - ty * 0.3 + Math.min(4, minDist(tx, ty, guns.map((g) => ({ x: g.x, y: g.y }))) * 0.8) + balance(tx)
+          + newCover(s, tx, ty, guns) * (guns.length ? 22 : 8);
       }
       case "hatch": {
         // A side of the hold, away from other hatches and guns.
@@ -328,7 +333,7 @@ function offerWeight(s: GameState, k: ThingKind | "part"): number {
   // (A grown ship has room for a fourth gun or hatch.)
   const most = s.hull.modules.length >= 4 ? 4 : 3;
   switch (k) {
-    case "part": return s.parts.includes(null) ? 4 : 1.5;
+    case "part": return s.parts.includes(null) ? 4 : 0.2;
     case "gun": return n("gun") < (crew >= 5 ? 2 : 1) ? 1.5 : n("gun") < most ? 0.4 : 0;
     case "hatch": return n("hatch") < (crew >= 4 ? 2 : 1) ? 1.5 : n("hatch") < most ? 0.4 : 0;
     case "crank": return n("crank") ? 0.15 : 1.5;
@@ -342,13 +347,13 @@ function offerWeight(s: GameState, k: ThingKind | "part"): number {
   }
 }
 
-/** Make n offers: at least one part, the rest drawn by weight, no two of the same thing kind. */
+/** Make n offers: at least one part (with a free slot for it), the rest drawn by weight, no two of the same thing kind. */
 export function makeOffers(s: GameState, n: number, from: "offer" | "trader"): Box[] {
   const out: Box[] = [];
   const parts: PartId[] = [];
   const kinds: (ThingKind | "part")[] = ["part", "gun", "hatch", "crank", "ammo", "snacks", "patches", "socket", "lamp", "bunk"];
   const addPart = () => { const p = drawPart(s, parts); parts.push(p); out.push(newBox(s, "part", from, p, T.partPrice[PARTS[p].rarity])); };
-  addPart();
+  if (s.parts.includes(null)) addPart();
   while (out.length < n) {
     const k = pickWeighted(s, kinds, (x) => (x !== "part" && out.some((b) => b.item === x) ? 0 : offerWeight(s, x)));
     if (k === "part") addPart();
@@ -364,7 +369,36 @@ function breakUp(s: GameState) {
   s.events.push({ type: "brokenUp", scrap: T.salvageScrap });
 }
 
+/** How the stretch just left went (its log entry), for the break's card. */
+function recapOf(s: GameState): Recap | undefined {
+  const sl = s.log.systems[s.log.systems.length - 1];
+  return sl && {
+    stretch: sl.index, of: s.map.stretches, clean: !!sl.clean, seconds: sl.seconds, hullLost: sl.hullLost,
+    scrap: s.log.scrapEarned - (sl.earnedIn ?? 0), mission: sl.mission ?? null,
+  };
+}
+
+/** The mission's reward, on the pad and already yours ("repair" and "scrap" are paid on the spot). */
+function payReward(s: GameState, recap: Recap): Box | null {
+  const m = recap.mission;
+  if (!m || m.state !== "done") return null;
+  let reward = m.reward, box: Box | null = null, amount = 0;
+  if (reward === "room" && !s.hull.attach.some((a) => a.ok)) reward = "scrap"; // (nowhere to bolt one on)
+  switch (reward) {
+    case "room": box = moduleBox(s, pickModule(s), int(s, 1, 0x7fffffff), "offer"); break;
+    case "part": box = newBox(s, "part", "offer", drawPart(s, [])); break;
+    case "gun": case "hatch": box = newBox(s, reward, "offer"); break;
+    case "repair": amount = Math.min(T.rewardRepair, s.ship.maxHull - s.ship.hull); s.ship.hull += amount; break;
+    case "scrap": amount = T.rewardScrap; s.ship.scrap += amount; s.log.scrapEarned += amount; break;
+  }
+  if (box) { box.state = "owned"; box.reward = true; }
+  recap.got = { reward, box: box?.id ?? -1, amount };
+  s.events.push({ type: "reward", kind: m.kind, reward, box: box?.id ?? -1, amount });
+  return box;
+}
+
 export function startBuild(s: GameState, kind: "kit" | "break" | "port") {
+  const recap = kind === "kit" ? undefined : recapOf(s);
   // Anything in hand is put down; boxes carried stay owned.
   for (const c of s.crew) {
     c.station = null; c.stationThing = null; c.job = null; c.carrying = null; c.carryCargo = null;
@@ -380,7 +414,6 @@ export function startBuild(s: GameState, kind: "kit" | "break" | "port") {
   }
   const left = s.boxes.slice();
   const fresh: Box[] = [];
-  let free = 0;
   if (kind === "kit") {
     const gear = s.run.flavour.gear;
     for (const k of starterKit(s.crew.length, gear)) fresh.push(newBox(s, k, "kit"));
@@ -388,18 +421,21 @@ export function startBuild(s: GameState, kind: "kit" | "break" | "port") {
     if (gear === "tinker") { const p = drawPart(s, []); fresh.push(newBox(s, "part", "kit", p)); }
     if (gear === "trader") { s.ship.scrap += 4; s.log.scrapEarned += 4; }
   } else {
-    fresh.push(...makeOffers(s, kind === "port" ? T.portOffers : T.offers(s.crew.length), "offer"));
-    free = T.freePicks(s.crew.length) + (kind === "port" ? 1 : 0);
     // The crew patch the hull up a little by themselves, and there's a proper repair to buy.
     const mend = Math.min(T.breakMend, s.ship.maxHull - s.ship.hull);
     if (mend > 0) { s.ship.hull += mend; s.events.push({ type: "mended", amount: mend }); }
-    if (kind === "port" || s.ship.hull < s.ship.maxHull) fresh.push(newBox(s, "repair", "offer", null, T.repairBoxPrice));
-    // A bolt-on room (the ship grows): one each break while there's somewhere to put it.
+    // What the mission earned (the only free thing), then what's for sale.
+    const got = recap && payReward(s, recap);
+    if (got) fresh.push(got);
+    fresh.push(...makeOffers(s, kind === "port" ? T.portOffers : T.offers(s.crew.length), "offer"));
+    if (kind === "port" || s.ship.hull < s.ship.maxHull) fresh.push(newBox(s, "repair", "offer", null, kind === "port" ? T.portRepairPrice : T.repairBoxPrice));
+    // A bolt-on room for sale (the ship grows), while there's somewhere to put it.
     if (s.hull.attach.some((a) => a.ok) && T.moduleBreaks.includes(s.log.stopsCleared)) fresh.push(moduleBox(s, pickModule(s), int(s, 1, 0x7fffffff), "offer", T.modulePrice));
   }
   putOnPad(s, [...left, ...fresh]);
   s.boxes.push(...fresh);
-  s.build = { kind, freeLeft: free, ready: s.crew.map(() => false), t: 0, minLeft: kind === "kit" ? T.buildMinKit : T.buildMin };
+  s.build = { kind, freeLeft: 0, ready: s.crew.map(() => false), t: 0, minLeft: kind === "kit" ? T.buildMinKit : T.buildMin };
+  if (recap) s.build.recap = recap;
 }
 
 /** One tick of a build break's bookkeeping (crew walk, carry and place in crew.ts). Returns true when it's over. */
@@ -453,7 +489,7 @@ export function takeBox(s: GameState, c: Crew, box: Box, how: "free" | "bought" 
       // A trader sells one thing: the other wares go back.
       s.boxes = s.boxes.filter((x) => x === box || x.trader !== box.trader || x.state === "owned");
       const p = s.system?.places.find((x) => x.id === box.trader);
-      if (p && p.state !== "done") finishTrader(s, p.id);
+      if (p && p.state !== "done") finishPlace(s, p);
     }
     if (box.item === "repair") {
       const amount = s.build?.kind === "port" ? T.portRepair : s.build ? T.breakRepair : T.traderRepair;
@@ -466,10 +502,6 @@ export function takeBox(s: GameState, c: Crew, box: Box, how: "free" | "bought" 
   box.carriedBy = c.id;
   c.carryBox = box.id;
 }
-
-/** Set by places.ts: a trader is done once you've bought from it. */
-let finishTrader: (s: GameState, place: number) => void = () => undefined;
-export function onTraderSale(fn: (s: GameState, place: number) => void) { finishTrader = fn; }
 
 export function dropBox(s: GameState, c: Crew) {
   const box = s.boxes.find((b) => b.id === c.carryBox);

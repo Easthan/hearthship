@@ -478,6 +478,10 @@ export interface Recap {
   clean: boolean;
   seconds: number; hullLost: number; scrap: number;
   mission: Mission | null;
+  /** What the job's reward turned into (absent when nothing was earned): `box` = the owned box's id
+   *  on the pad (-1 for "repair" and "scrap", which are paid on arrival), `amount` = hull mended or
+   *  scrap paid. A room with nowhere left to bolt on is paid as "scrap". */
+  got?: { reward: MissionReward; box: number; amount: number };
 }
 
 // ------------------------------------------------------------------ crew
@@ -831,6 +835,8 @@ export interface StarSystem {
   goalFor: "visit" | "dropoff" | "jump" | "run" | "none";
   /** This stretch's job (a copy of the map node's, counting). null: none here. */
   mission?: Mission | null;
+  /** A hunt: seconds to the next raider coming for you (sim bookkeeping). */
+  huntIn?: number;
 
   // ---- THE JOURNEY (Ethan 17 Dec: "like a journey, not stuck in the same place in space")
   /**
@@ -1442,6 +1448,11 @@ export type GameEvent =
   | { type: "missionStep"; kind: MissionKind; have: number; need: number; x: number; y: number }
   | { type: "missionDone"; kind: MissionKind; reward: MissionReward }
   | { type: "missionFailed"; kind: MissionKind }
+  /** A build break begins and the job's reward is here: `box` is on the pad, already yours (-1:
+   *  "repair" mended `amount` hull, "scrap" paid `amount`). Also kept in `build.recap.got`. */
+  | { type: "reward"; kind: MissionKind; reward: MissionReward; box: number; amount: number }
+  /** The Hearth has burned low (`ship.heat` under T.heatLow): the ship is crawling. Feed it. */
+  | { type: "hearthLow" }
   /** A salvaged room with nowhere to bolt on was broken up for `scrap`. */
   | { type: "brokenUp"; scrap: number }
   // ---- v2, run variety and work
@@ -1516,6 +1527,13 @@ export interface SystemLog {
   modules?: number;
   /** ...of them in its first minute. */
   early?: number;
+  /** Its job and how it went, and whether the crew jumped clear with a full charge. */
+  mission?: Mission | null;
+  clean?: boolean;
+  /** `log.scrapEarned` on arrival (the recap's scrap is what's been earned since). */
+  earnedIn?: number;
+  /** The Hearth's heat summed over the stretch's seconds (divide by `seconds` for the mean). */
+  heatSum?: number;
   crew?: number;
 }
 
@@ -1555,6 +1573,9 @@ export interface Logbook {
   boxesBought: number;
   /** Seconds spent in build breaks. */
   buildTime: number;
+  /** Raider-seconds spent chasing the ship, and of them out of every gun's reach. */
+  raiderChase?: number;
+  raiderOut?: number;
 }
 
 // ------------------------------------------------------------------ the whole state

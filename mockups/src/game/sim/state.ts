@@ -9,6 +9,7 @@ import { T } from "./tuning.ts";
 import { POWER_KINDS, SOCKET_IDS, STATION_IDS } from "./types.ts";
 import type { Crew, CrewSpec, CrewStats, GameOptions, GameState, PowerKind, Socket, SocketId, Station, StationId } from "./types.ts";
 import { makeMap } from "./map.ts";
+import { dealMissions } from "./missions.ts";
 import { makeFlavour } from "./variety.ts";
 
 /** Crew palette (kept clear of the power colors and the Devourer's purple). */
@@ -52,7 +53,7 @@ export function newGame(o: NewGameOptions): GameState {
     crew: [], hull: makeHull(seedRng(o.seed ^ 0x5eed5), Math.max(1, o.crew.length)), things: [], boxes: [], blocked: [], items: [], cargo: [], parts: [],
     ship: {
       hull: T.startHull, maxHull: T.startHull, scrap: T.startScrap, pos: { x: T.startX, y: T.sysH / 2 }, vel: { x: 0, y: 0 },
-      stick: { x: 0, y: 0 }, burning: false, thrust: 0, needle: 0.1, needleHot: 0, sight: T.sight, inNebula: false, inStorm: false, streak: 0, furnace: 0,
+      stick: { x: 0, y: 0 }, burning: false, thrust: 0, heat: T.heatStart, needle: 0.1, needleHot: 0, sight: T.sight, inNebula: false, inStorm: false, streak: 0, furnace: 0,
       gun: { yaw: -Math.PI / 2, ammo: 0, maxAmmo: T.ammoPerBox, cooldown: 0, fired: false, want: -Math.PI / 2, trigger: false },
       fuel: T.fuelStart, vx: 0, drift: 0, cruise: 0, steer: 0, crates: 0, heavyCrates: 0, shield: 0,
     },
@@ -67,7 +68,7 @@ export function newGame(o: NewGameOptions): GameState {
       damageBy: { shot: 0, rock: 0, gnaw: 0, moth: 0, fire: 0, breach: 0, bite: 0 }, bites: 0, biteDamage: 0,
       kills: 0, firesOut: 0, breachesWelded: 0, shortsFixed: 0, passengersServed: 0, catches: 0, clutches: 0, prised: 0,
       scrapEarned: 0, overcharges: [], bought: [], offered: [], hotSamples: [], endedAt: null, endReason: "", time: 0, actionTime: 0,
-      systems: [], placesDone: 0, placed: 0, boxesBought: 0, buildTime: 0,
+      systems: [], placesDone: 0, placed: 0, boxesBought: 0, buildTime: 0, raiderChase: 0, raiderOut: 0,
     },
     startHold: 0,
     opts: { legendaries: o.legendaries ?? false, cozy: o.cozy ?? false },
@@ -79,6 +80,7 @@ export function newGame(o: NewGameOptions): GameState {
   refreshAttach(s);
   s.map = makeMap(s);
   for (const spec of o.crew) addCrew(s, spec, false);
+  dealMissions(s);
   syncCompat(s);
   return s;
 }

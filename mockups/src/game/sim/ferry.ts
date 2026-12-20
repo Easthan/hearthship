@@ -14,7 +14,7 @@
 
 import { makeOffers, putOnPad, thingsOf } from "./build.ts";
 import { GRID_H, GRID_W, HULL_REACH, SHIP_CENTER, TILE, clearOfHull, idx, tileAt, tileCenter, tileKind, tileOpen, toShip, toWorld } from "./grid.ts";
-import { salvageModule } from "./hull.ts";
+import { missionStep } from "./missions.ts";
 import { navStep } from "./nav.ts";
 import { finishPlace, markActive } from "./places.ts";
 import { addBead, clutch } from "./power.ts";
@@ -99,6 +99,8 @@ export function cargoAboard(s: GameState, kind: Cargo["kind"], h: Thing, by = -1
   };
   s.cargo.push(c);
   s.events.push({ type: "cargoAboard", cargo: c.id, kind, x: c.x, y: c.y });
+  const at = hatchPoint(s, h);
+  missionStep(s, "salvage", at.x, at.y);
   return c;
 }
 
@@ -156,6 +158,7 @@ export function doHatch(s: GameState, h: Thing, by: number, w: HatchWork) {
         if (i === 0) pl.passenger = pax.id;
         addBead(s, "delivery", by, h.ax, h.ay);
         s.events.push({ type: "board", passenger: pax.id });
+        missionStep(s, "rescue", pl.x, pl.y);
       }
       pl.state = "active"; pl.progress = 0.5;
       markActive(s, pl);
@@ -198,17 +201,17 @@ export function doHatch(s: GameState, h: Thing, by: number, w: HatchWork) {
   }
 }
 
-/** The derelict is emptied: scrap, a cheer, and a room salvaged whole (a module for the next break). */
+/** The derelict is emptied: scrap and a cheer (rooms are earned by missions or bought: build.ts). */
 function finishDerelict(s: GameState) {
   const sp = s.system!.setpiece;
   sp.state = "done"; sp.progress = 1; sp.goal = false; sp.needsYou = false;
-  s.ship.scrap += T.derelictScrap; s.log.scrapEarned += T.derelictScrap; s.log.placesDone++;
+  const pay = T.derelictScrap + T.salvageScrap;
+  s.ship.scrap += pay; s.log.scrapEarned += pay; s.log.placesDone++;
   const sl = s.log.systems[s.log.systems.length - 1];
-  if (sl) { sl.scrap += T.derelictScrap; sl.setpieceDone = true; }
+  if (sl) { sl.scrap += pay; sl.setpieceDone = true; }
   const helm = s.things.find((t) => t.kind === "helm");
   addBead(s, "delivery", helm?.user ?? -1, helm?.x ?? 880, helm?.y ?? 300, T.placePower);
-  s.events.push({ type: "derelictDone", x: sp.x, y: sp.y, scrap: T.derelictScrap });
-  salvageModule(s, sp.module, int(s, 1, 0x7fffffff));
+  s.events.push({ type: "derelictDone", x: sp.x, y: sp.y, scrap: pay });
 }
 
 /** Pull one piece in through a hatch. */
@@ -230,6 +233,7 @@ function catchPiece(s: GameState, f: Flotsam, by: number, h: Thing) {
   const c = s.crew[by];
   if (c) c.stats.catches++;
   s.events.push({ type: "caught", id: f.id, kind: f.kind, by, x: f.x, y: f.y, scrap });
+  missionStep(s, "catch", f.x, f.y);
   const pl = s.system?.places.find((x) => x.id === f.place);
   if (!pl) return;
   pl.caught++;

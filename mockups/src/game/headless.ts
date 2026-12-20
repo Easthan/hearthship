@@ -24,6 +24,7 @@ import { GEARS } from "./sim/variety.ts";
 import { startRun, updateFork } from "./sim/flow.ts";
 import { cloneState, hash, step } from "./sim/step.ts";
 import { CREW_FACTOR, T } from "./sim/tuning.ts";
+import { MISSION_KINDS, MISSION_REWARDS } from "./sim/missions.ts";
 import { PLACE_KINDS, POWER_KINDS } from "./sim/types.ts";
 import type { BotLevel, Crew, DamageSource, GameState, PlaceKind, PowerKind, SystemKind, SystemLog, ThingKind } from "./sim/types.ts";
 
@@ -85,6 +86,10 @@ export interface RunResult {
   /** The run's flavour and starting gear. */
   flavour: string;
   gear: string;
+  /** Raider-seconds chasing the ship, those out of every gun's reach, and scrap unspent at the end. */
+  raiderChase: number;
+  raiderOut: number;
+  scrapLeft: number;
   /** Crew-member idle stretches over 6 s (system time), per run. */
   idle6: number;
   ms: number;
@@ -151,6 +156,7 @@ export function runOne(c: RunConfig, seed: number): RunResult {
     bites: s.log.bites, buildSeconds, placed: s.log.placed, boxesBought: s.log.boxesBought, things,
     offered: s.log.offered, bought: s.log.bought, owned: s.parts.filter((p): p is PartId => p !== null),
     power, damageBy: s.log.damageBy, scrapEarned: s.log.scrapEarned, moments, work, idle6,
+    raiderChase: s.log.raiderChase ?? 0, raiderOut: s.log.raiderOut ?? 0, scrapLeft: s.ship.scrap,
     flavour: s.run.flavour.kind, gear: s.run.flavour.gear, ms: performance.now() - t0,
   };
 }
@@ -322,6 +328,29 @@ export function report(results: RunResult[], runs: number, seconds: number): str
     L.push(``, `The same condition or set-piece twice running: ${same} of ${pairs} pairs of stretches.`, ``);
   }
 
+  // Missions.
+  const withM = (ss: SystemLog[]) => ss.filter((x) => x.mission && (x.clean !== undefined) && x.system !== "boss");
+  const doneM = (ss: SystemLog[]) => ss.filter((x) => x.mission!.state === "done");
+  L.push(`## Missions ("jobs")`, ``,
+    `Every lane after stretch 1 (not the ports or the Moth's) offers one; its reward is the only free thing at the next break. Done / taken on, by crew (a stretch the run ended in counts as not done).`, ``,
+    `| Crew | Taken on | Done | ${MISSION_KINDS.join(" | ")} | Hearth's heat, mean | Raiders out of every gun's reach | Scrap left at the end |`, `|---|---|---|${MISSION_KINDS.map(() => "---").join("|")}|---|---|---|`);
+  for (const [id, rs] of by) {
+    const ss = withM(rs.flatMap((r) => r.systems)), all = rs.flatMap((r) => r.systems);
+    L.push(`| ${id} | ${ss.length} | ${pct(doneM(ss).length / Math.max(1, ss.length))} | ${MISSION_KINDS.map((k) => { const m = ss.filter((x) => x.mission!.kind === k); return m.length ? `${pct(doneM(m).length / m.length)} of ${m.length}` : "–"; }).join(" | ")} | ${(all.reduce((a, x) => a + (x.heatSum ?? 0), 0) / Math.max(1, all.reduce((a, x) => a + x.seconds, 0))).toFixed(2)} | ${pct(rs.reduce((a, r) => a + r.raiderOut, 0) / Math.max(1, rs.reduce((a, r) => a + r.raiderChase, 0)))} | ${f1(mean(rs.map((r) => r.scrapLeft)))} |`);
+  }
+  {
+    const ss = withM(sysAll);
+    L.push(``, `By kind and by reward (all crews except toddlers). "Got to" = how far along the ones that fell short were; the clock is seconds for an outrun.`, ``,
+      `| Mission | Taken on | Done | Got to, when short | Seconds, median | Hull lost |`, `|---|---|---|---|---|---|`);
+    for (const k of MISSION_KINDS) {
+      const m = ss.filter((x) => x.mission!.kind === k), short = m.filter((x) => x.mission!.state !== "done");
+      L.push(`| ${k} | ${m.length} | ${pct(doneM(m).length / Math.max(1, m.length))} | ${k === "outrun" ? "–" : pct(mean(short.map((x) => x.mission!.have / x.mission!.need)))} | ${f0(quantile(m.map((x) => x.seconds), 0.5))} | ${f1(mean(m.map((x) => x.hullLost)))} |`);
+    }
+    L.push(``, `| Reward | Taken on | Earned |`, `|---|---|---|`);
+    for (const k of MISSION_REWARDS) { const m = ss.filter((x) => x.mission!.reward === k); L.push(`| ${k} | ${m.length} | ${pct(doneM(m).length / Math.max(1, m.length))} |`); }
+    L.push(``);
+  }
+
   // Places by kind: how often each is finished when it's there.
   const kinds = PLACE_KINDS.filter((k) => k !== "planet") as PlaceKind[];
   // Run variety.
@@ -466,19 +495,28 @@ export function report(results: RunResult[], runs: number, seconds: number): str
   const SIZES = [2, 4, 6, 8];
   const busyOf = (n: number) => mean(g(`${n}-normal`).flatMap((r) => r.busy));
   const idleOf = (n: number) => quantile(g(`${n}-normal`).flatMap((r) => r.longestIdle), 0.5);
-  const busyOk = SIZES.every((n) => busyOf(n) >= 0.85), idleOk = SIZES.every((n) => idleOf(n) <= 6);
+  const busyOk = SIZES.every((n) => busyOf(n) >= 0.895), idleOk = SIZES.every((n) => idleOf(n) <= 6);
   const wonMin = quantile(adults.filter((r) => r.won).map((r) => r.minutes), 0.5);
+  const missionOf = (id: string) => { const ss = withM(g(id).flatMap((r) => r.systems)); return doneM(ss).length / Math.max(1, ss.length); };
+  const outOf = (id: string) => g(id).reduce((a, r) => a + r.raiderOut, 0) / Math.max(1, g(id).reduce((a, r) => a + r.raiderChase, 0));
+  const heatOf = (id: string) => { const ss = g(id).flatMap((r) => r.systems); return ss.reduce((a, x) => a + (x.heatSum ?? 0), 0) / Math.max(1, ss.reduce((a, x) => a + x.seconds, 0)); };
+  const fightOf = (id: string) => quantile(fights(g(id)), 0.5);
   const stopOf = (id: string) => stoppedShare(g(id).flatMap((r) => r.systems));
   const worst = (id: string) => { const ls = g(id).filter((r) => !r.won); const n = new Map<number, number>(); for (const r of ls) { const i = r.systems[r.systems.length - 1]?.index ?? 0; n.set(i, (n.get(i) ?? 0) + 1); } return ls.length ? Math.max(...n.values()) / ls.length : 0; };
   const worstAll = (() => { const n = new Map<number, number>(); const ls = adults.filter((r) => !r.won); for (const r of ls) { const i = r.systems[r.systems.length - 1]?.index ?? 0; n.set(i, (n.get(i) ?? 0) + 1); } return Math.max(0, ...n.values()) / Math.max(1, ls.length); })();
   L.push(`## Against this pass's targets`, ``,
     `| Measure | Target | Now | |`, `|---|---|---|---|`,
-    `| Busy per crew member, Normal | ≥ 85% at every crew size | ${SIZES.map((n) => `${n}: ${pct(busyOf(n))}`).join("; ")} | ${check(busyOk)} |`,
+    `| Busy per crew member, Normal | ≥ 90% at every crew size | ${SIZES.map((n) => `${n}: ${pct(busyOf(n))}`).join("; ")} | ${check(busyOk)} |`,
     `| Longest idle stretch, Normal (median over crew-runs) | ≤ 6 s at every crew size | ${SIZES.map((n) => `${n}: ${f1(idleOf(n))} s`).join("; ")} | ${check(idleOk)} |`,
     `| Problems at once ≤ crew size | 95% of the time | ${pct(probOk)} | ${check(probOk >= 0.95)} |`,
     `| Normal win | 55–75% at 2, 4, 6, 8 | ${SIZES.map((n) => `${n}: ${pct(win(`${n}-normal`))}`).join("; ")} | ${check(SIZES.every((n) => in_(win(`${n}-normal`), 0.545, 0.755)))} |`,
-    `| 2 Easy win | 25% or more | ${pct(win("2-easy"))} | ${check(win("2-easy") >= 0.25)} |`,
-    `| A won run (with bots' build breaks) | 15–20 min | median ${f1(wonMin)} min | ${check(in_(wonMin, 15, 20))} |`,
+    `| Easy win | 25% or more at 2, 4, 6, 8 | ${SIZES.map((n) => `${n}: ${pct(win(`${n}-easy`))}`).join("; ")} | ${check(SIZES.every((n) => win(`${n}-easy`) >= 0.25))} |`,
+    `| Missions done, Normal | 50–80% of stretches, every kind doable | ${SIZES.map((n) => `${n}: ${pct(missionOf(`${n}-normal`))}`).join("; ")} | ${check(SIZES.every((n) => in_(missionOf(`${n}-normal`), 0.495, 0.805)))} |`,
+    `| Raiders out of every gun's reach | under 10% of their chase | ${SIZES.map((n) => `${n}: ${pct(outOf(`${n}-normal`))}`).join("; ")} | ${check(SIZES.every((n) => outOf(`${n}-normal`) < 0.1))} |`,
+    `| The Hearth's heat, Normal | 0.6–0.9 | ${SIZES.map((n) => `${n}: ${heatOf(`${n}-normal`).toFixed(2)}`).join("; ")} | ${check(SIZES.every((n) => in_(heatOf(`${n}-normal`), 0.6, 0.9)))} |`,
+    `| The Moth's fight | 60–90 s | ${SIZES.map((n) => `${n}: ${f0(fightOf(`${n}-normal`))} s`).join("; ")} | ${check(SIZES.every((n) => in_(fightOf(`${n}-normal`), 59.5, 90.5)))} |`,
+    `| Scrap left unspent, Normal | mostly used | ${SIZES.map((n) => `${n}: ${f1(mean(g(`${n}-normal`).map((r) => r.scrapLeft)))}`).join("; ")} | |`,
+    `| A won run (with bots' build breaks) | 14–20 min | median ${f1(wonMin)} min | ${check(in_(wonMin, 14, 20))} |`,
     `| Ship stopped | under 3% of system time | 2-easy: ${pct(stopOf("2-easy"))}; ${SIZES.map((n) => `${n}: ${pct(stopOf(`${n}-normal`))}`).join("; ")} | ${check(["2-easy", ...SIZES.map((n) => `${n}-normal`)].every((id) => stopOf(id) < 0.03))} |`,
     `| Losses spread | no stretch over 60% of them | worst, all crews: ${pct(worstAll)}; ${SIZES.map((n) => `${n}: ${pct(worst(`${n}-normal`))}`).join("; ")} | ${check(worstAll <= 0.6)} |`,
     `| 2 Normal reach the Moth | – | ${pct(r2)} | |`,

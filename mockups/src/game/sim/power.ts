@@ -5,7 +5,7 @@
 
 import { CORE, JUMP_DRIVE, PART_SLOTS } from "./layout.ts";
 import type { PartId } from "./parts.ts";
-import { T } from "./tuning.ts";
+import { T, crewFactor } from "./tuning.ts";
 import { POWER_KINDS } from "./types.ts";
 import type { GameState, PowerKind, Surge, SurgeStep } from "./types.ts";
 
@@ -23,11 +23,27 @@ export function addBead(s: GameState, kind: PowerKind, maker: number, x: number,
 
 const hasPart = (s: GameState, p: PartId) => s.parts.includes(p);
 
+/** THE HEARTH: power landing in the Core warms it (what's missing, so it never quite tops out)... */
+function warm(s: GameState, value: number) {
+  const people = s.crew.filter((c) => c.control === "human").length;
+  const h = s.ship.heat ?? T.heatStart;
+  s.ship.heat = h + (1 - h) * (1 - Math.exp((-value * T.heatGain) / crewFactor(people, s.crew.length - people)));
+}
+/** ...and time cools it. */
+export function coolHearth(s: GameState, dt: number) {
+  const h = s.ship.heat ?? T.heatStart;
+  s.ship.heat = h * Math.exp(-dt / T.heatCool);
+  if (h >= T.heatLow && s.ship.heat < T.heatLow) s.events.push({ type: "hearthLow" });
+}
+/** What it does for the ship's speed (x): cold is slow, never stopped; hot is full speed. */
+export const hearthSpeed = (s: GameState) => T.heatCold + (1 - T.heatCold) * Math.min(1, (s.ship.heat ?? T.heatStart) / T.heatFull);
+
 /** Each tick in a stop: beads fly, the Core counts down to its auto-surge, surges travel. */
 export function updatePower(s: GameState, dt: number) {
+  if ((s.stop?.t ?? 0) >= T.arrival) coolHearth(s, dt);
   // Beads in flight.
   for (const b of s.beads) b.t += dt / T.beadFlight;
-  for (const b of s.beads) if (b.t >= 1) s.core.bank.push({ kind: b.kind, value: b.value, maker: b.maker });
+  for (const b of s.beads) if (b.t >= 1) { s.core.bank.push({ kind: b.kind, value: b.value, maker: b.maker }); warm(s, b.value); }
   s.beads = s.beads.filter((b) => b.t < 1);
 
   // The Core: auto-surge every 15 s, or 25 s while someone minds it (stands at it).

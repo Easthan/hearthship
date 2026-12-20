@@ -5,7 +5,7 @@
 // power line down the middle to the Core and its lever, a hold at the stern with the delivery pad,
 // and runs of side wall where guns and hatches go.
 //
-// During the run the crew find MODULES (bolt-on rooms: salvaged from pirates, offered in build
+// During the run the crew find MODULES (bolt-on rooms: a mission's reward, or bought in build
 // breaks) and carry them to an ATTACH POINT on the hull, like a box: a ghost shows where it bolts
 // on. Placing one merges it into the hull (the wall between opens up), adds floor, wall spots on
 // its outer wall, one more part slot on the power line, and whatever it brings (a gun bay comes
@@ -13,7 +13,7 @@
 //
 // Everything here is SHIP FRAME tiles on grid.ts's fixed canvas. The plan is `state.hull.rows`.
 
-import { blocks, isWallKind, makeThing, newBox, putOnPad, refreshLayout } from "./build.ts";
+import { blocks, isWallKind, makeThing, newBox, refreshLayout } from "./build.ts";
 import {
   GRID_H, GRID_W, HELM_SEAT, PAD_TILES, SHIP_CENTER, TILE, WALL_SPOTS, idx, isFloor, loadPlan, reachableTiles, tileCenter, tileOfChar, useHull, wallSpot,
 } from "./grid.ts";
@@ -413,25 +413,6 @@ export function moduleBox(s: GameState, kind: ModuleKind, look: number, from: Bo
   b.module = kind;
   b.look = look;
   return b;
-}
-
-/** Salvage: a module box lands on the delivery pad (kept for the next build break). */
-export function salvageModule(s: GameState, kind: ModuleKind, look: number) {
-  // (A kind the ship has room for; if it has no room at all it goes for scrap.)
-  if (!s.hull.attach.some((a) => a.ok && fitsKind(a, kind))) {
-    const open = s.hull.attach.find((a) => a.ok);
-    if (!open) {
-      s.ship.scrap += T.salvageScrap; s.log.scrapEarned += T.salvageScrap;
-      s.events.push({ type: "brokenUp", scrap: T.salvageScrap });
-      return;
-    }
-    kind = open.kinds ? open.kinds[0] : "deck";
-  }
-  const b = moduleBox(s, kind, look, "kit");
-  const onPad = s.boxes.filter((x) => x.carriedBy === null && x.state === "owned");
-  s.boxes.push(b);
-  putOnPad(s, [...onPad, b]);
-  s.events.push({ type: "salvage", kind });
 }
 
 /** Extra engine pods: the ship's top and cruise speed x this. */

@@ -92,6 +92,42 @@ export const T = {
   /** Scenery (parallax) keeps this far (px, apparent) plus its size outside the ship's reach at the lane's edge. */
   sceneryClear: 700,
 
+  // ---- the Hearth (the Core's fire) flies the ship ("Making sense of it", 20 Dec)
+  /** Each bead landing in the Core warms it by this share of what's missing per point of power (per
+   *  crew factor, so a pair and a crew of eight keep it equally warm)... */
+  heatGain: 0.042,
+  /** ...and it cools to a third of its heat in this many seconds with nobody feeding it. */
+  heatCool: 15,
+  /** The ship's speed at a stone cold Hearth (x), rising to full speed at `heatFull`. */
+  heatCold: 0.68,
+  heatFull: 0.8,
+  /** Each stretch starts at least this warm; under `heatLow` the crew are told (event "hearthLow"). */
+  heatStart: 0.7,
+  heatLow: 0.25,
+
+  // ---- missions (missions.ts; "jobs" to the players)
+  /** How many each kind asks for, by crew size 1..8. */
+  missionNeed: {
+    rescue: [2, 3, 3, 4, 4, 4, 5, 5], hunt: [1, 2, 2, 3, 3, 4, 4, 5], mine: [1, 1, 2, 2, 2, 2, 3, 3],
+    salvage: [6, 10, 16, 24, 30, 36, 42, 48], catch: [12, 18, 28, 40, 55, 70, 80, 90], outrun: [90, 90, 90, 90, 90, 90, 90, 90],
+  } as Record<"rescue" | "hunt" | "salvage" | "mine" | "outrun" | "catch", number[]>,
+  /** Outrun: the seconds to jump in, by stretch. */
+  outrunTime: { 2: 95, 3: 95, 4: 100, 5: 95, 6: 105, 7: 110 } as Record<number, number>,
+  /** Mining: the rocks sit this far (px) to the side of the route (nearer than places usually do). */
+  mineOffset: [550, 950] as [number, number],
+  /** ...and break open with this much of their usual hits (x). */
+  mineSoft: 0.5,
+  /** A place the mission needs is worth this much more as the goal. */
+  missionGoal: 4,
+  /** Full, with the mission still open and time in hand, the crew stay for it up to this long (s). */
+  missionLinger: 40,
+  /** A hunt: the first raider comes for you this long after arriving, then one every this often (per chaser). */
+  huntFirst: 8,
+  huntEvery: 14,
+  /** What "repair" mends (hull) and "scrap" pays. */
+  rewardRepair: 14,
+  rewardScrap: 9,
+
   // ---- the star system: a stretch of the journey (route.ts)
   /** World width (px; the route runs up the middle, scenery out to the sides). */
   sysW: 11000,
@@ -191,8 +227,14 @@ export const T = {
   shotLife: 1.25,
   ammoPerBox: 20,
   gunTurn: 6, // rad/s
-  /** A wall gun covers the half facing out, plus this much (rad) either side. */
-  gunArcSlack: 0.3,
+  /** A gun swings this far (rad) either side of straight out... */
+  gunSwing: 2.18,
+  /** ...but not so far that its shots cross more than this much (px) of the ship's own hull (they
+   *  may clip a corner), though always at least `gunSwingMin`. */
+  gunSkim: 220,
+  gunSwingMin: 1.87,
+  /** @deprecated the swing past a quarter turn (threats.ts gunArc gives the real arc). */
+  gunArcSlack: 2.18 - Math.PI / 2,
   aimAssist: 0.25, // rad
   shotRadius: 6,
 
@@ -386,24 +428,23 @@ export const T = {
   buildMinKit: 14,
 
   // ---- build breaks (redesign §1, like PlateUp's night)
-  /** Boxes offered on the delivery pad, and free picks, by crew size. */
-  offers: (crew: number) => (crew >= 5 ? 4 : 3),
-  freePicks: (crew: number) => (crew >= 5 ? 2 : 1),
-  portOffers: 5,
+  /** Boxes for sale on the delivery pad, by crew size (nothing is free but the mission's reward). */
+  offers: (crew: number) => (crew >= 5 ? 5 : 4),
+  portOffers: 6,
   portRepair: 20,
-  /** Prices are small whole numbers, 1-5 (the TV shows one nut per scrap: no sums for kids). */
-  price: { helm: 0, core: 0, lever: 0, gun: 4, hatch: 3, crank: 2, ammo: 2, snacks: 2, patches: 2, socket: 3, lamp: 2, bunk: 1, part: 0, module: 3 } as Record<ThingKind, number>,
-  partPrice: { common: 2, rare: 4, legendary: 5 } as Record<Rarity, number>,
-  repairBoxPrice: 3,
+  /** Prices are small whole numbers (the TV shows one nut per scrap: no sums for kids). */
+  price: { helm: 0, core: 0, lever: 0, gun: 6, hatch: 5, crank: 3, ammo: 3, snacks: 3, patches: 3, socket: 5, lamp: 3, bunk: 2, part: 0, module: 8 } as Record<ThingKind, number>,
+  partPrice: { common: 4, rare: 6, legendary: 9 } as Record<Rarity, number>,
+  repairBoxPrice: 4,
+  portRepairPrice: 6,
   /** Modules (bolt-on rooms, hull.ts): price when offered, and how near (px) to an attach
    *  point's doorway you must stand to bolt one on. */
-  modulePrice: 4,
-  /** Build breaks that bring a room to bolt on (by the stretch just flown), so the ship grows right
-   *  through the run; the hull holds about four (two side pairs, two engines). */
-  moduleBreaks: [1, 3, 4, 6, 7] as readonly number[],
-  /** Beaten pirates leave a room this often (else salvageScrap); a room with nowhere to go is
-   *  broken up for salvageScrap too. */
-  pirateModule: 0.35,
+  modulePrice: 8,
+  /** Build breaks with a room for sale (by the stretch just flown: both ports, and one between), on
+   *  top of those missions earn, so the ship grows right through the run; the hull holds about four
+   *  (two side pairs, two engines). */
+  moduleBreaks: [3, 5, 6] as readonly number[],
+  /** Beaten pirates and an emptied derelict pay this; a room with nowhere to go is broken up for it too. */
   salvageScrap: 3,
   /** The Scrap Magnet pulls at most this much scrap in a stretch. */
   magnetMax: 4,
@@ -528,6 +569,13 @@ export const T = {
    *  from the hull's edge, spread round it (never stacked); a patrol gives up after this long. */
   raiderPerCrew: 2,
   raiderStandoff: 320,
+  /** Coming in from further off than `raiderNear` (px from the hull) they race in this fast (px/s);
+   *  out of every gun's reach they swing round to where one reaches at `raiderSwing`. (Both on top
+   *  of the ship's own speed.) With no gun aboard they lose interest after `raiderBored` s. */
+  raiderNear: 620,
+  raiderRush: 620,
+  raiderSwing: 400,
+  raiderBored: 25,
   /** A raider skiff's drawn size (px from its middle): its body never comes nearer the hull. */
   raiderBody: 140,
   patrolStay: 40,

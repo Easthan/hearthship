@@ -13,6 +13,7 @@
 // pod in a canyon"). No condition or set-piece comes twice running: dealAhead() makes sure of it
 // for the lanes ahead of whichever one the crew took.
 
+import { fitMissions } from "./missions.ts";
 import { int, pick, seedRng, shuffle } from "./rng.ts";
 import { SETPIECES, SHAPES, dealSetpieces, pickCondition } from "./variety.ts";
 import { STOP_OF_SYSTEM, T } from "./tuning.ts";
@@ -76,6 +77,8 @@ export function dealAhead(s: GameState, node: number) {
     if (pieces.includes(n.setpiece)) n.setpiece = pick(h, SETPIECES.filter((p) => !pieces.includes(p)));
     pieces.push(n.setpiece);
   }
+  // (Their missions still have to suit what they hold now.)
+  fitMissions(s, next, here.mission?.kind ?? null);
 }
 
 function build(cols: SystemKind[][]): SectorMap {

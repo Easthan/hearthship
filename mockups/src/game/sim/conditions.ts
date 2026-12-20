@@ -17,6 +17,7 @@
 // see hit you (a meteor, a raider's shot).
 
 import { hatchWork, spawnPiece } from "./ferry.ts";
+import { openMission } from "./missions.ts";
 import { onRoute, routeAt, laneHalf } from "./route.ts";
 import { chance, int, range } from "./rng.ts";
 import { troubleRoom } from "./damage.ts";
@@ -90,7 +91,7 @@ export function updateConditions(s: GameState, dt: number) {
       const patrolling = s.enemies.some((e) => e.kind === "raider" && e.place < 0);
       const chasing = s.enemies.filter((e) => e.kind === "raider" && e.mode === "chase").length;
       if (!troubleRoom(s) || chasing >= maxChasers(s)) { sys.condIn = 6; break; }
-      if (s.stop.index >= 2 && !s.moth && !patrolling && s.ship.hull > s.ship.maxHull * 0.4 && me.d < sys.route.length - 1500) {
+      if (s.stop.index >= 2 && !s.moth && !patrolling && !openMission(s, "hunt") && s.ship.hull > s.ship.maxHull * 0.4 && me.d < sys.route.length - 1500) {
         const e = spawnPatrol(s, sys);
         s.events.push({ type: "patrol", id: e.id, x: e.x, y: e.y });
       }
@@ -122,7 +123,7 @@ function drift(s: GameState, sys: StarSystem, d: number, shipLat: number) {
   // Starting off to one side of where the ship is heading, drifting across in front of it.
   const lat = Math.max(-half + 100, Math.min(half - 100, shipLat + side * range(s, 450, 800)));
   const speed = range(s, T.driftSpeed[0], T.driftSpeed[1]);
-  const salvage = sys.condition === "graveyard" ? T.graveSalvage : sys.condition === "convoy" ? T.convoySalvage : T.driftSalvage;
+  const salvage = openMission(s, "salvage") ? T.graveSalvage : sys.condition === "graveyard" ? T.graveSalvage : sys.condition === "convoy" ? T.convoySalvage : T.driftSalvage;
   const n = int(s, T.driftCount[0], T.driftCount[1]) + Math.floor(s.crew.length / 4);
   let kind: Flotsam["kind"] = "scrap";
   for (let i = 0; i < n; i++) {

@@ -20,6 +20,7 @@ import { hatchPoint, hatchWork } from "./sim/ferry.ts";
 import { HULL_REACH, NEIGHBORS4, SHIP_CENTER, TILE, hullGap, tileAt, tileCenter, tileOpen, toShip, wallSpot } from "./sim/grid.ts";
 import { cruiseVel } from "./sim/flight.ts";
 import { suggestAttach } from "./sim/hull.ts";
+import { openMission } from "./sim/missions.ts";
 import { navStep, pathLength } from "./sim/nav.ts";
 import { besideRoute, laneHalf, onRoute } from "./sim/route.ts";
 import { derelictHatch, paceRange } from "./sim/places.ts";
@@ -27,7 +28,7 @@ import { gauss, rand, seedRng } from "./sim/rng.ts";
 import { step } from "./sim/step.ts";
 import { gunCanAim, gunMuzzle, gunTargets, leadAngle } from "./sim/threats.ts";
 import { T } from "./sim/tuning.ts";
-import type { BotLevel, Box, Crew, GameState, Input, Phase, Place, Thing, ThingKind, Vec } from "./sim/types.ts";
+import type { BotLevel, Box, Crew, GameState, Input, MapNode, Phase, Place, Thing, ThingKind, Vec } from "./sim/types.ts";
 
 // ------------------------------------------------------------------ skill profiles
 
@@ -231,11 +232,15 @@ function candidates(s: GameState, c: Crew, b: Brain, team: Team): [Task, number]
   const guns = gunWork(s) || !!(m?.here);
   for (const g of s.things.filter((t) => t.kind === "gun" && !t.shorted)) {
     let v = 0;
-    if (guns && gunHasTarget(s, g)) v = 62;
+    // (Mining for the job: the gun comes before the hatch. An empty gun is no use: fetch shells.)
+    const mining = team.plan.near && team.plan.kind === "rock" && !!openMission(s, "mine");
+    const empty = !!g.gun && g.gun.ammo === 0 && s.things.some((t) => t.kind === "ammo");
+    if (empty) v = 0;
+    else if (guns && gunHasTarget(s, g)) v = mining ? 82 : 62;
     else if (team.plan.near && (team.plan.kind === "rock" || team.plan.kind === "pirates")) v = 50;
     else if (s.enemies.some((e) => e.kind === "raider" && e.mode === "chase")) v = 45;
     if (v) out.push([{ k: "gun", id: g.id }, v]);
-    if (g.gun && g.gun.ammo < g.gun.maxAmmo * 0.4 && s.things.some((t) => t.kind === "ammo")) out.push([{ k: "ammo", id: g.id }, g.gun.ammo === 0 ? 58 : 40]);
+    if (g.gun && g.gun.ammo < g.gun.maxAmmo * 0.4 && s.things.some((t) => t.kind === "ammo")) out.push([{ k: "ammo", id: g.id }, g.gun.ammo === 0 ? (mining || guns ? 78 : 58) : 40]);
   }
   for (const h of s.things.filter((t) => t.kind === "hatch" && !t.shorted)) {
     const w = hatchWork(s, h);
@@ -604,7 +609,7 @@ function standFor(s: GameState, kind: ThingKind, at: { tx: number; ty: number },
 function boxValue(s: GameState, b: Brain, box: Box): number {
   const n = (k: ThingKind) => s.things.filter((t) => t.kind === k).length + s.boxes.filter((x) => x.state === "owned" && x.item === k).length;
   const crew = s.crew.length;
-  if (box.item === "repair") return s.ship.hull < s.ship.maxHull * 0.75 ? 12 : s.ship.hull < s.ship.maxHull * 0.9 ? 4 : 0;
+  if (box.item === "repair") return s.ship.hull < s.ship.maxHull * 0.75 ? 12 : s.ship.hull < s.ship.maxHull * 0.92 ? 7 : 0;
   if (box.item === "module") return box.module && suggestAttach(s, box.module) ? 9 : 0;
   if (box.item === "part") {
     if (!box.part) return 0;
@@ -612,14 +617,14 @@ function boxValue(s: GameState, b: Brain, box: Box): number {
     return free ? partValue(s, box.part) : 0;
   }
   switch (box.item) {
-    case "gun": return n("gun") < (crew >= 7 ? 3 : crew >= 4 ? 2 : 1) ? 9 : n("gun") < 2 ? 4 : 0;
-    case "hatch": return n("hatch") < (crew >= 6 ? 3 : 2) ? 7 : 0;
-    case "socket": return n("socket") < 2 ? 6 : 2;
+    case "gun": return n("gun") < (crew >= 7 ? 3 : crew >= 4 ? 2 : 1) ? 9 : n("gun") < 2 ? 6 : n("gun") < Math.ceil(crew / 2) ? 4 : 0;
+    case "hatch": return n("hatch") < (crew >= 6 ? 3 : 2) ? 7 : n("hatch") < Math.ceil(crew / 2) ? 4 : 0;
+    case "socket": return n("socket") < 2 ? 6 : n("socket") < 4 ? 3 : 0;
     case "snacks": return n("snacks") ? 0 : 5;
     case "patches": return n("patches") ? 0 : 5;
     case "lamp": return n("lamp") ? 0 : 3;
     case "ammo": return n("ammo") < n("gun") ? 6 : 0;
-    case "bunk": return n("bunk") < 1 ? 3 : 0;
+    case "bunk": return n("bunk") < 2 ? 3 : 0;
     case "crank": return n("crank") ? 0 : 8;
     default: return 0;
   }
@@ -637,10 +642,10 @@ function partValue(s: GameState, part: PartId): number {
 
 /** The best trader ware this bot would buy now (one bot: the lowest id among bots). */
 function bestWare(s: GameState, b: Brain): Box | null {
-  let best: Box | null = null, bv = 3;
+  let best: Box | null = null, bv = 2;
   for (const x of s.boxes) {
     if (x.from !== "trader" || x.state !== "offered" || x.carriedBy !== null || s.ship.scrap < x.price) continue;
-    const v = boxValue(s, b, x) - x.price * 0.3;
+    const v = boxValue(s, b, x) - x.price * 0.15;
     if (v > bv) { bv = v; best = x; }
   }
   return best;
@@ -666,13 +671,13 @@ function buildInput(s: GameState, b: Brain, team: Team, c: Crew, dt: number): In
     else {
       const offers = s.boxes.filter((x) => x.state === "offered" && valid(x));
       const free = build.freeLeft > 0;
-      let best: Box | null = null, bv = free ? 0.5 : 4;
+      let best: Box | null = null, bv = free ? 0.5 : 2;
       for (const x of offers) {
         if (!free && s.ship.scrap < x.price) continue;
         if (boxValue(s, b, x) <= 0) continue;
         let v = boxValue(s, b, x) + gauss(b) * (b.p.shop === "random" ? 4 : 0.5);
-        if (!free) v -= x.price * 0.25;
-        if (x.item === "repair") v = boxValue(s, b, x) * 2; // always worth fixing the hull at the port
+        if (!free) v -= x.price * 0.15;
+        if (x.item === "repair") v = boxValue(s, b, x) * 2; // always worth fixing the hull
         if (v > bv) { bv = v; best = x; }
       }
       // Only one bot spends scrap at a time.
@@ -746,6 +751,9 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
     if (!junk || Math.hypot(junk.x - ship.pos.x, junk.y - ship.pos.y) > 900) return IDLE;
   }
 
+  // Against the clock (an outrun mission): burn up the route whenever there's nothing to slow for.
+  const race = !!openMission(s, "outrun") && ship.fuel > 2;
+
   // Pirates on our tail: fight them with the gun in front (moving, so their shots miss), or run.
   const chasers = s.enemies.filter((e) => e.kind === "raider" && e.mode === "chase");
   // (They come to us: the gun deals with them while we carry on. Hurt badly or no gun: run on.)
@@ -804,7 +812,7 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
       const hp = hatchPoint(s, h!);
       return fly(s, b, { x: junk.x - (hp.x - ship.pos.x), y: junk.y - (hp.y - ship.pos.y) }, { x: 0, y: 0 }, false, 0.6);
     }
-    return fly(s, b, onAhead(1200, 0), { x: 0, y: 0 }, tl < 40, 1);
+    return fly(s, b, onAhead(1200, 0), { x: 0, y: 0 }, tl < 40 || race, 1);
   }
   team.plan.kind = sys.goalFor === "dropoff" && p.kind === "planet" ? "dropoff" : p.kind;
   const hOff = h ? { x: hatchPoint(s, h).x - ship.pos.x, y: hatchPoint(s, h).y - ship.pos.y } : { x: 0, y: 0 };
@@ -830,10 +838,17 @@ function helmInput(s: GameState, b: Brain, team: Team): Input {
     case "rock": {
       // Stand off at gun range with the rock in front of a gun, still; chunks drift to the hatch.
       const g = s.things.find((t) => t.kind === "gun" && t.user !== null) ?? s.things.find((t) => t.kind === "gun");
-      const gx = g ? Math.cos(g.facing) : 0, gy = g ? Math.sin(g.facing) : -1;
       const gOff = g ? { x: gunMuzzle(s, g).x - ship.pos.x, y: gunMuzzle(s, g).y - ship.pos.y } : { x: 0, y: 0 };
-      const tgt = { x: p.x - gx * (p.r + 420) - gOff.x, y: p.y - gy * (p.r + 420) - gOff.y };
-      const chunk = nearest(s.flotsam.filter((f) => f.place === p.id), h ? hatchPoint(s, h) : ship.pos);
+      // (The nearest spot round it that puts it well inside the gun's swing.)
+      let tgt = { x: p.x, y: p.y }, bd = Infinity;
+      for (let k = 0; k < 24; k++) {
+        const a = (k / 24) * Math.PI * 2, at = { x: p.x - Math.cos(a) * (p.r + 420) - gOff.x, y: p.y - Math.sin(a) * (p.r + 420) - gOff.y };
+        if (g && !(gunCanAim(g, a - 0.25) && gunCanAim(g, a + 0.25))) continue;
+        const dd = Math.hypot(at.x - ship.pos.x, at.y - ship.pos.y);
+        if (dd < bd) { bd = dd; tgt = at; }
+      }
+      // (Mining for the mission: keep the rock in the gun's sights till it breaks.)
+      const chunk = openMission(s, "mine") ? null : nearest(s.flotsam.filter((f) => f.place === p.id), h ? hatchPoint(s, h) : ship.pos);
       if (chunk && Math.hypot(chunk.x - ship.pos.x, chunk.y - ship.pos.y) < 900) return fly(s, b, { x: chunk.x - hOff.x, y: chunk.y - hOff.y }, { x: 0, y: 0 }, false, 0.5);
       return fly(s, b, add(tgt, wob), { x: 0, y: 0 }, false, 0.8);
     }
@@ -983,10 +998,31 @@ function gunInput(s: GameState, b: Brain, g: Thing, dt: number): Input {
 
 function forkInput(s: GameState, b: Brain): Input {
   const f = s.fork!;
-  if (b.lane < 0 || b.lane >= f.lanes.length) b.lane = Math.floor(rand(b) * f.lanes.length);
+  if (b.lane < 0 || b.lane >= f.lanes.length) {
+    // The lane whose job and reward suit the ship best, more or less (the toddler just picks one).
+    let bv = -Infinity;
+    f.lanes.forEach((l, i) => {
+      const v = (b.p.random > 0.2 ? 0 : laneValue(s, s.map.nodes[l.node])) + rand(b) * 4;
+      if (v > bv) { bv = v; b.lane = i; }
+    });
+  }
   const want = f.lanes[b.lane].angle;
   const sx = Math.max(-1, Math.min(1, (want - f.nose) * 4));
   return { sx, sy: 0, btn: false, shout: false };
+}
+
+/** What a lane's mission reward is worth to this ship. */
+function laneValue(s: GameState, n: MapNode): number {
+  const guns = s.things.filter((t) => t.kind === "gun").length, hatches = s.things.filter((t) => t.kind === "hatch").length;
+  switch (n.mission?.reward) {
+    case "room": return s.hull.attach.some((a) => a.ok) ? 3 : 0.5;
+    case "gun": return guns < Math.ceil(s.crew.length / 2) ? 2.5 : 0.5;
+    case "hatch": return hatches < Math.ceil(s.crew.length / 2) ? 2.5 : 0.5;
+    case "part": return s.parts.includes(null) ? 2.5 : 0;
+    case "repair": return s.ship.hull < s.ship.maxHull * 0.6 ? 4 : s.ship.hull < s.ship.maxHull * 0.85 ? 2 : 0.5;
+    case "scrap": return 1.5;
+    default: return 0;
+  }
 }
 
 /** A part's display name (for reports). */

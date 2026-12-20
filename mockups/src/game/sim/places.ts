@@ -4,17 +4,17 @@
 // power and/or scrap, and has a clear "done" (see Place in types.ts). The Devourer's front sweeps
 // up the route from behind at a steady pace and eats what it reaches.
 
-import { onTraderSale, thingsOf } from "./build.ts";
+import { thingsOf } from "./build.ts";
 import { spawnPiece } from "./ferry.ts";
 import { addBead } from "./power.ts";
 import { SHIP_CENTER, TILE, clearOfHull, hullGap, toShip, toWorld } from "./grid.ts";
 import { chance, int, pick, range, shuffle } from "./rng.ts";
 import { BIOMES } from "./variety.ts";
+import { missionPlaces, missionStep, missionWorth, openMission, podHolds } from "./missions.ts";
 import { besideRoute, makeRoute, onRoute, routeAt } from "./route.ts";
-import { fitsKind, salvageModule } from "./hull.ts";
 import { spawnRaider } from "./threats.ts";
 import { T } from "./tuning.ts";
-import type { ConditionKind, GameState, Giant, MapNode, ModuleKind, Place, PlaceKind, PowerKind, Scenery, Setpiece, SetpieceKind, StarSystem, SystemKind, Thing } from "./types.ts";
+import type { ConditionKind, GameState, Giant, MapNode, Place, PlaceKind, PowerKind, Scenery, Setpiece, SetpieceKind, StarSystem, SystemKind, Thing } from "./types.ts";
 
 /**
  * Which places a system holds, by its kind and number (1-based): 4-5 places to visit, well
@@ -189,6 +189,7 @@ export function makeSystem(s: GameState, node: MapNode, index: number): StarSyst
   if (pl0) { setpiece.x = pl0.x; setpiece.y = pl0.y; }
 
   const kinds = placeList(s, node.system, index, cond, node.quiet);
+  missionPlaces(s, node.mission, kinds);
   const others = shuffle(s, kinds.filter((k) => k !== "planet"));
   // The rest, spread along the route, alternating sides (out of the set-piece's stretch).
   const clearOf = (d: number) => {
@@ -201,7 +202,7 @@ export function makeSystem(s: GameState, node: MapNode, index: number): StarSyst
     const side = (i % 2 === 0 ? -side0 : side0);
     // (Pirates wait further along, out of reach of the start.)
     const frac = kind === "pirates" ? Math.max(frac0, 0.5) : frac0;
-    const lat = kind === "nebula" ? range(s, 0, 500) : kind === "whale" ? range(s, T.whaleLane[0], T.whaleLane[1]) : kind === "comet" ? 0
+    const lat = kind === "rock" && node.mission?.kind === "mine" ? range(s, T.mineOffset[0], T.mineOffset[1]) : kind === "nebula" ? range(s, 0, 500) : kind === "whale" ? range(s, T.whaleLane[0], T.whaleLane[1]) : kind === "comet" ? 0
       : kind === "pirates" ? range(s, 1200, 1500) : range(s, T.sideOffset[0], T.sideOffset[1]);
     const d = clearOf(frac * L);
     const p = besideRoute(R, d, side * lat);
@@ -283,14 +284,14 @@ export function makeSystem(s: GameState, node: MapNode, index: number): StarSyst
         spawnPiece(s, chance(s, salvage) ? "salvage" : "scrap", p.x + Math.cos(a) * d, p.y + Math.sin(a) * d, range(s, -6, 6), range(s, -6, 6), p.id);
       }
     }
-    if (p.kind === "rock") { p.hp = p.maxHp = Math.round(T.rockHp(index) * T.placeScale(s.crew.length)); }
+    if (p.kind === "rock") { p.hp = p.maxHp = Math.round(T.rockHp(index) * T.placeScale(s.crew.length) * (node.mission?.kind === "mine" ? T.mineSoft : 1)); }
     if (p.kind === "pirates") {
       p.home = { x: p.x, y: p.y };
-      p.count = p.hp = p.maxHp = (index >= 3 ? 2 : int(s, 1, 2)) + (s.crew.length >= 5 ? 1 : 0);
+      p.count = p.hp = p.maxHp = Math.max((index >= 3 ? 2 : int(s, 1, 2)) + (s.crew.length >= 5 ? 1 : 0), node.mission?.kind === "hunt" ? 2 : 0);
       for (let i = 0; i < p.count; i++) spawnRaider(s, p, i);
     }
     if (p.kind === "planet") p.look = int(s, 0, 7);
-    if (p.kind === "pod") p.count = 1 + Math.floor((s.crew.length - 1) / 3);
+    if (p.kind === "pod") p.count = podHolds(s, node.mission);
   }
   return sys;
 }
@@ -517,17 +518,10 @@ export function finishPlace(s: GameState, p: Place) {
   s.events.push({ type: "placeDone", place: p.id, kind: p.kind, x: p.x, y: p.y, scrap });
   if (p.caught >= T.bigHaul) s.events.push({ type: "bigHaul", place: p.id, kind: p.kind, count: p.caught, x: p.x, y: p.y });
   if (p.kind === "trader") s.boxes = s.boxes.filter((b) => b.trader !== p.id || b.state === "owned");
-  // Pirates beaten: salvage from their ship, a module to bolt on at the next build break.
-  if (p.kind === "pirates" && !chance(s, T.pirateModule)) {
-    s.ship.scrap += T.salvageScrap; s.log.scrapEarned += T.salvageScrap;
-  } else if (p.kind === "pirates") {
-    // (A kind the ship has room for, if any.)
-    const kinds = (["gunBay", "engine", "deck", "hold"] as ModuleKind[]).filter((k) => s.hull.attach.some((a) => a.ok && fitsKind(a, k)));
-    salvageModule(s, pick(s, kinds.length ? kinds : ["gunBay", "engine", "deck", "hold"] as ModuleKind[]), int(s, 1, 0x7fffffff));
-  }
-
+  // Pirates beaten: salvage from their ship.
+  if (p.kind === "pirates") { s.ship.scrap += T.salvageScrap; s.log.scrapEarned += T.salvageScrap; }
 }
-onTraderSale((s, id) => { const p = s.system?.places.find((x) => x.id === id); if (p) finishPlace(s, p); });
+
 
 /** Behind the Devourer's front? (WORLD FRAME point.) */
 export const eaten = (sys: StarSystem, x: number, y: number) => x * sys.front.nx + y * sys.front.ny < sys.front.edge;
@@ -674,6 +668,7 @@ export function hitRock(s: GameState, p: Place, by: number, wx: number, wy: numb
     for (let i = 0; i < 3; i++) chunk();
     addBead(s, "hit", by, helmLike?.ax ?? 880, helmLike?.ay ?? 300, T.killBonus);
     s.events.push({ type: "kill", id: p.id, kind: "rock", x: p.x, y: p.y, by });
+    missionStep(s, "mine", p.x, p.y);
     finishPlace(s, p);
   }
 }
@@ -694,7 +689,7 @@ export function placeWorth(s: GameState, p: Place): number {
     case "cloud": return has("hatch") ? v : 0;
     case "comet": return has("hatch") && (p.count > 3 || s.flotsam.some((f) => f.place === p.id)) ? v : 0;
     // A pod whose passengers are aboard is finished by dropping them off (that goal comes first).
-    case "pod": return has("hatch") && p.state === "waiting" && s.passengers.length < Math.max(2, s.crew.length) ? v : 0;
+    case "pod": return has("hatch") && p.state === "waiting" && s.passengers.length < Math.max(2, s.crew.length) + (openMission(s, "rescue") ? 3 : 0) ? v : 0;
     case "rock": return has("gun") ? v : 0;
     case "pirates": return has("gun") && s.ship.hull > s.ship.maxHull * 0.35 ? v : 0;
     case "trader": {
@@ -749,6 +744,7 @@ export function updateGoal(s: GameState) {
   const prev = sys.goal, prevFor = sys.goalFor;
   const sp = sys.setpiece, prevDer = sp.goal;
   // The derelict set-piece is a goal too (not a Place: it lives on the set-piece).
+  const job = openMission(s);
   const derLive = sp.kind === "derelict" && (sp.state === "waiting" || sp.state === "active") && sp.caught < sp.count
     && derelictHatch(s) !== null;
   const atDer = derLive && Math.hypot(sp.x - ship.x, sp.y - ship.y) < sp.r + T.goalAt;
@@ -771,14 +767,20 @@ export function updateGoal(s: GameState) {
   // (Full for a while: off to the beacon, whatever else is about. No sitting about full.)
   const sl = s.log.systems[s.log.systems.length - 1];
   const fullFor = sl && sl.fullAt >= 0 && s.stop ? s.stop.t - sl.fullAt : 0;
-  if (s.jump.full && !boss && (over >= 0.3 || beaconSlack < T.beaconSpare || (!busyHere && !more) || fullFor >= T.fullLinger)) why = "jump";
+  // (The mission still open: stay for it a while if there's time. On an outrun: go, as soon as it's full.)
+  const stay = !!job && job.kind !== "outrun" && fullFor < T.missionLinger;
+  if (s.jump.full && !boss && (job?.kind === "outrun" || beaconSlack < T.beaconSpare || (!busyHere && !more)
+    || (!stay && (over >= 0.3 || fullFor >= T.fullLinger)))) why = "jump";
   if (why === "none" && goal < 0) {
     let bv = 0, isDrop = false;
     for (const p of sys.places) {
       // A passenger's planet competes with the places (taken in order along the route).
       const drop = drops.has(p);
-      const v0 = drop ? T.dropWorth : placeWorth(s, p);
-      if (v0 <= 0) continue;
+      const v1 = drop ? T.dropWorth : placeWorth(s, p);
+      if (v1 <= 0) continue;
+      const v0 = v1 + (drop ? 0 : missionWorth(s, p));
+      // (Against the clock: only what's on the way.)
+      if (job?.kind === "outrun" && (!ahead(p) || travel(p) > 6)) continue;
       // Full already: only places on the way (extra charge, more scrap at the jump).
       if (s.jump.full && !boss && !ahead(p)) continue;
       const t = travel(p);
@@ -790,7 +792,7 @@ export function updateGoal(s: GameState) {
       if (v > bv || (v === bv && goal >= 0 && p.id < goal)) { bv = v; goal = p.id; isDrop = drop; }
     }
     if (derLive && !(s.jump.full && !boss && !ahead(sp)) && frontTime(sys, sp.x, sp.y) >= (atDer ? 0 : travel(sp)) + T.goalSpare) {
-      let v = T.derelictWorth - travel(sp) / T.goalTravel - (ahead(sp) ? 0 : T.goalBehind);
+      let v = T.derelictWorth + (job?.kind === "salvage" ? T.missionGoal : 0) - travel(sp) / T.goalTravel - (ahead(sp) ? 0 : T.goalBehind);
       if (prevDer) v += T.goalStick;
       if (sp.state === "active" && sp.progress >= 0.15) v += T.goalActive;
       if (v > bv) { bv = v; goal = -1; isDrop = false; derGoal = true; }

@@ -13,6 +13,7 @@ import { updateFlight, updateFront } from "./flight.ts";
 import { endBuild, updateFork, updateJump, updateLaunch, updateLobby, updateSystem } from "./flow.ts";
 import { useHull } from "./grid.ts";
 import { updateGoal, updatePlaces } from "./places.ts";
+import { updateMission } from "./missions.ts";
 import { updatePower } from "./power.ts";
 import { updateEnemies, updateGuns, updateShots } from "./threats.ts";
 import { updateHazards } from "./hazards.ts";
@@ -60,6 +61,7 @@ export function step(s: GameState, inputs: readonly Input[], dt: number = T.dt) 
       updateFlotsam(s, dt);
       updatePassengers(s, dt);
       updateCargo(s, dt);
+      updateMission(s, dt);
       updateBoss(s, dt);
       updateDamage(s, dt);
       updatePower(s, dt);

@@ -15,6 +15,7 @@
 //   ferry.ts     the hatch: catching, pods, passengers, trading
 //   damage.ts    fires, breaches, shorts                    director.ts heat, chores, the helper arrow
 //   boss.ts      the Lantern Moth                           flow.ts    phases, jumps, scrap, the fork
+//   missions.ts  the stretch's job and its reward
 //   map.ts       the sector graph                           nav.ts     walking routes (bots, passengers)
 //   layout.ts, shop.ts, compat.ts: v1 leftovers kept so the old renderer compiles (deprecated)
 
@@ -34,4 +35,6 @@ export { canBuy, canBuyBox } from "./shop.ts";
 export { slotT } from "./power.ts";
 export { navStep, pathLength } from "./nav.ts";
 export { SPECIES, hatchPoint } from "./ferry.ts";
-export { gunMuzzle } from "./threats.ts";
+export { anyGunReaches, gunArc, gunMuzzle, gunReaches } from "./threats.ts";
+export { hearthSpeed } from "./power.ts";
+export { MISSION_KINDS, MISSION_REWARDS } from "./missions.ts";
