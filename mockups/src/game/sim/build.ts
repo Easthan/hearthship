@@ -336,13 +336,13 @@ function offerWeight(s: GameState, k: ThingKind | "part"): number {
     case "part": return s.parts.includes(null) ? 4 : 0.2;
     case "gun": return n("gun") < (crew >= 5 ? 2 : 1) ? 1.5 : n("gun") < most ? 0.4 : 0;
     case "hatch": return n("hatch") < (crew >= 4 ? 2 : 1) ? 1.5 : n("hatch") < most ? 0.4 : 0;
-    case "crank": return n("crank") ? 0.15 : 1.5;
-    case "ammo": return n("ammo") < n("gun") ? 1.4 : 0.3;
-    case "snacks": return n("snacks") ? 0.2 : 1.6;
-    case "patches": return n("patches") ? 0.15 : 1.2;
+    case "crank": return n("crank") ? 0.03 : 1.5;
+    case "ammo": return n("ammo") < n("gun") ? 1.4 : 0.05;
+    case "snacks": return n("snacks") ? 0.03 : 1.6;
+    case "patches": return n("patches") ? 0.03 : 1.2;
     case "socket": return n("socket") < 3 ? 1.5 : 0.3;
-    case "lamp": return n("lamp") ? 0.4 : 1.2;
-    case "bunk": return n("bunk") < 2 ? 1 : 0.2;
+    case "lamp": return n("lamp") ? 0.03 : 1.2;
+    case "bunk": return n("bunk") < 2 ? 1 : 0.05;
     default: return 0;
   }
 }
@@ -422,15 +422,16 @@ export function startBuild(s: GameState, kind: "kit" | "break" | "port") {
     if (gear === "trader") { s.ship.scrap += 4; s.log.scrapEarned += 4; }
   } else {
     // The crew patch the hull up a little by themselves, and there's a proper repair to buy.
-    const mend = Math.min(T.breakMend, s.ship.maxHull - s.ship.hull);
+    const mend = Math.min(Math.max(T.breakMend, Math.round((s.ship.maxHull - s.ship.hull) * T.breakMendShare)), s.ship.maxHull - s.ship.hull);
     if (mend > 0) { s.ship.hull += mend; s.events.push({ type: "mended", amount: mend }); }
     // What the mission earned (the only free thing), then what's for sale.
     const got = recap && payReward(s, recap);
     if (got) fresh.push(got);
     fresh.push(...makeOffers(s, kind === "port" ? T.portOffers : T.offers(s.crew.length), "offer"));
-    if (kind === "port" || s.ship.hull < s.ship.maxHull) fresh.push(newBox(s, "repair", "offer", null, kind === "port" ? T.portRepairPrice : T.repairBoxPrice));
+    // (A repair's always worth having: past full it thickens the hull. The port has two.)
+    for (let i = 0; i < (kind === "port" ? 2 : 1); i++) fresh.push(newBox(s, "repair", "offer", null, kind === "port" ? T.portRepairPrice : T.repairBoxPrice));
     // A bolt-on room for sale (the ship grows), while there's somewhere to put it.
-    if (s.hull.attach.some((a) => a.ok) && T.moduleBreaks.includes(s.log.stopsCleared)) fresh.push(moduleBox(s, pickModule(s), int(s, 1, 0x7fffffff), "offer", T.modulePrice));
+    if (s.hull.attach.some((a) => a.ok) && T.moduleBreaks.includes(s.log.stopsCleared)) fresh.push(moduleBox(s, pickModule(s), int(s, 1, 0x7fffffff), "offer", T.modulePrice + T.moduleMore * s.hull.modules.length));
   }
   putOnPad(s, [...left, ...fresh]);
   s.boxes.push(...fresh);
@@ -493,9 +494,11 @@ export function takeBox(s: GameState, c: Crew, box: Box, how: "free" | "bought" 
     }
     if (box.item === "repair") {
       const amount = s.build?.kind === "port" ? T.portRepair : s.build ? T.breakRepair : T.traderRepair;
+      const plated = Math.round(Math.max(0, s.ship.hull + amount - s.ship.maxHull) * T.plating);
+      s.ship.maxHull += plated;
       s.ship.hull = Math.min(s.ship.maxHull, s.ship.hull + amount);
       s.boxes = s.boxes.filter((x) => x !== box);
-      s.events.push({ type: "repairBought", amount });
+      s.events.push({ type: "repairBought", amount, plated });
       return;
     }
   }

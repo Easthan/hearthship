@@ -349,7 +349,7 @@ export function updateEnemies(s: GameState, dt: number) {
         // Racing in from far off, and round to where a gun reaches; holding station, easy.
         const far = hullGapWorld(s, e.x, e.y) > T.raiderNear;
         fx = s.ship.vel.x; fy = s.ship.vel.y;
-        sp = far ? T.raiderRush : armed && !reached ? T.raiderSwing : T.raiderSpeed * 0.6;
+        sp = far ? (e.seen ? T.raiderRush : T.raiderClose) : armed && !reached ? T.raiderSwing : T.raiderSpeed * 0.6;
         e.fireIn -= dt;
         const room = troubleRoom(s);
         const gap = hullGapWorld(s, e.x, e.y);
@@ -381,7 +381,7 @@ export function updateEnemies(s: GameState, dt: number) {
         e.fireIn = Math.max(e.fireIn, 2);
       }
       const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy) || 1;
-      const k = Math.min(1, dt * (sp > T.raiderSpeed ? 4 : 2.5));
+      const k = Math.min(1, dt * (sp >= T.raiderClose ? 8 : sp > T.raiderSpeed ? 4 : 2.5));
       e.vx += ((dx / d) * Math.min(sp, d * 2) + fx - e.vx) * k;
       e.vy += ((dy / d) * Math.min(sp, d * 2) + fy - e.vy) * k;
       e.x += e.vx * dt; e.y += e.vy * dt;

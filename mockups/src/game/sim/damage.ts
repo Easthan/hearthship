@@ -39,7 +39,8 @@ export const troubleRoom = (s: GameState) => s.director.trouble < s.director.tro
 /** How hard hazards and raiders' shots hit in this stretch (T.danger; gentler in a quiet one), x. */
 export function danger(s: GameState): number {
   if (!s.stop) return 1;
-  return (s.map.nodes[s.stop.node]?.quiet ? T.dangerQuiet : T.danger[s.stop.index] ?? 1) * (T.dangerCrew[s.crew.length] ?? 1);
+  return (s.map.nodes[s.stop.node]?.quiet ? T.dangerQuiet : T.danger[s.stop.index] ?? 1) * (T.dangerCrew[s.crew.length] ?? 1)
+    * (s.ship.hull < s.ship.maxHull * T.mercyAt ? T.mercy : 1);
 }
 
 /**

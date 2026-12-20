@@ -108,8 +108,8 @@ export const T = {
   // ---- missions (missions.ts; "jobs" to the players)
   /** How many each kind asks for, by crew size 1..8. */
   missionNeed: {
-    rescue: [2, 3, 3, 4, 4, 4, 5, 5], hunt: [1, 2, 2, 3, 3, 4, 4, 5], mine: [1, 1, 2, 2, 2, 2, 3, 3],
-    salvage: [6, 10, 16, 24, 30, 36, 42, 48], catch: [12, 18, 28, 40, 55, 70, 80, 90], outrun: [90, 90, 90, 90, 90, 90, 90, 90],
+    rescue: [2, 3, 4, 5, 5, 6, 6, 7], hunt: [1, 2, 3, 4, 5, 6, 6, 7], mine: [1, 1, 2, 2, 2, 2, 3, 3],
+    salvage: [10, 18, 28, 46, 60, 80, 92, 105], catch: [18, 28, 44, 70, 95, 125, 145, 165], outrun: [90, 90, 90, 90, 90, 90, 90, 90],
   } as Record<"rescue" | "hunt" | "salvage" | "mine" | "outrun" | "catch", number[]>,
   /** Outrun: the seconds to jump in, by stretch. */
   outrunTime: { 2: 95, 3: 95, 4: 100, 5: 95, 6: 105, 7: 110 } as Record<number, number>,
@@ -120,7 +120,7 @@ export const T = {
   /** A place the mission needs is worth this much more as the goal. */
   missionGoal: 4,
   /** Full, with the mission still open and time in hand, the crew stay for it up to this long (s). */
-  missionLinger: 40,
+  missionLinger: 32,
   /** A hunt: the first raider comes for you this long after arriving, then one every this often (per chaser). */
   huntFirst: 8,
   huntEvery: 14,
@@ -183,16 +183,21 @@ export const T = {
 
   // ---- eight stretches (map.ts, Ethan 18 Dec): the run's rise and its breathers
   /** Hazards' and raiders' hits take this x their hull, by stretch (a quiet one: dangerQuiet). */
-  danger: { 1: 0.7, 2: 0.85, 3: 0.92, 4: 1, 5: 1, 6: 1.05, 7: 1.1, 8: 1.2 } as Record<number, number>,
+  danger: { 1: 0.7, 2: 0.7, 3: 0.78, 4: 0.9, 5: 1, 6: 1.12, 7: 1.22, 8: 1.3 } as Record<number, number>,
   dangerQuiet: 0.6,
   /** ...and x this by crew size (a bigger crew flies a hotter lane; a pair has fewer to hit). */
-  dangerCrew: { 1: 1.2, 2: 1.48, 3: 1.22, 4: 0.97, 5: 0.82, 6: 0.69, 7: 0.67, 8: 0.64 } as Record<number, number>,
+  dangerCrew: { 1: 1.35, 2: 1.75, 3: 1.55, 4: 1.5, 5: 1.28, 6: 1.1, 7: 1.12, 8: 1.16 } as Record<number, number>,
   /** A quiet stretch: hazard fields this much further apart. */
   quietGap: 1.5,
   /** Extra scrap for a full jump out of a lane, by what it holds (trouble pays). */
   lanePay: { pirate: 2, nebula: 1, calm: 0 } as Partial<Record<SystemKind, number>>,
   /** Hull mended free at the start of every build break, and a repair box's worth there (not the port's). */
   breakMend: 4,
+  /** ...or this share of what's missing, if that's more (a battered crew gets back on its feet). */
+  breakMendShare: 0.5,
+  /** Hits land this much softer once the hull is under `mercyAt` of full. */
+  mercy: 0.5,
+  mercyAt: 0.45,
   breakRepair: 10,
   /** Max hull (and hull) each bolted-on room or engine adds. */
   moduleHull: 2,
@@ -259,7 +264,7 @@ export const T = {
   junkLife: 25,
   catchScrap: { scrap: 0.04, salvage: 0.04, ore: 0.06, spark: 0.04, loot: 0.2 } as Record<string, number>,
   /** ...and at most this much from catches in a stretch (a big crew catches hundreds of pieces). */
-  catchScrapMax: 4,
+  catchScrapMax: 2,
   hatchHold: 1.0,
   boardReach: 190,
   dockReach: 230,
@@ -440,6 +445,10 @@ export const T = {
   /** Modules (bolt-on rooms, hull.ts): price when offered, and how near (px) to an attach
    *  point's doorway you must stand to bolt one on. */
   modulePrice: 8,
+  /** ...plus this for every room already bolted on. */
+  moduleMore: 2,
+  /** A repair past full isn't wasted: the hull gets thicker by this much of what's over (max hull). */
+  plating: 0.2,
   /** Build breaks with a room for sale (by the stretch just flown: both ports, and one between), on
    *  top of those missions earn, so the ship grows right through the run; the hull holds about four
    *  (two side pairs, two engines). */
@@ -447,7 +456,7 @@ export const T = {
   /** Beaten pirates and an emptied derelict pay this; a room with nowhere to go is broken up for it too. */
   salvageScrap: 3,
   /** The Scrap Magnet pulls at most this much scrap in a stretch. */
-  magnetMax: 4,
+  magnetMax: 3,
   /** A new gun or crank has a small trait this often ("quick"/"long" gun, "smooth" crank). */
   traitChance: 0.35,
   attachReach: 110,
@@ -574,6 +583,8 @@ export const T = {
    *  of the ship's own speed.) With no gun aboard they lose interest after `raiderBored` s. */
   raiderNear: 620,
   raiderRush: 620,
+  /** (Still off the screen: closing in fast, so they're never a threat no one can see or reach.) */
+  raiderClose: 2600,
   raiderSwing: 400,
   raiderBored: 25,
   /** A raider skiff's drawn size (px from its middle): its body never comes nearer the hull. */
@@ -590,8 +601,8 @@ export const T = {
   fullLinger: 14,
   /** The Moth: Lance damage room builds at this share of her HP per second (and starts at
    *  `mothLanceStart`); power stored before she arrives hits her for at most `mothPreMax` of it. */
-  mothLanceRate: 1 / 55,
-  mothLanceStart: 0.1,
+  mothLanceRate: 1 / 73,
+  mothLanceStart: 0.08,
   mothPreMax: 0.12,
 
   // ---- director (§3.6, §3.7, redesign §3)

@@ -190,16 +190,38 @@ const rate = (xs: boolean[]) => (xs.length ? xs.filter(Boolean).length / xs.leng
 
 /** Written by hand after reading the numbers (kept here so reruns keep it). */
 const NOTES = `
+- **Making sense of it (Ethan, 20 Dec): the Hearth flies the ship.** Power landing in the Core warms
+  it (\`ship.heat\`), time cools it, and the ship's speed follows: 0.68x stone cold, full speed from
+  0.8 up. The gain is per crew factor, so a pair and a crew of eight keep it about as warm. Each
+  stretch starts at 0.7 or better.
+- **Jobs (missions.ts).** Every fork lane offers one that suits what it holds, and the stretch is
+  given what it needs with at least one to spare. A hunt sends raiders to you until there have
+  been enough; salvage drifts are thicker; a mining job's rocks sit nearer the lane and break in
+  half the hits. The goal picker leans toward the job and stays up to 32 s past a full gauge for
+  it. Nothing about a job is ever needed to jump.
+- **Rewards are earned.** The job's reward is the only free thing at a break. Everything else has a
+  price, duplicates are rarely offered, each room makes the next one dearer, and a repair past
+  full hull thickens the hull, so there's always something to spend on.
+- **Gun reach (reach.ts).** A gun swings up to 125 degrees either side of straight out, less where
+  its shots would cross more than 220 px of the ship's own hull (never under 107). Raiders and the
+  Moth only hold where a gun aboard can reach. "Raiders out of every gun's reach" counts every
+  second of a chase, including flying in from off the screen, which is nearly all of it: once
+  settled they were out of reach for about 1% of the time.
+- **Catching up.** Trouble starts gentler and ends harder than before (T.danger, 0.7 to 1.3), a
+  battered crew gets more mended at a break, and hits land at half once the hull is under 45%
+  (T.mercy). That helps weaker crews most; T.dangerCrew is what balances the crew sizes.
+- **Job sizes are set against bots**, who catch far more than people will (a crew of eight reels in
+  about 200 pieces a stretch). "salvage" and "catch" are the first to check with real players:
+  T.missionNeed.
 - **Eight stretches (Ethan, 18 Dec: more short ones, not fewer long ones).** Calm, two forks, a port,
   a fork, a quiet stretch, a fork, the second port, a fork, then the Moth's. Trouble rises with
   the stretch (T.danger), by crew size too (T.dangerCrew); the quiet one and the ports are the
   breathers. The lanes ahead never repeat the condition or set-piece you're in, and pirate lanes
   pay 2 more scrap, nebulas 1.
-- **The longer run's economy.** Catches pay at most 4 scrap a stretch, the Scrap Magnet stops at 4 a
-  stretch, rooms are offered after stretches 1, 3, 4, 6 and 7 and beaten pirates leave one a third
-  of the time, so the ship grows over the run instead of filling up by the second port. Each room
-  adds 2 max hull; each break mends 4 and offers a repair (10 for 3 scrap, 20 at a port). Bots buy
-  only what they lack, so their scrap piles up late ("Scrap in hand"); people will spend more.
+- **The longer run's economy.** Catches pay at most 2 scrap a stretch, the Scrap Magnet stops at 3 a
+  stretch, and rooms are for sale after stretches 3, 5 and 6 (the rest are earned), so the ship
+  grows over the run instead of filling up by the second port. Each room adds 2 max hull; each
+  break mends 4 (or half of what's missing) and sells a repair (10 for 4 scrap; a port sells two, 20 for 6).
 - **Stops.** Long stalls were the ship caught in a pocket between two bodies, a round body in a
   notch of a grown hull, a lane corner, or two crew head-on in a doorway: each now works itself
   free. Waiting at the beacon with the gauge short is a slow holding circle. "Alongside a place" is
@@ -253,8 +275,8 @@ const NOTES = `
 - **Gauge tension (§7).** The gauge holds at most 1.5x its target; full for 14 s and the goal is
   the beacon. It fills about 75% of the way along the route, and the jump follows about 15 s
   later. Targets are x1.9 (systems run about 1.4-1.7 min). The Moth's Lance does at most the
-  room built up (10% of her HP to start, then 1/55 of it a second), and power banked before she
-  arrives hits her for 12% at most, so her fight is about 60-75 s (median) at every crew size.
+  room built up (8% of her HP to start, then 1/73 of it a second), and power banked before she
+  arrives hits her for 12% at most: that is what sets how long her fight lasts.
 - **Hot things + problems <= crew** is often over: "hot" counts every station that has work right
   now, and there is nearly always work now. Problems alone stay within crew size.
 `;

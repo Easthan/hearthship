@@ -609,7 +609,7 @@ function standFor(s: GameState, kind: ThingKind, at: { tx: number; ty: number },
 function boxValue(s: GameState, b: Brain, box: Box): number {
   const n = (k: ThingKind) => s.things.filter((t) => t.kind === k).length + s.boxes.filter((x) => x.state === "owned" && x.item === k).length;
   const crew = s.crew.length;
-  if (box.item === "repair") return s.ship.hull < s.ship.maxHull * 0.75 ? 12 : s.ship.hull < s.ship.maxHull * 0.92 ? 7 : 0;
+  if (box.item === "repair") return s.ship.hull < s.ship.maxHull * 0.75 ? 12 : s.ship.hull < s.ship.maxHull * 0.92 ? 7 : 3;
   if (box.item === "module") return box.module && suggestAttach(s, box.module) ? 9 : 0;
   if (box.item === "part") {
     if (!box.part) return 0;
@@ -677,7 +677,7 @@ function buildInput(s: GameState, b: Brain, team: Team, c: Crew, dt: number): In
         if (boxValue(s, b, x) <= 0) continue;
         let v = boxValue(s, b, x) + gauss(b) * (b.p.shop === "random" ? 4 : 0.5);
         if (!free) v -= x.price * 0.15;
-        if (x.item === "repair") v = boxValue(s, b, x) * 2; // always worth fixing the hull
+        if (x.item === "repair" && s.ship.hull < s.ship.maxHull * 0.92) v = boxValue(s, b, x) * 2; // always worth fixing the hull
         if (v > bv) { bv = v; best = x; }
       }
       // Only one bot spends scrap at a time.

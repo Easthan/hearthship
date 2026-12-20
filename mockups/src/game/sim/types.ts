@@ -135,8 +135,12 @@
 //            and charges the jump. JOBS are `Mission` in code (`Job` is a crew member's task): `MapNode.mission` (offer),
 //            `system.mission` (under way), events missionStep / missionDone / missionFailed; the reward is the only free thing at the next break
 //            (`box.reward`, already owned); the rest costs scrap. `build.recap`: how the stretch
-//            just left went. GUNS: grid-wide `gunReach` helpers in threats.ts; raiders never settle where
-//            no gun reaches. `crew.cast`: the character picked (looks only).
+//            just left went (`recap.got`: what the reward became; event "reward" as it lands on the
+//            pad). Event "hearthLow": the fire's burnt low. GUNS: `gunReaches`, `anyGunReaches` and
+//            `gunArc(facing, trait, at)` from threats.ts (pass the wall tile as `at`: the hull's own
+//            bulk can cut the swing, and from/to needn't be even about `facing`); raiders never
+//            settle where no gun reaches. A repair past full thickens the hull ("repairBought"
+//            `plated`). `crew.cast`: the character picked (looks only).
 //   EIGHT STRETCHES (the longer run, 18 Dec; all additive):
 //            `map.stretches` (8) and per node `stretch` (1-based; a port: the stretch after it),
 //            `quiet` (a breather: gentle condition, thin hazards, no pirates) and `pay` (extra
@@ -146,7 +150,7 @@
 //            nodes fresh at the fork. How hard trouble hits rises with the stretch (T.danger).
 //            BREAKS: `ship.maxHull` grows with each room or engine (T.moduleHull), so draw the
 //            hull bar from maxHull; every break starts with event "mended" {amount} and offers a
-//            repair; rooms come at T.moduleBreaks; "brokenUp" {scrap}: a salvaged room with no
+//            repair; rooms are for sale at T.moduleBreaks (or earned); "brokenUp" {scrap}: a room with no
 //            place left went for scrap. Boxes left over go back on the pad with the new ones.
 //            A canyon's lane is at least the ship's width + T.canyonRoom (`route.narrow`).
 //
@@ -1440,7 +1444,7 @@ export type GameEvent =
   | { type: "thingMoved"; thing: number; kind: ThingKind; tx: number; ty: number }
   | { type: "pickedUp"; crew: number; thing: number; kind: ThingKind }
   | { type: "boxTaken"; crew: number; box: number; item: Box["item"]; price: number; free: boolean }
-  | { type: "repairBought"; amount: number }
+  | { type: "repairBought"; amount: number; /** Max hull gained: a repair past full thickens the hull. */ plated?: number }
   | { type: "buildDone" }
   /** A build break began and the hull was patched up by `amount` (the crew's own quick repairs). */
   | { type: "mended"; amount: number }

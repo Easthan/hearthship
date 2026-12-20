@@ -36,7 +36,7 @@ export const MODULE_WORDS: Record<ModuleKind, Words> = {
 
 /** What's in a box. */
 export function boxWords(b: Pick<Box, "item" | "part" | "module">): Words {
-  if (b.item === "repair") return { name: "Hull repair", what: "Mends the hull right away." };
+  if (b.item === "repair") return { name: "Hull repair", what: "Mends the hull. If it's already whole, makes it thicker." };
   if (b.item === "module" && b.module) return MODULE_WORDS[b.module];
   if (b.item === "part" && b.part) return { name: PARTS[b.part as PartId].name, what: `${PARTS[b.part as PartId].line}.` };
   return THING_WORDS[b.item as ThingKind];
