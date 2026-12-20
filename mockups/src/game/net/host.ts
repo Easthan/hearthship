@@ -12,6 +12,8 @@ interface Phone {
   id: string;
   crew: number;
   sx: number; sy: number; btn: boolean;
+  /** The button went down since the game last looked (a quick tap can be down and up again by then). */
+  tapped: boolean;
   shout: number; shoutSeen: number;
   ready: number; readySeen: number;
   leave: number; leaveSeen: number;
@@ -76,7 +78,7 @@ export class Host {
       const crew = this.game.join(m.id);
       if (crew < 0) { this.send({ k: "full", to: m.id }); return; }
       // Taps already counted on the phone before it joined don't count.
-      p = { id: m.id, crew, sx: 0, sy: 0, btn: false, shout: m.shout, shoutSeen: m.shout, ready: m.ready, readySeen: m.ready,
+      p = { id: m.id, crew, sx: 0, sy: 0, btn: false, tapped: false, shout: m.shout, shoutSeen: m.shout, ready: m.ready, readySeen: m.ready,
         leave: m.leave ?? 0, leaveSeen: m.leave ?? 0,
         seq: -1, last: this.now, rtt: 0, sent: "", sentAt: -9, gone: false };
       this.phones.set(m.id, p);
@@ -84,6 +86,7 @@ export class Host {
     if (m.seq <= p.seq) return; // late and out of order: a newer one already arrived
     p.seq = m.seq;
     this.alive(p);
+    if (m.btn && !p.btn) p.tapped = true;
     p.sx = m.sx; p.sy = m.sy; p.btn = m.btn; p.shout = m.shout; p.ready = m.ready;
     if (m.leave !== undefined) p.leave = m.leave;
   };
@@ -93,7 +96,7 @@ export class Host {
     if (p.gone) { p.gone = false; this.game.dropped(p.crew, false); }
   }
   private drop(p: Phone) {
-    if (!p.gone) { p.gone = true; p.btn = false; p.sx = p.sy = 0; this.game.dropped(p.crew, true); }
+    if (!p.gone) { p.gone = true; p.btn = p.tapped = false; p.sx = p.sy = 0; this.game.dropped(p.crew, true); }
   }
 
   /** This tick's input for a crew member driven by a phone (null if none or it dropped). */
@@ -102,7 +105,9 @@ export class Host {
       if (p.crew !== crew || p.gone) continue;
       const shout = p.shout > p.shoutSeen, ready = p.ready > p.readySeen, leave = p.leave > p.leaveSeen;
       p.shoutSeen = p.shout; p.readySeen = p.ready; p.leaveSeen = p.leave;
-      return { sx: p.sx, sy: p.sy, btn: p.btn, shout, ready, leave };
+      const btn = p.btn || p.tapped;
+      p.tapped = false;
+      return { sx: p.sx, sy: p.sy, btn, shout, ready, leave };
     }
     return null;
   }
