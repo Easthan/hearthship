@@ -132,8 +132,8 @@
 //            most T.maxEngines stern engines.
 //   MAKING SENSE OF IT (20 Dec; docs/redesign.md has the why; all additive):
 //            THE HEARTH = the Core. Work feeds it; it flies the ship (`ship.heat`: cold is slow)
-//            and charges the jump. JOBS: `MapNode.job` (offer), `system.job` (under way), events
-//            jobStep / jobDone / jobFailed; the reward is the only free thing at the next break
+//            and charges the jump. JOBS are `Mission` in code (`Job` is a crew member's task): `MapNode.mission` (offer),
+//            `system.mission` (under way), events missionStep / missionDone / missionFailed; the reward is the only free thing at the next break
 //            (`box.reward`, already owned); the rest costs scrap. `build.recap`: how the stretch
 //            just left went. GUNS: grid-wide `gunReach` helpers in threats.ts; raiders never settle where
 //            no gun reaches. `crew.cast`: the character picked (looks only).
@@ -477,7 +477,7 @@ export interface Recap {
   /** Jumped with a full charge at the gate; false = the dark caught the ship and threw it clear. */
   clean: boolean;
   seconds: number; hullLost: number; scrap: number;
-  job: Job | null;
+  mission: Mission | null;
 }
 
 // ------------------------------------------------------------------ crew
@@ -830,7 +830,7 @@ export interface StarSystem {
   goal: number;
   goalFor: "visit" | "dropoff" | "jump" | "run" | "none";
   /** This stretch's job (a copy of the map node's, counting). null: none here. */
-  job?: Job | null;
+  mission?: Mission | null;
 
   // ---- THE JOURNEY (Ethan 17 Dec: "like a journey, not stuck in the same place in space")
   /**
@@ -1243,19 +1243,19 @@ export interface MapNode {
   pay?: number;
   /** The job on offer in this stretch (20 Dec, "Making sense of it"): show it on the fork's lane
    *  with its reward. Absent: stretch 1, ports and the Moth's. */
-  job?: JobOffer;
+  mission?: MissionOffer;
 }
 
 /** What a stretch's job asks for (docs/redesign.md, "Jobs"). Optional to do; never needed to jump. */
-export type JobKind = "rescue" | "hunt" | "salvage" | "mine" | "outrun" | "catch";
+export type MissionKind = "rescue" | "hunt" | "salvage" | "mine" | "outrun" | "catch";
 /** What doing it earns: the only free thing at the next break. */
-export type JobReward = "room" | "gun" | "hatch" | "part" | "repair" | "scrap";
+export type MissionReward = "room" | "gun" | "hatch" | "part" | "repair" | "scrap";
 /** `need`: how many (rescue: people, hunt: raiders, salvage: crates, mine: rocks, catch: pieces;
  *  outrun: the seconds you have to jump in). */
-export interface JobOffer { kind: JobKind; need: number; reward: JobReward }
-/** The job under way (`StarSystem.job`). `have` counts up to `need` (outrun: seconds used so far,
+export interface MissionOffer { kind: MissionKind; need: number; reward: MissionReward }
+/** The job under way (`StarSystem.mission`). `have` counts up to `need` (outrun: seconds used so far,
  *  and `state` turns "done" only on the jump). "failed": it can't be done any more this stretch. */
-export interface Job extends JobOffer { have: number; state: "open" | "done" | "failed" }
+export interface Mission extends MissionOffer { have: number; state: "open" | "done" | "failed" }
 /** `stretches`: how many star systems a whole run has (the Moth's included, ports not). */
 export interface SectorMap { nodes: MapNode[]; current: number; visited: number[]; stretches: number }
 
@@ -1439,9 +1439,9 @@ export type GameEvent =
   /** A build break began and the hull was patched up by `amount` (the crew's own quick repairs). */
   | { type: "mended"; amount: number }
   /** The stretch's job moved on (at WORLD x, y), was finished, or can't be done any more. */
-  | { type: "jobStep"; kind: JobKind; have: number; need: number; x: number; y: number }
-  | { type: "jobDone"; kind: JobKind; reward: JobReward }
-  | { type: "jobFailed"; kind: JobKind }
+  | { type: "missionStep"; kind: MissionKind; have: number; need: number; x: number; y: number }
+  | { type: "missionDone"; kind: MissionKind; reward: MissionReward }
+  | { type: "missionFailed"; kind: MissionKind }
   /** A salvaged room with nowhere to bolt on was broken up for `scrap`. */
   | { type: "brokenUp"; scrap: number }
   // ---- v2, run variety and work
