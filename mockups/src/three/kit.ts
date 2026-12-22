@@ -57,7 +57,9 @@ function glowTex() {
     const grd = g.createRadialGradient(64, 64, 0, 64, 64, 64);
     grd.addColorStop(0, "rgba(255,255,255,1)");
     grd.addColorStop(0.18, "rgba(255,255,255,0.75)");
-    grd.addColorStop(0.45, "rgba(255,255,255,0.22)");
+    grd.addColorStop(0.45, "rgba(255,255,255,0.2)");
+    grd.addColorStop(0.65, "rgba(255,255,255,0.065)");
+    grd.addColorStop(0.83, "rgba(255,255,255,0.013)"); // (a long soft tail: no visible disc on a dark sky)
     grd.addColorStop(1, "rgba(255,255,255,0)");
     g.fillStyle = grd;
     g.fillRect(0, 0, 128, 128);

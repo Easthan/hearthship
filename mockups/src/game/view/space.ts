@@ -11,10 +11,11 @@ import type { GameState } from "../sim/types.ts";
 import { BIOME_ICONS, CONDITION_ICONS, SETPIECE_ICONS, SYSTEM_ICONS } from "../ui/icons.ts";
 import type { MapNode } from "../sim/types.ts";
 import { P, damp, picture, svgTexture } from "./common";
-import { biomeLook, rng } from "./biomes";
+import { type BiomeLook, biomeLook, rng } from "./biomes";
 import { sunk } from "./journey";
 import { Planet, planetSpec } from "./planets";
 import { SHIP_BOX } from "./ship";
+import { Sky } from "./sky";
 
 /** Three deep star layers, with a few warm and cool stars among the white. */
 function starField(scene: THREE.Scene) {
@@ -49,34 +50,111 @@ function starField(scene: THREE.Scene) {
   return out;
 }
 
-/** One side of the port: a long dock wall with lit windows, a crane over the gap, clamps, lamps. */
+let laneTex: THREE.CanvasTexture | null = null;
+/** A path of light: soft at the sides, fading in off the nose and out at the far end, with arrowheads. */
+function laneTexture() {
+  if (laneTex) return laneTex;
+  const w = 128, h = 512, c = document.createElement("canvas");
+  c.width = w; c.height = h;
+  const g = c.getContext("2d")!;
+  const across = g.createLinearGradient(0, 0, w, 0);
+  for (const [k, a] of [[0, 0], [0.25, 0.16], [0.5, 0.34], [0.75, 0.16], [1, 0]] as const) across.addColorStop(k, `rgba(255,255,255,${a})`);
+  g.fillStyle = across; g.fillRect(0, 0, w, h);
+  g.strokeStyle = "rgba(255,255,255,.9)"; g.lineWidth = 9; g.lineCap = g.lineJoin = "round";
+  for (let y = 60; y < h; y += 84) { g.beginPath(); g.moveTo(34, y + 24); g.lineTo(64, y); g.lineTo(94, y + 24); g.stroke(); }
+  g.globalCompositeOperation = "destination-in";
+  const along = g.createLinearGradient(0, 0, 0, h);
+  for (const [k, a] of [[0, 0], [0.3, 1], [0.8, 0.8], [1, 0]] as const) along.addColorStop(k, `rgba(0,0,0,${a})`);
+  g.fillStyle = along; g.fillRect(0, 0, w, h);
+  laneTex = new THREE.CanvasTexture(c);
+  laneTex.colorSpace = THREE.SRGBColorSpace;
+  return laneTex;
+}
+
+/** Lit from inside, bright enough to glow. */
+const lamplit = (c: number, k = 1.7) => { const m = new THREE.MeshBasicMaterial({ color: c }); m.color.multiplyScalar(k); return m; };
+
+/** One side of the port: a long dock with a landing apron toward the ship, and a jumble of a harbour
+ *  town along its roof: cargo stacks, tanks, a glasshouse, market awnings, a radar dish, towers;
+ *  lit windows down its face, strings of lamps over the apron, and a crane over the gap. */
 function dockBay(side: -1 | 1, r: () => number) {
   const g = new THREE.Group();
-  const wallC = [0x8a8478, 0x7a7c84, 0x948a7a][Math.floor(r() * 3)];
-  // The dock: a long hull with a lit gallery and a landing apron toward the ship.
-  g.add(mesh(new THREE.BoxGeometry(5, 2.2, 26), toon(wallC), side * 2.5, -0.6, 0));
-  g.add(mesh(new THREE.BoxGeometry(2.2, 0.3, 24), toon(0x4a4652), -side * 1.0, -0.2, 0));
-  for (let i = 0; i < 6; i++) g.add(mesh(new THREE.BoxGeometry(2.4, 0.32, 0.25), toon(PAL.hazard), -side * 1.0, -0.19, -10 + i * 4));
-  for (let i = 0; i < 12; i++) {
-    const w = glow(i % 4 ? 0xffd27a : 0x86f4ff, 0.9, 0.9);
-    w.position.set(side * 0.1, 0.3, -11 + i * 2);
-    g.add(w);
-    g.add(mesh(new THREE.BoxGeometry(0.1, 0.45, 1.1), new THREE.MeshBasicMaterial({ color: i % 4 ? 0xffd890 : 0xbff4ff }), side * -0.02, 0.1, -11 + i * 2));
+  const pick = <V>(a: readonly V[]) => a[Math.floor(r() * a.length)];
+  const wallC = pick([0x6a5f74, 0x5a6478, 0x76655e]), trim = pick([0xc8704a, 0x4a9a98, 0xd0a048]);
+  const box = (w: number, h: number, d: number, m: THREE.Material, x: number, y: number, z: number) => { const o = mesh(new THREE.BoxGeometry(w, h, d), m, x, y, z); g.add(o); return o; };
+  const warm = lamplit(0xffc060), cool = lamplit(0x9aeaff), roofY = 0.5;
+  // The dock, its painted band, plates seamed across the roof, and the apron with its stripes.
+  box(5.6, 2.2, 30, toon(wallC), side * 2.8, -0.6, 0);
+  box(0.12, 0.34, 30.1, toon(trim), side * -0.02, 0.2, 0);
+  for (let i = 0; i < 9; i++) box(5.62, 0.05, 0.08, toon(0x2e2a38), side * 2.8, roofY + 0.01, -13.4 + i * 3.35);
+  box(2.4, 0.3, 28, toon(0x3e3a48), -side * 1.1, -0.2, 0);
+  for (let i = 0; i < 7; i++) box(2.6, 0.32, 0.22, toon(PAL.hazard), -side * 1.1, -0.19, -12 + i * 4);
+  for (let i = 0; i < 14; i++) {
+    const lit1 = i % 4 ? warm : cool;
+    const w = box(0.1, 0.42, 1.0, lit1, side * -0.05, -0.18, -13 + i * 2); w.castShadow = false;
+    const gl = glow(i % 4 ? 0xffb050 : 0x86e4ff, 1.5, 0.4); gl.position.set(-side * 0.35, 0, -13 + i * 2); g.add(gl);
   }
-  // Rows of lit windows along the roof, and a lit stripe at the edge facing the ship.
-  for (let row = 0; row < 3; row++) for (let i = 0; i < 10; i++) {
-    if (r() < 0.25) continue;
-    const w = mesh(new THREE.BoxGeometry(0.5, 0.04, 0.7), new THREE.MeshBasicMaterial({ color: r() < 0.8 ? 0xffd890 : 0xbff4ff }), side * (1.2 + row * 1.2), 0.52, -11 + i * 2.4);
-    w.castShadow = false;
-    g.add(w);
+  // The town along the roof: one thing after another, never the same twice running.
+  const cargo = [0xb8583a, 0x3f7f88, 0xc8983a, 0x6a7a4a, 0x8a5a7a];
+  let last = "";
+  for (let z = -12.6; z < 13; z += 3.6) {
+    let kind = "";
+    do kind = pick(["cargo", "cargo", "tanks", "glass", "market", "dish", "house"]); while (kind === last);
+    last = kind;
+    const x = side * 2.7;
+    if (kind === "cargo") {
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 2; j++) {
+        const tall = 1 + Math.floor(r() * 3);
+        for (let k = 0; k < tall; k++) {
+          const c = box(1.35, 0.62, 1.5, toon(pick(cargo)), x + side * (i - 1) * 1.5, roofY + 0.32 + k * 0.64, z + (j - 0.5) * 1.65);
+          c.rotation.y = (r() - 0.5) * 0.06;
+        }
+      }
+    } else if (kind === "tanks") {
+      for (const dx of [-1.2, 1.1]) {
+        g.add(mesh(new THREE.CylinderGeometry(0.95, 0.95, 1.3, 26), toon(0xb8ac98), x + dx, roofY + 0.65, z));
+        g.add(mesh(new THREE.SphereGeometry(0.95, 26, 8, 0, Math.PI * 2, 0, Math.PI / 2).scale(1, 0.35, 1), toon(0xcfc2ac), x + dx, roofY + 1.3, z));
+        g.add(mesh(new THREE.TorusGeometry(0.97, 0.06, 6, 28).rotateX(Math.PI / 2), toon(trim), x + dx, roofY + 0.9, z));
+      }
+      box(2.4, 0.14, 0.14, toon(PAL.metalDark), x, roofY + 0.3, z + 0.8);
+    } else if (kind === "glass") {
+      // A glasshouse, green and glowing.
+      const dome = mesh(new THREE.SphereGeometry(1.5, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), new THREE.MeshToonMaterial({ color: 0x9ae8b0, emissive: 0x3a9a5a, emissiveIntensity: 0.7, transparent: true, opacity: 0.55 }), x, roofY, z);
+      for (let i = 0; i < 7; i++) { const a = r() * 6.28, d = r() * 0.95; g.add(mesh(new THREE.SphereGeometry(0.25 + r() * 0.2, 10, 8), toon(pick([0x5aa85a, 0x7ac86a, 0xe88aa0])), x + Math.cos(a) * d, roofY + 0.3, z + Math.sin(a) * d)); }
+      g.add(dome, mesh(new THREE.TorusGeometry(1.5, 0.1, 6, 32).rotateX(Math.PI / 2), toon(0xe8dcc0), x, roofY + 0.05, z));
+      const gl = glow(0x7af0a0, 5, 0.3); gl.position.set(x, roofY + 1, z); g.add(gl);
+    } else if (kind === "market") {
+      for (let i = 0; i < 2; i++) {
+        const cx = x + side * (i ? 1.25 : -1.2), stripe = pick([0xd24b3a, 0x3a8a9a, 0xd8963a]);
+        box(1.7, 0.5, 1.2, toon(0x7a5a40), cx, roofY + 0.25, z);
+        for (let k = 0; k < 6; k++) { const c = box(0.34, 0.06, 1.9, toon(k % 2 ? 0xf6ecd2 : stripe), cx + (k - 2.5) * 0.34, roofY + 1.05, z); c.rotation.x = 0.16; }
+        const gl = glow(0xffb050, 2.4, 0.55); gl.position.set(cx, roofY + 0.9, z + 1); g.add(gl);
+      }
+    } else if (kind === "dish") {
+      g.add(mesh(new THREE.CylinderGeometry(0.3, 0.55, 1, 14), toon(PAL.metalDark), x, roofY + 0.5, z));
+      const d = mesh(new THREE.SphereGeometry(1.35, 26, 8, 0, Math.PI * 2, 0, 1.0), new THREE.MeshToonMaterial({ color: 0xe0d6c4, gradientMap: (toon(0) as THREE.MeshToonMaterial).gradientMap, side: THREE.DoubleSide }), x, roofY + 2.4, z);
+      d.rotation.set(Math.PI - 0.5, 0, side * 0.4); g.add(d);
+      box(0.08, 0.08, 1.1, toon(PAL.metalDark), x, roofY + 1.7, z);
+    } else {
+      // A little house: a pitched roof, a chimney, a lit skylight.
+      const roof = pick([0xa84a3a, 0x4a6a8a, 0x5a7a5a]);
+      box(3.0, 0.9, 2.3, toon(0xb09a80), x, roofY + 0.45, z);
+      for (const s of [-1, 1]) { const p = box(3.2, 0.12, 1.5, toon(roof), x, roofY + 1.25, z + s * 0.62); p.rotation.x = s * 0.55; }
+      box(0.4, 0.9, 0.4, toon(0x6a4a40), x + 0.9, roofY + 1.6, z - 0.4);
+      for (const s of [-0.7, 0.4]) { const w = box(0.6, 0.06, 0.6, warm, x + s, roofY + 1.34, z + 0.66); w.rotation.x = 0.55; w.castShadow = false; }
+      const gl = glow(0xffb050, 2.6, 0.45); gl.position.set(x, roofY + 1.5, z + 1); g.add(gl);
+    }
   }
-  const edge = mesh(new THREE.BoxGeometry(0.12, 0.06, 25), new THREE.MeshBasicMaterial({ color: 0xffc070 }), side * 0.05, 0.52, 0);
-  edge.castShadow = false;
-  g.add(edge);
-  // Towers and a crane arm reaching out over the ship's side.
-  for (const z of [-9, 7]) {
-    g.add(mesh(new THREE.CylinderGeometry(0.5, 0.7, 4, 10), toon(0x6a6660), side * 3.5, 1.2, z));
-    const lamp = glow(0xffe2a0, 4, 0.55); lamp.position.set(side * 3.5, 3.4, z); g.add(lamp);
+  // Strings of lamps sagging over the apron.
+  for (let i = 0; i < 20; i++) {
+    const k = (i % 5) / 4, z = -11 + Math.floor(i / 5) * 6.6 + k * 5.2;
+    const gl = glow(i % 2 ? 0xffc878 : 0xff9a6a, 0.75, 0.95); gl.position.set(-side * (0.4 + Math.sin(k * Math.PI) * 0.3), 1.5 - Math.sin(k * Math.PI) * 0.5, z); g.add(gl);
+  }
+  // Two lamp towers.
+  for (const z of [-9.4, 7.4]) {
+    g.add(mesh(new THREE.CylinderGeometry(0.16, 0.26, 3.6, 12), toon(PAL.metalDark), side * 0.5, 1.6, z));
+    g.add(mesh(new THREE.SphereGeometry(0.3, 14, 10), warm, side * 0.5, 3.5, z));
+    const lamp = glow(0xffc878, 5, 0.6); lamp.position.set(side * 0.5, 3.5, z); g.add(lamp);
   }
   const crane = new THREE.Group();
   crane.add(mesh(new THREE.BoxGeometry(7, 0.35, 0.35), toon(PAL.hazard), -side * 2.5, 0, 0));
@@ -96,6 +174,7 @@ function dockBay(side: -1 | 1, r: () => number) {
 
 export class SpaceView {
   stars: THREE.Points[];
+  private sky = new Sky();
   private streaks: THREE.LineSegments;
   private streakPos: Float32Array;
   private planet: THREE.Mesh;
@@ -114,13 +193,14 @@ export class SpaceView {
   /** The fork: the lane the nose points at now (world, its icon), or null. */
   forkBest: THREE.Vector3 | null = null;
 
-  constructor(scene: THREE.Scene) {
+  constructor(private scene: THREE.Scene) {
+    scene.add(this.sky.mesh);
     this.stars = starField(scene);
     this.planet = moon();
     this.planet.position.set(40, -44, 10);
     scene.add(this.planet);
-    const key = new THREE.PointLight(0xfff1d6, 9000, 0, 2);
-    key.position.set(-10, 10, -30);
+    const key = new THREE.PointLight(0xfff1d6, 9500, 0, 2);
+    key.position.set(-16, 22, -36); // (high and well back: close in, it burned the nose out white)
     scene.add(key);
 
     // Hyperspace streaks: long pale lines rushing past under the ship.
@@ -174,6 +254,7 @@ export class SpaceView {
     // Drift down the screen (the ship "flies up") in hyperspace and while waiting; parallax in a system.
     const drift = (s.phase === "system" || docked ? 0 : 0.35) * (1 + this.rush * 30 + this.warp * 4);
     const inSys = s.phase === "system" || s.phase === "jump";
+    this.sky.update(t, dt, { x: moved.x / 50, y: moved.y / 50 - dt * drift * 6 }, this.scene.background as THREE.Color);
     this.stars.forEach((p, i) => {
       const pos = p.geometry.attributes.position as THREE.BufferAttribute;
       const sp = p.userData.spread as number;
@@ -254,6 +335,9 @@ export class SpaceView {
     this.updateFork(s, t);
   }
 
+  /** The painted sky: a system's biome and seed, or null between systems. */
+  paint(look: BiomeLook | null, seed = 0) { this.sky.look(look, seed); }
+
   /** The biome's star colour (in a system). */
   tint(c: number) { this.starTint.setHex(c); }
 
@@ -270,7 +354,7 @@ export class SpaceView {
         const geo = new THREE.PlaneGeometry(1.4, len, 1, 8);
         geo.translate(0, len / 2, 0);
         geo.rotateX(-Math.PI / 2);
-        const ribbon = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x86f4ff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+        const ribbon = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ map: laneTexture(), color: 0x86f4ff, transparent: true, opacity: 0.3, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
         ribbon.layers.set(1);
         const icon = picture(svgTexture(laneBadge(s.map.nodes[lane.node], kind), 384), 3.0);
         const ring = glow(0x86f4ff, 5, 0.5);

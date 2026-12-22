@@ -369,13 +369,15 @@ async function start() {
   for (const c of s.crew) if (c.cast === undefined || c.cast < 0) select.seat(s, c.id);
   if (!staged) openScreen(toldStory ? "select" : "title");
 
+  /** How sharp to draw, 1 = full. It steps down by itself on a computer that can't keep up. */
+  let sharp = 1;
   let crop = params.get("crop")?.split(",").map(Number);
   const fit = () => {
     let k = Math.min(innerWidth / W, innerHeight / H), ox = (innerWidth - W * k) / 2, oy = (innerHeight - H * k) / 2;
     if (crop) { k = innerWidth / crop[2]; ox = -crop[0] * k; oy = -crop[1] * k; }
     stage.style.transform = `translate(${ox}px, ${oy}px) scale(${k})`;
     // Render at twice the shown size and let the browser scale it down: smooth ink edges.
-    const pr = Math.min(crop ? 2.1 : 2, k * (devicePixelRatio || 1) * 2); // the GPU tops out near 4096 px wide
+    const pr = Math.min(crop ? 2.1 : 2, k * (devicePixelRatio || 1) * 2) * sharp; // the GPU tops out near 4096 px wide
     renderer.setPixelRatio(pr);
     view.scene.traverse((o) => { if (o instanceof THREE.Points && o.userData.base) (o.material as THREE.PointsMaterial).size = (o.userData.base as number) * pr; });
     renderer.setSize(W, H, false);
@@ -397,6 +399,21 @@ async function start() {
     (ink.uniforms.devourDir.value as THREE.Vector2).copy(f ? f.dir : view.devourDir);
     ink.render(f ? f.scene : view.scene, f ? f.camera : view.camera, performance.now() / 1000);
   };
+  // Slow for two seconds running (most frames late, not one hitch): draw a little less sharply. If
+  // that didn't make it any faster (a 30 Hz TV, or the holdup is elsewhere), go back and leave it be.
+  const late = { frames: 0, slow: 0, from: 0, was: 0, done: false };
+  const easeOff = (now: number, took: number) => {
+    if (late.done) return;
+    if (document.hidden || took > 500) { late.from = now; late.frames = late.slow = 0; return; }
+    late.frames++; if (took > 21) late.slow++;
+    const span = now - late.from;
+    if (span < 2000) return;
+    const each = span / late.frames, bad = late.frames > 10 && late.slow > late.frames * 0.6;
+    if (late.was && each > late.was * 0.94) { sharp = Math.min(1, sharp + 0.17); fit(); late.done = true; }
+    else if (bad && sharp > 0.5) { sharp -= 0.17; fit(); late.was = each; }
+    else late.was = 0;
+    late.from = now; late.frames = late.slow = 0;
+  };
   let acc = 0;
   let last = performance.now();
   /** Once a review steps by hand (hs.step), the page stops running by itself: frames only redraw,
@@ -405,8 +422,10 @@ async function start() {
   renderer.setAnimationLoop(() => {
     const now = performance.now();
     const dt = Math.min(0.1, (now - last) / 1000);
+    const took = now - last;
     last = now;
     if (manual) { render(); return; }
+    easeOff(now, took);
     pads.poll();
     acc += dt * speed;
     let n = 0;

@@ -82,6 +82,9 @@ export class Guide {
   private goal: HTMLDivElement; private feds: HTMLDivElement; private nears: HTMLDivElement; private tip: HTMLDivElement; private recap: HTMLDivElement;
   private last = new Map<HTMLElement, string>();
   private fed: Fed[] = [];
+  /** How often the constant ones have been said, and when last (seconds of this screen's clock). */
+  private often = { catch: { n: 0, last: -99 }, hit: { n: 0, last: -99 } };
+  private clock = 0;
   /** Tips already given (kept for as long as the page is open) and the ones waiting. */
   private told = new Set<string>();
   private queue: { text: string; icon: string; key: string }[] = [];
@@ -130,6 +133,13 @@ export class Guide {
         if (s.moth && e.kind === "dodge") continue; // (the Moth's own marks say "Dodged!")
         // One label per spot and kind at a time: steady work doesn't stutter.
         if (this.fed.some((f) => f.kind === e.kind && f.t < 1.1 && Math.hypot(f.x - e.x, f.y - e.y) < 90)) continue;
+        // Catching and shooting never stop once a crew gets going: say so a few times, then only now
+        // and then. The rarer things always get their word.
+        if (e.kind === "catch" || e.kind === "hit") {
+          const k = this.often[e.kind];
+          if (k.n >= 4 && this.clock - k.last < 7) continue;
+          k.n++; k.last = this.clock;
+        }
         if (this.fed.length >= 6) this.fed.shift()!.el.remove();
         const el = document.createElement("div");
         el.className = "fed";
@@ -150,6 +160,7 @@ export class Guide {
   }
 
   update(s: GameState, dt: number, ctx: GuideCtx) {
+    this.clock += dt;
     // A new phase: tips about the last one go (any nobody got to see can come back later).
     if (s.phase !== this.phase) {
       this.phase = s.phase;
@@ -229,6 +240,7 @@ export class Guide {
     if (s.ship.needleHot > 1) this.say("crank", MISC.hourglass, "The engine's running hot. Hold the cooling crank.");
     if (t > 5 && s.things.some((x) => x.gun && x.gun.ammo <= 0)) this.say("ammo", MISC.kill, "That gun is empty. Carry shells to it from the crate.");
     if (s.enemies.some((e) => e.mode === "chase" && e.hp > 0)) this.say("raider", PLACE_ICONS.pirates ?? MISC.kill, "Raiders! Take a gun on the side they're on.");
+    if (s.phase === "system" && s.ship.hull < s.ship.maxHull * 0.55) this.say("hull", MISC.hull, "The hull is wearing thin. At nothing the ship breaks up. Close holes fast, and stops mend it.", true);
     if (s.enemies.some((e) => e.mode === "latched" && e.hp > 0)) this.say("latched", MISC.kill, "Something's chewing the hull. Pull it off from inside.", true);
   }
   private holds(s: GameState, c: Crew, item: Box["item"]) {

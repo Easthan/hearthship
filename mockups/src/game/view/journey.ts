@@ -19,6 +19,7 @@ import * as THREE from "three";
 import { glow, mesh, onLayer1, PAL, toon } from "../../three/kit";
 import type { ConditionKind, GameState, Scenery, StarSystem } from "../sim/types.ts";
 import { type BiomeLook, biomeLook, rng } from "./biomes";
+import { rock } from "./rock";
 import { P, additive, clamp, damp, smooth } from "./common";
 import { Planet, planetSpec, reach } from "./planets";
 
@@ -55,7 +56,8 @@ varying vec2 vUv;
 void main() {
   // A gentle glow along the way, brightest down the middle and fading to nothing at the edges:
   // no edge lines (they read as debug geometry), just a soft path of light.
-  float across = abs(vUv.x - 0.5) * 2.0;
+  // (Clamped: at the very edge it can come out past 1, and the powers below would break.)
+  float across = min(1.0, abs(vUv.x - 0.5) * 2.0);
   float fill = 0.05 * pow(1.0 - across, 2.2);
   // A soft pulse of light flowing toward the beacon now and then.
   float d = vUv.y * uLen / 900.0 - uTime * 0.25;
@@ -217,7 +219,7 @@ function beltModel(r: () => number, half: number, look: BiomeLook) {
   for (let i = 0; i < n; i++) {
     const along = (r() * 2 - 1) * half / 50, across = (r() - 0.5) * (2 + r() * 4);
     const sz = 0.3 + r() * r() * 1.6;
-    const m = mesh(geo, toon(look.rock[Math.floor(r() * look.rock.length)]), along, (r() - 0.5) * 2, across);
+    const m = mesh(geo, rock(look.rock[Math.floor(r() * look.rock.length)], { size: 4, bump: 0.7 }), along, (r() - 0.5) * 2, across);
     m.scale.set(sz, sz * (0.6 + r() * 0.4), sz * (0.7 + r() * 0.5));
     m.rotation.set(r() * 3, r() * 3, r() * 3);
     m.castShadow = false;

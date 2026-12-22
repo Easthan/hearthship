@@ -21,6 +21,8 @@ import { type BiomeLook, biomeLook, rng } from "./biomes";
 import { crateModel } from "./cargo";
 import { P, additive, clamp, damp, noise1, smooth } from "./common";
 import type { Fx } from "./fx";
+import { rock } from "./rock";
+import { mergeVertices } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { SINK, WORLD_SINK } from "./journey";
 
 /** Toon, but its lit colour is capped: the key light sits up-screen, and these big low bodies come
@@ -43,15 +45,21 @@ function capToon(color: number) {
 // ------------------------------------------------------------------ giant rocks
 
 function giantGeo(seed: number) {
-  const g = new THREE.IcosahedronGeometry(1, 3);
+  // (Corners joined up, so it's lit smoothly; the rock paint does the crags.)
+  let g: THREE.BufferGeometry = new THREE.IcosahedronGeometry(1, 11);
+  g.deleteAttribute("uv"); g.deleteAttribute("normal");
+  g = mergeVertices(g, 1e-4);
   const pos = g.attributes.position;
   const v = new THREE.Vector3();
   const ph = [seed % 97, (seed >> 7) % 89, (seed >> 13) % 83].map((x) => x * 0.37);
   for (let i = 0; i < pos.count; i++) {
     v.fromBufferAttribute(pos, i);
     // Big slow lumps plus a little grit (a smooth function of position, so seams stay closed).
-    const k = 0.82 + Math.sin(v.x * 2.1 + ph[0]) * Math.sin(v.z * 1.7 + ph[1]) * 0.12 + Math.sin(v.x * 5.3 + v.z * 4.1 + ph[2]) * 0.05 + Math.sin(v.y * 7 + v.x * 6) * 0.02;
-    pos.setXYZ(i, v.x * k, v.y * k, v.z * k);
+    const ridge = 1 - Math.abs(Math.sin(v.x * 3.7 + v.z * 2.3 + ph[1] + Math.sin(v.z * 3.1 + ph[0]) * 0.9));
+    const k = 0.8 + ridge * ridge * 0.1 + Math.sin(v.x * 2.1 + ph[0]) * Math.sin(v.z * 1.7 + ph[1]) * 0.12 + Math.sin(v.x * 5.3 + v.z * 4.1 + ph[2]) * 0.05 + Math.sin(v.y * 7 + v.x * 6) * 0.02;
+    // A broad worn top, and a deep underside hanging below it (you see its near face from above).
+    const y = v.y > 0 ? Math.min(v.y * k, 0.62 + (v.y * k - 0.62) * 0.35) * 1.25 : v.y * k * 2.1;
+    pos.setXYZ(i, v.x * k, y, v.z * k);
   }
   g.computeVertexNormals();
   return g;
@@ -71,7 +79,7 @@ class GiantView {
     for (let i = 0; i < lumps; i++) {
       const a = (i / lumps) * Math.PI * 2 + r() * 0.8, d = i === 0 ? 0 : R * (0.3 + r() * 0.3);
       const s = i === 0 ? R * 0.75 : R * (0.38 + r() * 0.25);
-      const m = mesh(giantGeo(gt.look + i * 7), capToon(shade(base, 0.9 + r() * 0.2)), Math.cos(a) * d, 0, Math.sin(a) * d);
+      const m = mesh(giantGeo(gt.look + i * 7), rock(shade(base, 0.9 + r() * 0.2), { size: 15, lamp: 0.22, molten: look.dustKind === "ember" ? 0xff6a1a : 0 }), Math.cos(a) * d, 0, Math.sin(a) * d);
       m.scale.set(s, s * (i === 0 ? 0.3 : 0.22 + r() * 0.08), s * (0.8 + r() * 0.3));
       m.rotation.y = r() * Math.PI * 2;
       m.position.y = -s * 0.1;
@@ -80,7 +88,7 @@ class GiantView {
     // Boulders round its foot and on top.
     for (let i = 0; i < 7; i++) {
       const a = r() * Math.PI * 2, d = R * (0.8 + r() * 0.35), s = R * (0.04 + r() * 0.06);
-      const b = mesh(giantGeo(gt.look + 11 + i), capToon(shade(look.rock[i % look.rock.length], look.dustKind === "frost" ? 0.6 : 0.75)), Math.cos(a) * d, 0, Math.sin(a) * d);
+      const b = mesh(giantGeo(gt.look + 11 + i), rock(shade(look.rock[i % look.rock.length], look.dustKind === "frost" ? 0.6 : 0.75), { size: 6, lamp: 0.22, molten: look.dustKind === "ember" ? 0xff6a1a : 0 }), Math.cos(a) * d, 0, Math.sin(a) * d);
       b.scale.set(s, s * 0.7, s);
       b.rotation.y = r() * 6;
       this.root.add(b);
@@ -96,13 +104,10 @@ class GiantView {
         this.root.add(sp);
       }
     } else if (look.dustKind === "ember") {
-      for (let i = 0; i < 5; i++) {
-        const seam = onLayer1(new THREE.Mesh(new THREE.BoxGeometry(R * (0.3 + r() * 0.4), 0.06, 0.16), additive(0xff7a2a, 0.9)));
-        const a = r() * Math.PI * 2, d = R * r() * 0.45;
-        seam.position.set(Math.cos(a) * d, R * 0.205, Math.sin(a) * d);
-        seam.rotation.y = r() * 3;
-        this.root.add(seam);
-        const gl = glow(0xff6a2a, R * 0.3, 0.35); gl.position.copy(seam.position); this.root.add(gl); this.glows.push(gl);
+      // (Its cracks run molten, see rock.ts; the heat hangs over it.)
+      for (let i = 0; i < 4; i++) {
+        const a = r() * Math.PI * 2, d = R * r() * 0.5;
+        const gl = glow(0xff6a2a, R * (0.5 + r() * 0.4), 0.3); gl.position.set(Math.cos(a) * d, R * 0.24, Math.sin(a) * d); this.root.add(gl); this.glows.push(gl);
       }
     } else if (look.dustKind === "plankton") {
       for (let i = 0; i < 10; i++) {

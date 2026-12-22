@@ -12,73 +12,22 @@
 // - planet: big and slowly turning, below the ship; a ring when a passenger wants to go there
 // Eaten places darken, shrink and sink into the dark; finished ones settle down.
 import * as THREE from "three";
-import { glow, lit, mesh, onLayer1, PAL, shade, toon, toonGradient } from "../../three/kit";
+import { glow, lit, mesh, onLayer1, PAL, shade, toon } from "../../three/kit";
 import { SHIP_CENTER } from "../sim/grid.ts";
 import { T } from "../sim/tuning.ts";
 import type { GameState, Place, StarSystem } from "../sim/types.ts";
 import { MISC, PLACE_ICONS } from "../ui/icons.ts";
 import { P, additive, clamp, damp, noise1, picture, rnd, smooth, svgTexture } from "./common";
 import type { Fx } from "./fx";
+import { type BiomeLook, biomeLook } from "./biomes";
 import { alien } from "./ferry";
+import { Planet, planetSpec } from "./planets";
+import { rock } from "./rock";
 
 /** Push a point down by h meters but keep it on the same spot of the screen (the camera looks
  *  down at 56 degrees), so things below the deck still sit where the rules say they are. */
 const SINK = Math.cos(THREE.MathUtils.degToRad(56)) / Math.sin(THREE.MathUtils.degToRad(56));
 function sunk(x: number, y: number, h: number) { const v = P(x, y, -h); v.z -= h * SINK; return v; }
-
-// ------------------------------------------------------------------ planet looks
-
-const PLANET_LOOKS = [
-  { base: "#7cc0a8", band: "#4f9a84", spots: "#a8e0c8", ring: null, kind: "bands" },
-  { base: "#4f86c8", band: "#3a6aa8", spots: "#7cc85a", ring: null, kind: "land" },
-  { base: "#e0a060", band: "#c07a40", spots: "#f0c890", ring: "#e8dcc0", kind: "bands" },
-  { base: "#6a3a3a", band: "#3a2226", spots: "#ff8a3a", ring: null, kind: "cracks" },
-  { base: "#d8ecf4", band: "#a8c8dc", spots: "#ffffff", ring: null, kind: "craters" },
-  { base: "#e0b070", band: "#b8844a", spots: "#f0d098", ring: null, kind: "craters" },
-  { base: "#9a7ad0", band: "#7a5ab0", spots: "#c8b0f0", ring: "#d8c8f0", kind: "bands" },
-  { base: "#a0a0a8", band: "#7a7a86", spots: "#c8c8d0", ring: null, kind: "craters" },
-] as const;
-
-const planetTex = new Map<number, THREE.CanvasTexture>();
-function planetTexture(look: number) {
-  const hit = planetTex.get(look);
-  if (hit) return hit;
-  const L = PLANET_LOOKS[look % PLANET_LOOKS.length];
-  const c = document.createElement("canvas");
-  c.width = 512; c.height = 256;
-  const g = c.getContext("2d")!;
-  g.fillStyle = L.base; g.fillRect(0, 0, 512, 256);
-  let sd = 11 + look * 97;
-  const r = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
-  if (L.kind === "bands") {
-    for (let i = 0; i < 9; i++) {
-      g.fillStyle = i % 2 ? L.band : L.spots; g.globalAlpha = 0.55;
-      const y = 20 + i * 26 + r() * 10, h = 8 + r() * 16;
-      g.beginPath(); g.moveTo(0, y);
-      for (let x = 0; x <= 512; x += 32) g.lineTo(x, y + Math.sin(x / 50 + i) * 5);
-      g.lineTo(512, y + h); g.lineTo(0, y + h); g.fill();
-    }
-    g.globalAlpha = 1;
-  } else if (L.kind === "land") {
-    g.fillStyle = L.spots;
-    for (let i = 0; i < 9; i++) { g.beginPath(); g.ellipse(r() * 512, 40 + r() * 176, 30 + r() * 50, 18 + r() * 30, r() * 3, 0, Math.PI * 2); g.fill(); }
-    g.fillStyle = "rgba(255,255,255,.55)";
-    for (let i = 0; i < 14; i++) { g.beginPath(); g.ellipse(r() * 512, r() * 256, 20 + r() * 40, 4 + r() * 6, 0, 0, Math.PI * 2); g.fill(); }
-  } else if (L.kind === "cracks") {
-    g.strokeStyle = L.spots; g.lineWidth = 4;
-    for (let i = 0; i < 26; i++) { g.beginPath(); let x = r() * 512, y = r() * 256; g.moveTo(x, y); for (let k = 0; k < 5; k++) { x += (r() - 0.5) * 60; y += (r() - 0.5) * 40; g.lineTo(x, y); } g.stroke(); }
-  } else {
-    for (let i = 0; i < 60; i++) {
-      const cx = r() * 512, cy = 20 + r() * 216, rad = 4 + r() * r() * 30;
-      g.fillStyle = L.spots; g.beginPath(); g.ellipse(cx - rad * 0.15, cy - rad * 0.15, rad, rad * 0.9, 0, 0, Math.PI * 2); g.fill();
-      g.fillStyle = L.band; g.beginPath(); g.ellipse(cx, cy, rad * 0.85, rad * 0.78, 0, 0, Math.PI * 2); g.fill();
-    }
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  planetTex.set(look, tex);
-  return tex;
-}
 
 // ------------------------------------------------------------------ the views
 
@@ -95,6 +44,8 @@ abstract class PlaceView {
   abstract tick(p: Place, s: GameState, t: number, dt: number, fx: Fx): void;
   /** Gone for good (eaten and swallowed, or finished and faded). */
   gone = false;
+  /** Frees what it painted for itself. */
+  dispose() { /* nothing of its own */ }
   /** Its "match speed here" guide, if it has one. */
   ring: GuideRing | null = null;
 }
@@ -116,7 +67,7 @@ class RockView extends PlaceView {
       pos.setXYZ(i, v.x * k, v.y * k * 0.8, v.z * k);
     }
     geo.computeVertexNormals();
-    this.rock = mesh(geo, toon([0x8a7464, 0x7a6a5a, 0x96806a][p.id % 3]));
+    this.rock = mesh(geo, rock([0x8a7464, 0x7a6a5a, 0x96806a][p.id % 3], { size: R * 2.4, bump: 0.8 }));
     this.body.add(this.rock);
     // Gold crystals stuck in its top.
     for (let i = 0; i < 7; i++) {
@@ -156,7 +107,7 @@ class RockView extends PlaceView {
       this.rock.visible = false;
       for (let i = 0; i < 7; i++) {
         const geo = new THREE.DodecahedronGeometry(this.R * (0.22 + rnd(p.id, i + 50) * 0.18), 0);
-        const m = mesh(geo, toon(0x8a7464));
+        const m = mesh(geo, rock(0x8a7464, { size: this.R }));
         const a = (i / 7) * Math.PI * 2;
         m.position.set(Math.cos(a) * this.R * 0.4, 0, Math.sin(a) * this.R * 0.4);
         this.body.add(m);
@@ -601,27 +552,18 @@ class CloudView extends PlaceView {
   }
 }
 
-/** A planet: a big turning ball sunk below the ship's plane; a ring when it's someone's stop. */
+/** A planet: a painted world (planets.ts) sunk below the ship's plane; a ring when it's someone's stop. */
 class PlanetView extends PlaceView {
-  private ball: THREE.Mesh;
+  private world: Planet;
   private dest: THREE.Mesh;
   private destMat = additive(0x63d97a, 0);
-  private R: number;
-  constructor(p: Place) {
+  constructor(p: Place, look: BiomeLook) {
     super(p);
-    const R = this.R = p.r / 50;
-    const look = PLANET_LOOKS[p.look % PLANET_LOOKS.length];
-    this.ball = new THREE.Mesh(new THREE.SphereGeometry(R, 48, 32), new THREE.MeshToonMaterial({ map: planetTexture(p.look), gradientMap: toonGradient() }));
-    this.ball.rotation.z = 0.3;
-    this.body.add(this.ball);
-    const atmo = glow(new THREE.Color(look.base).getHex(), R * 2.9, 0.35);
-    this.body.add(atmo);
-    if (look.ring) {
-      const ring = new THREE.Mesh(new THREE.RingGeometry(R * 1.35, R * 1.9, 64), new THREE.MeshToonMaterial({ color: new THREE.Color(look.ring), gradientMap: toonGradient(), side: THREE.DoubleSide }));
-      ring.rotation.x = -Math.PI / 2 + 0.35;
-      ring.rotation.y = 0.2;
-      this.body.add(ring);
-    }
+    const R = p.r / 50;
+    this.world = new Planet(planetSpec(p.look * 7919 + 13, "scenery", look));
+    this.world.root.scale.setScalar(R);
+    this.world.dim(0.8);
+    this.body.add(this.world.root);
     const sinkBy = R + 0.8;
     this.body.position.copy(sunk(0, 0, sinkBy)).sub(P(0, 0));
     // The drop-off ring: on the ship's plane, round where the hatch must reach.
@@ -634,15 +576,15 @@ class PlanetView extends PlaceView {
   }
   tick(p: Place, s: GameState, t: number, dt: number) {
     this.place(p);
-    this.ball.rotation.y = t * 0.03 + p.id;
+    this.world.update(t + p.id * 9);
     const wanted = s.passengers.some((x) => x.mode !== "gone" && x.want === "dropoff" && x.dest === p.id);
     this.destMat.opacity = damp(this.destMat.opacity, wanted ? 0.55 + Math.sin(t * 4) * 0.25 : 0, 4, dt);
     this.dest.visible = this.destMat.opacity > 0.01;
-    void this.R;
   }
+  dispose() { this.world.dispose(); }
 }
 
-function makeView(p: Place): PlaceView {
+function makeView(p: Place, look: BiomeLook): PlaceView {
   switch (p.kind) {
     case "rock": return new RockView(p);
     case "pod": return new PodView(p);
@@ -652,7 +594,7 @@ function makeView(p: Place): PlaceView {
     case "pirates": return new PiratesView(p);
     case "nebula": return new NebulaView(p);
     case "cloud": return new CloudView(p);
-    case "planet": return new PlanetView(p);
+    case "planet": return new PlanetView(p, look);
     default: return new DerelictView(p);
   }
 }
@@ -676,7 +618,7 @@ export class PlacesView {
     const sys = s.system;
     if (sys !== this.sys) {
       // A new system (or none): start over.
-      for (const v of this.views.values()) this.group.remove(v.root);
+      for (const v of this.views.values()) { this.group.remove(v.root); v.dispose(); }
       this.views.clear();
       this.sys = sys;
     }
@@ -686,7 +628,7 @@ export class PlacesView {
     const hatch = this.hatchWorld(s);
     for (const p of sys.places) {
       let v = this.views.get(p.id);
-      if (!v) { v = makeView(p); this.views.set(p.id, v); this.group.add(v.root); }
+      if (!v) { v = makeView(p, biomeLook(sys.biome)); this.views.set(p.id, v); this.group.add(v.root); }
       v.p = p;
       if (v.gone) { v.root.visible = false; continue; }
       if (p.state === "eaten") {

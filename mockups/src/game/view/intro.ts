@@ -16,6 +16,7 @@ import { castOf } from "./cast.ts";
 import { P, clamp, picture, smooth, svgTexture } from "./common";
 import { Planet, planetSpec } from "./planets.ts";
 import { SPOTS } from "./ship";
+import { Sky } from "./sky";
 
 export type IntroKind = "title" | "story";
 
@@ -149,8 +150,8 @@ export class Intro {
   private frameOut: IntroFrame;
   private el: HTMLDivElement;
   private cap: HTMLElement; private big: HTMLElement; private black: HTMLElement; private ring: SVGCircleElement;
-  private space: { scene: THREE.Scene; ship: ReturnType<typeof sideShip>; dream: Planet; stars: THREE.Points[] } | null = null;
-  private hill: { scene: THREE.Scene; dream: Planet; dreamGlow: THREE.Sprite; stars: THREE.Points; dark: ReturnType<typeof darkWall>; crew: { bean: Bean; z: THREE.Sprite; x: number }[]; sky: THREE.Color; lamps: THREE.Sprite[]; key: THREE.DirectionalLight } | null = null;
+  private space: { scene: THREE.Scene; ship: ReturnType<typeof sideShip>; dream: Planet; stars: THREE.Points[]; sky: Sky } | null = null;
+  private hill: { scene: THREE.Scene; dream: Planet; dreamGlow: THREE.Sprite; stars: THREE.Points; dark: ReturnType<typeof darkWall>; crew: { bean: Bean; z: THREE.Sprite; x: number }[]; sky: THREE.Color; clouds: Sky; lamps: THREE.Sprite[]; key: THREE.DirectionalLight } | null = null;
   private done: () => void = () => undefined;
   /** A shot has just begun (for its sound). */
   onShot: (kind: IntroKind, shot: number) => void = () => undefined;
@@ -240,17 +241,19 @@ export class Intro {
       dream.root.scale.setScalar(7.5);
       const halo = glow(0xffb8c8, 60, 0.28);
       halo.position.set(25, 6, -46);
-      scene.add(ship.g, dream.root, halo, ...stars);
-      this.space = { scene, ship, dream, stars };
+      const sky = new Sky();
+      scene.add(sky.mesh, ship.g, dream.root, halo, ...stars);
+      this.space = { scene, ship, dream, stars, sky };
     }
     const sp = this.space;
     return [{
       secs: 9, text: "", where: "space",
-      play: (k, t) => {
+      play: (k, t, dt) => {
         sp.ship.g.position.set(-9 + smooth(k) * 10.5, -4.4 + k * 2.2 + Math.sin(t * 1.1) * 0.18, 0);
         sp.ship.g.rotation.set(0.25 + Math.sin(t * 0.8) * 0.06, -0.35, 0.2 + Math.sin(t * 0.9) * 0.03);
         sp.ship.flame.scale.set(1 + Math.sin(t * 31) * 0.1 + Math.sin(t * 17) * 0.08, 1, 1);
         sp.dream.update(t);
+        sp.sky.update(t, dt, { x: dt * 12, y: 0 }, sp.scene.background as THREE.Color);
         sp.stars.forEach((p, i) => { p.position.x = -t * (i ? 1.1 : 0.45); });
         this.look(Math.sin(k * 1.5) * 1.2, 0.4, 34 - k * 3, 1.5, 0, 0);
         this.frameOut.devour = 0.7 + k * 0.5;
@@ -330,7 +333,9 @@ export class Intro {
       scene.add(z);
       return { bean, z, x };
     });
-    this.hill = { scene, dream, dreamGlow, stars, dark, crew, sky, lamps, key };
+    const clouds = new Sky();
+    scene.add(clouds.mesh);
+    this.hill = { scene, dream, dreamGlow, stars, dark, crew, sky, clouds, lamps, key };
   }
 
   private storyShots(s: GameState): Shot[] {
@@ -368,6 +373,7 @@ export class Intro {
           h.dream.root.scale.setScalar(6.6 + k * 0.7);
           h.dream.root.visible = h.dreamGlow.visible = true;
           h.dream.update(t);
+          h.clouds.update(t, dt, { x: dt * 2, y: 0 }, h.sky);
           h.crew.forEach((c, i) => {
             c.bean.root.rotation.z = -1.32;
             c.bean.update(t, dt);

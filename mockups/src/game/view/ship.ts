@@ -758,11 +758,7 @@ export class ShipView {
     void side;
     const f = new THREE.Group();
     f.position.set(X(x), 0.2, Z(y + 16) + 0.4);
-    const outer = new THREE.Mesh(new THREE.ConeGeometry(r * 1.1, 1.5, 14, 1, true), additive(0xff7a2a, 0.8));
-    outer.rotation.x = -Math.PI / 2; outer.position.z = 0.75;
-    const inner = new THREE.Mesh(new THREE.ConeGeometry(r * 0.55, 0.9, 12, 1, true), additive(0xffe2a0, 0.95));
-    inner.rotation.x = -Math.PI / 2; inner.position.z = 0.45;
-    f.add(outer, inner);
+    f.add(plume(r));
     const fg = glow(0xff8a3a, 2.2 * (r / 0.34), 0.7); fg.position.z = 0.4; f.add(fg);
     onLayer1(f);
     g.add(f);
@@ -1421,7 +1417,8 @@ export class ShipView {
     const base = s.phase === "lobby" || s.phase === "build" ? 0.18 : flying ? 0.3 + ship.thrust * 0.45 : 0.3;
     // An empty tank: the burn is weak and the flames cough and sputter.
     const dry = ship.fuel <= 0.05;
-    const flame = (base + up * 0.9) * (ship.burning ? (dry ? 1.12 : 1.5) : 1) + this.boost * 1.6;
+    const flame = (base + up * 0.9) * (ship.burning ? (dry ? 1.12 : 1.7) : 1) + this.boost * 1.6 + (flying ? 0.25 : 0);
+    PLUME_TIME.value = t;
     this.engines.forEach((e, i) => {
       const cough = dry && ship.burning && flying ? 0.55 + (noise1(t * 22 + i * 5, 7) > 0.55 ? 0 : 0.45) : 1;
       const k = flame * cough * (0.85 + noise1(t * 14 + i * 9, 3) * 0.3) * (e.side ? 1.15 : 1);
@@ -1463,6 +1460,44 @@ export class ShipView {
 
   /** Where the steering thrusters are (ship-frame px), for their puffs. */
   thruster(side: "nose" | "left" | "right") { return this.thrusters[side]; }
+}
+
+/** One engine's fire: a stack of see-through shells streaming back, white-hot at the nozzle, orange
+ *  then red at the ragged tip, with bright beads down its middle. Unit length 3.4 m; the engine
+ *  stretches it with the push. All of them share one clock. */
+export const PLUME_TIME = { value: 0 };
+let plumeMat: THREE.ShaderMaterial | null = null;
+function plume(r: number) {
+  plumeMat ??= new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uTime: PLUME_TIME },
+    vertexShader: /* glsl */ `
+      varying vec2 vP; varying float vSeed;
+      void main() { vP = uv; vec4 w = modelMatrix * vec4(0.0, 0.0, 0.0, 1.0); vSeed = fract(w.x * 0.37) * 9.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      varying vec2 vP; varying float vSeed; uniform float uTime;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
+      void main() {
+        float along = vP.y, side = abs(vP.x - 0.5) * 2.0;
+        float lick = n2(vec2(vP.x * 5.0 + vSeed, along * 4.0 - uTime * 9.0)) * 0.6 + n2(vec2(vP.x * 11.0, along * 9.0 - uTime * 15.0 + vSeed)) * 0.4;
+        // Wide just off the nozzle, drawn to a torn point.
+        float wide = (0.62 + 0.38 * smoothstep(0.0, 0.12, along)) * pow(1.0 - along, 0.55);
+        float body = smoothstep(wide, wide * 0.55, side + (lick - 0.5) * 0.9 * along);
+        float core = smoothstep(wide * 0.55, wide * 0.1, side) * smoothstep(0.5, 0.0, along);
+        float beads = pow(0.5 + 0.5 * cos(along * 30.0 - 0.6), 4.0) * smoothstep(0.5, 0.05, along) * smoothstep(0.34, 0.0, side);
+        vec3 c = mix(vec3(1.25, 0.4, 0.05), vec3(0.8, 0.14, 0.16), smoothstep(0.35, 0.95, along)) * body * (1.0 - along * 0.75);
+        c += vec3(1.0, 0.8, 0.45) * core * 1.3 + vec3(1.0, 0.95, 0.8) * beads * 0.9;
+        gl_FragColor = vec4(c, 1.0);
+      }`,
+  });
+  const g = new THREE.Group();
+  // Two crossed sheets (flat to the deck, and upright for the camera's lean).
+  for (const roll of [0, Math.PI / 2]) {
+    const geo = new THREE.PlaneGeometry(r * 3.4, 3.4);
+    geo.rotateX(Math.PI / 2); geo.translate(0, 0, 1.7); geo.rotateZ(roll);
+    g.add(new THREE.Mesh(geo, plumeMat));
+  }
+  return g;
 }
 
 const WARM = new THREE.Color(0xffb060);

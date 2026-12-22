@@ -13,6 +13,8 @@ export interface BiomeLook {
   /** Big soft haze clouds deep below (three colours) and how strong. */
   haze: [number, number, number];
   hazeAlpha: number;
+  /** The painted sky's second colour, set against the haze (sky.ts). */
+  sky: number;
   /** Stars: tint and how many (share of the pool). */
   stars: number;
   starDensity: number;
@@ -39,7 +41,7 @@ export interface BiomeLook {
 
 export const BIOME_LOOKS: Record<Biome, BiomeLook> = {
   dustbelt: {
-    id: 0, bg: 0x120d09, haze: [0xc88a52, 0x9a5e34, 0xe0b878], hazeAlpha: 0.22,
+    id: 0, bg: 0x120d09, haze: [0xc88a52, 0x9a5e34, 0xe0b878], hazeAlpha: 0.1, sky: 0x7a3a5a,
     stars: 0xffe6c0, starDensity: 0.6,
     dust: [0xd8b07a, 0xb88a5a, 0xf0d0a0], dustCount: 150, dustSize: 0.22, dustKind: "sand",
     lane: 0xffd29a, beacon: 0xffe2a0,
@@ -49,7 +51,7 @@ export const BIOME_LOOKS: Record<Biome, BiomeLook> = {
     suns: [0xffc070, 0xffe0a0],
   },
   icefield: {
-    id: 1, bg: 0x09101a, haze: [0x7ab8e8, 0xb8d8ff, 0x5a7ac8], hazeAlpha: 0.2,
+    id: 1, bg: 0x09101a, haze: [0x7ab8e8, 0xb8d8ff, 0x5a7ac8], hazeAlpha: 0.1, sky: 0x3a4ab8,
     stars: 0xeaf6ff, starDensity: 1,
     dust: [0xffffff, 0xcfefff, 0xa8d8ff], dustCount: 120, dustSize: 0.2, dustKind: "frost",
     lane: 0xbff0ff, beacon: 0xd8f8ff,
@@ -59,7 +61,7 @@ export const BIOME_LOOKS: Record<Biome, BiomeLook> = {
     suns: [0xcfe8ff, 0xffffff],
   },
   glowreef: {
-    id: 2, bg: 0x05111a, haze: [0x1f9aa8, 0x2a5ad0, 0xc04aa0], hazeAlpha: 0.24,
+    id: 2, bg: 0x05111a, haze: [0x1f9aa8, 0x2a5ad0, 0xc04aa0], hazeAlpha: 0.12, sky: 0x6a2aa0,
     stars: 0xd8f4ff, starDensity: 0.7,
     dust: [0x6af8ff, 0xff7ad8, 0x9affb8], dustCount: 130, dustSize: 0.2, dustKind: "plankton",
     lane: 0x7ff6e0, beacon: 0x9ffff0,
@@ -69,7 +71,7 @@ export const BIOME_LOOKS: Record<Biome, BiomeLook> = {
     suns: [0x9ffff0, 0xff9ae0],
   },
   emberdrift: {
-    id: 3, bg: 0x140707, haze: [0xd8502a, 0x8a2a3a, 0xffa040], hazeAlpha: 0.22,
+    id: 3, bg: 0x140707, haze: [0xd8502a, 0x8a2a3a, 0xffa040], hazeAlpha: 0.1, sky: 0x7a1a4a,
     stars: 0xffd0a0, starDensity: 0.55,
     dust: [0xff8a3a, 0xffc060, 0xff5a2a], dustCount: 110, dustSize: 0.22, dustKind: "ember",
     lane: 0xffa868, beacon: 0xffd090,

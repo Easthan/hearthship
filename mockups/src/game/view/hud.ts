@@ -73,6 +73,14 @@ export class Hud {
   private plate: HTMLDivElement;
   private ringEl: HTMLDivElement;
   private fill: HTMLDivElement;
+  private hearthName: HTMLElement;
+  private hullBar: HTMLDivElement;
+  private hullLeft: HTMLDivElement;
+  private hullLost: HTMLDivElement;
+  /** The hull as drawn: what's left, and the pale part just knocked off (it drains away). */
+  private hullK = 1;
+  private hullGhost = 1;
+  private hullHit = 0;
   private join: HTMLDivElement;
   private markers: HTMLDivElement;
   private jflash: HTMLDivElement;
@@ -93,7 +101,9 @@ export class Hud {
     mapStyles();
     const el = this.el = div("hud");
     el.innerHTML = `
-      <div class="plate"><div class="timer"><i></i></div><div class="track"><div class="fill"></div><div class="jump"></div></div></div>
+      <div class="plate"><div class="dark"><div class="timer"><i></i></div><b>The dark</b></div><div class="bars">
+        <div class="gauge"><b class="hearthname">Hearth</b><div class="track"><div class="fill"></div><div class="jump"></div></div></div>
+        <div class="gauge"><b>Hull</b><div class="track hullbar"><div class="lost"></div><div class="left"></div></div></div></div></div>
       <div class="fade"></div><div class="markers"></div>
       <div class="join"><div class="qr"></div><div class="addr"></div></div>
       <div class="build"></div><div class="jbar"><svg viewBox="0 0 60 800"></svg></div><div class="map"></div><div class="end"></div>
@@ -101,6 +111,7 @@ export class Hud {
     parent.appendChild(el);
     const q = (s: string) => el.querySelector(s) as HTMLDivElement;
     this.plate = q(".plate"); this.ringEl = q(".timer"); this.fill = q(".fill");
+    this.hearthName = q(".hearthname"); this.hullBar = q(".hullbar"); this.hullLeft = q(".hullbar .left"); this.hullLost = q(".hullbar .lost");
     this.join = q(".join"); this.markers = q(".markers"); this.jflash = q(".jflash");
     this.build = q(".build"); this.jbar = q(".jbar"); this.map = q(".map"); this.end = q(".end"); this.fade = q(".fade"); this.forkUi = q(".forkui");
   }
@@ -145,12 +156,25 @@ export class Hud {
       const boss = s.stop!.system === "boss";
       const len = boss ? 640 : 150 + 450 * clamp((here?.target ?? most) / most);
       this.trackLen += (len - this.trackLen) * Math.min(1, dt * 4);
-      const width = this.trackLen + 160;
+      const width = this.trackLen + 270;
       this.plate.style.width = `${width}px`;
       const over = s.jump.gauge > s.jump.target;
       this.plate.classList.toggle("ready", s.jump.full && !boss);
       this.plate.classList.toggle("over", over && !boss);
       this.plate.classList.toggle("boss", boss);
+      if (this.hearthName.textContent !== (boss ? "Moth" : "Hearth")) this.hearthName.textContent = boss ? "Moth" : "Hearth";
+      // The hull: what's left of it, with the bit just lost showing pale before it drains away.
+      const hull = clamp(s.ship.hull / Math.max(1, s.ship.maxHull));
+      if (hull < this.hullK - 0.004) this.hullHit = 1;
+      if (hull > this.hullGhost) this.hullGhost = hull;
+      this.hullK = hull;
+      this.hullHit = Math.max(0, this.hullHit - dt * 1.4);
+      if (this.hullHit < 0.35) this.hullGhost += (hull - this.hullGhost) * (1 - Math.exp(-dt * 4));
+      this.hullLeft.style.width = `${hull * 100}%`;
+      this.hullLost.style.width = `${this.hullGhost * 100}%`;
+      this.hullBar.style.transform = this.hullHit > 0.02 ? `translateX(${Math.sin(time * 70) * 5 * this.hullHit}px)` : "";
+      this.hullBar.classList.toggle("worn", hull < 0.6 && hull >= 0.3);
+      this.hullBar.classList.toggle("bad", hull < 0.3);
     }
     // ---- the fork: a card for each lane (map.ts), the time left along the chosen one's foot, and
     // everyone's pull as their mitten tugging left or right at the nose (straight on wins a tie).
@@ -209,7 +233,11 @@ export class Hud {
     const sys = s.system!;
     let out = "";
     const edge = (p: { x: number; y: number }) => {
-      const x = clamp(p.x, 190, W - 70), y = clamp(p.y, 70, H - 150);
+      const x = clamp(p.x, 190, W - 70);
+      let y = clamp(p.y, 70, H - 150);
+      // Clear of the checklist (top right) and the gauges (bottom left).
+      if (x > W - 520) y = Math.max(y, sys.mission ? 370 : 285);
+      if (x < 330 + this.trackLen) y = Math.min(y, 880);
       return { x, y, a: Math.atan2(p.y - y, p.x - x) * 180 / Math.PI };
     };
     for (const p of sys.places) {

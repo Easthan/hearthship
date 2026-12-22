@@ -17,6 +17,7 @@ import { glow, mesh, onLayer1, PAL, toon } from "../../three/kit";
 import type { GameState, Hazard } from "../sim/types.ts";
 import { type BiomeLook, biomeLook, rng } from "./biomes";
 import type { Fx } from "./fx";
+import { rock } from "./rock";
 import { Keyed, P, additive, clamp } from "./common";
 
 let tailTex: THREE.Texture | null = null;
@@ -99,21 +100,15 @@ class HazardMesh {
     const b = this.body;
     switch (h.kind) {
       case "rocks": {
-        const m = mesh(lumpy(h.look), toon(look.rock[Math.floor(r() * look.rock.length)]));
+        const m = mesh(lumpy(h.look), rock(look.rock[Math.floor(r() * look.rock.length)], { size: 4.5, bump: 0.8, molten: look.dustKind === "ember" ? 0xff6a1a : 0 }));
         m.scale.set(R * (0.9 + r() * 0.3), R, R * (0.85 + r() * 0.3));
         b.add(m);
         // A few pebbles stuck to it, and glowing seams in the ember drift.
         for (let i = 0; i < 2 + Math.floor(r() * 3); i++) {
           const a = r() * Math.PI * 2;
-          const p = mesh(lumpy(h.look + i + 1, 0), toon(look.rock[(i + 1) % look.rock.length]), Math.cos(a) * R * 0.85, R * 0.2, Math.sin(a) * R * 0.85);
+          const p = mesh(lumpy(h.look + i + 1, 0), rock(look.rock[(i + 1) % look.rock.length], { size: 4.5, bump: 0.6 }), Math.cos(a) * R * 0.85, R * 0.2, Math.sin(a) * R * 0.85);
           p.scale.setScalar(R * (0.2 + r() * 0.15));
           b.add(p);
-        }
-        if (look.dustKind === "ember") for (let i = 0; i < 3; i++) {
-          const c = onLayer1(new THREE.Mesh(new THREE.BoxGeometry(R * 0.9, 0.05, 0.08), additive(0xff8a3a, 0.9)));
-          c.position.set((r() - 0.5) * R * 0.6, R * 0.72, (r() - 0.5) * R * 0.6);
-          c.rotation.y = r() * 3;
-          b.add(c);
         }
         if (look.dustKind === "frost") { const s = glow(0xffffff, R * 1.2, 0.35); s.position.y = R * 0.6; b.add(s); }
         break;
@@ -192,15 +187,9 @@ class HazardMesh {
       }
       case "meteor": {
         // A dark rock with molten cracks and a hot glow.
-        const m = mesh(lumpy(h.look, 1), toon(0x4a3a34, 0xff5a1a, 0.18));
+        const m = mesh(lumpy(h.look, 1), rock(0x4a3a34, { size: 2.6, molten: 0xff7a20, emissive: 0xff5a1a, emissiveIntensity: 0.18 }));
         m.scale.set(R, R * 0.9, R);
         b.add(m);
-        for (let i = 0; i < 4; i++) {
-          const c = onLayer1(new THREE.Mesh(new THREE.BoxGeometry(R * (0.8 + r() * 0.5), 0.06, 0.1), additive(0xffa040, 0.95)));
-          c.position.set((r() - 0.5) * R * 0.6, R * 0.72, (r() - 0.5) * R * 0.6);
-          c.rotation.y = r() * 3;
-          b.add(c);
-        }
         const hot = glow(0xff7a2a, R * 3.2, 0.55);
         this.root.add(hot);
         // The tail: two fiery ribbons streaming back along its path (pointing -Z of `trail`).

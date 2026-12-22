@@ -538,6 +538,7 @@ export class GameView {
     this.journey.flavourLook = s.run?.flavour?.look ?? 0;
     this.journey.update(s, t, dt, this.camTarget, jumpMove ? { x: 0, y: 0 } : moved, this.camera.position);
     this.space.tint(this.journey.look.stars);
+    this.space.paint(s.system && (s.phase === "system" || s.phase === "jump" || s.phase === "lost" || s.phase === "won") ? this.journey.look : null, s.system?.look);
 
     const carryingWall = s.crew.some((c) => {
       if (c.carryBox === null) return false;
@@ -610,7 +611,7 @@ export class GameView {
     let dev = 0.12;
     // (Kept to the screen's edge: it never washes over the hull. The world's dark front does the rest.)
     if (s.phase === "system" && s.devourer.total) dev = 0.12 + Math.pow(1 - clamp(s.devourer.timeLeft / s.devourer.total), 2) * 0.55 + (s.devourer.warning ? 0.25 + Math.sin(t * 9) * 0.08 : 0);
-    else if (s.phase === "lost") dev = 1.8 + clamp(s.phaseTime / 4) * 3;
+    else if (s.phase === "lost") dev = 0.4 + clamp((s.phaseTime - 1) / 5) * 0.7;
     else if (s.phase === "won") dev = Math.max(0, 0.3 - s.phaseTime * 0.1);
     else if (s.phase === "jump") dev = 0.25 * (1 - clamp(s.phaseTime));
     else if (s.phase === "build" || s.phase === "lobby" || s.phase === "launch" || s.phase === "fork") dev = 0;

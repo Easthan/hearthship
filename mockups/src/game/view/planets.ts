@@ -71,22 +71,70 @@ function canvas(w = TW, h = TH) {
  *  their own fixed sun (upper left of the picture, a little toward us) instead of the ship's lamps,
  *  so every one reads the same wherever it sits. Three hard steps, the night side tinted cool
  *  instead of black; lights painted on the night side (cities, lava, lanterns) keep glowing. */
-export function storybookShade(m: THREE.MeshToonMaterial, night = 0x3a3458) {
+export interface ShadeOpts {
+  /** Its air: a soft bright rim on the day side, in this colour. */
+  air?: number;
+  /** Its rings' reach (planet radii): they throw a shadow band across the ball. */
+  rings?: [number, number];
+  /** This IS a ring: fine bands, and the planet's shadow falls across it. */
+  isRing?: boolean;
+}
+export function storybookShade(m: THREE.MeshToonMaterial, night = 0x3a3458, o: ShadeOpts = {}) {
   const nc = new THREE.Color(night);
+  const kind = `storybookShade|${o.air !== undefined ? "air" : ""}|${o.rings ? "rings" : ""}|${o.isRing ? "ring" : ""}`;
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = { value: nc };
+    sh.uniforms.uAir = { value: new THREE.Color(o.air ?? 0) };
+    sh.uniforms.uRings = { value: new THREE.Vector2(...(o.rings ?? [0, 0])) };
+    sh.vertexShader = sh.vertexShader
+      .replace("void main() {", "varying vec3 vRel;\nvarying vec3 vPole;\nvoid main() {")
+      .replace("#include <begin_vertex>", `#include <begin_vertex>
+      vRel = mat3(modelViewMatrix) * position / length(modelViewMatrix[0].xyz);
+      vPole = mat3(modelViewMatrix) * vec3(0.0, 1.0, 0.0);`);
     sh.fragmentShader = sh.fragmentShader
-      .replace("void main() {", "uniform vec3 uNight;\nvoid main() {")
+      .replace("void main() {", `uniform vec3 uNight;
+      uniform vec3 uAir;
+      uniform vec2 uRings;
+      varying vec3 vRel;
+      varying vec3 vPole;
+      float ringNoise(float x) { float i = floor(x), f = fract(x); vec2 h = fract(sin(vec2(i, i + 1.0) * 91.7) * 4375.5); return mix(h.x, h.y, f * f * (3.0 - 2.0 * f)); }
+      void main() {`)
       .replace("#include <opaque_fragment>", `{
-        float sd = dot(normalize(normal), normalize(vec3(-0.72, 0.5, 0.42)));
+        vec3 sun = normalize(vec3(-0.72, 0.5, 0.42));
+        float sd = dot(normalize(normal), sun);
+        ${o.isRing ? `
+        // Fine bands of ice and dust, a few thin gaps, and the planet's own shadow lying across.
+        float rr = length(vRel);
+        float n = ringNoise(rr * 34.0) * 0.6 + ringNoise(rr * 95.0) * 0.4;
+        float bands = 0.62 + 0.2 * smoothstep(0.36, 0.42, n) + 0.26 * smoothstep(0.58, 0.64, n);
+        bands *= 1.0 - 0.7 * smoothstep(0.2, 0.14, n);
+        float along = dot(vRel, sun);
+        float away = length(vRel - sun * along);
+        float dark = along < 0.0 ? smoothstep(1.02, 0.97, away) : 0.0;
+        outgoingLight = diffuseColor.rgb * bands * mix(vec3(0.95), uNight * 0.7, dark);
+        ` : `
         float day = smoothstep(-0.2, -0.15, sd);
         float full = smoothstep(0.3, 0.35, sd);
-        vec3 shade = mix(uNight, mix(vec3(0.8), vec3(1.0), full), day);
+        ${o.rings ? `
+        vec3 pole = normalize(vPole), at = normalize(vRel);
+        float reach = -dot(at, pole) / dot(sun, pole);
+        float rr = length(at + sun * reach);
+        float shadow = reach > 0.0 ? smoothstep(uRings.x - 0.02, uRings.x + 0.02, rr) * smoothstep(uRings.y + 0.02, uRings.y - 0.02, rr) : 0.0;
+        full *= 1.0 - shadow;
+        day *= 1.0 - shadow * 0.45;` : ""}
+        // The line where day turns to night runs a little warm, like a sunset.
+        float dusk = smoothstep(-0.2, -0.02, sd) * smoothstep(0.24, 0.04, sd);
+        vec3 shade = mix(uNight, mix(vec3(0.74), vec3(1.0), full), day);
+        shade += vec3(0.1, 0.01, -0.05) * dusk;
         outgoingLight = diffuseColor.rgb * shade + totalEmissiveRadiance;
+        ${o.air !== undefined ? `
+        float rim = 1.0 - max(0.0, dot(normalize(normal), normalize(vViewPosition)));
+        outgoingLight += uAir * smoothstep(0.5, 1.0, rim) * smoothstep(-0.35, 0.5, sd) * 0.5;` : ""}
+        `}
       }
       #include <opaque_fragment>`);
   };
-  m.customProgramCacheKey = () => "storybookShade";
+  m.customProgramCacheKey = () => kind;
 }
 function tex(c: HTMLCanvasElement, srgb = true) {
   const t = new THREE.CanvasTexture(c);
@@ -160,6 +208,50 @@ function crackPath(g: CanvasRenderingContext2D, r: () => number, steps: number) 
   for (let i = 0; i < steps; i++) {
     a += (r() - 0.5) * 1.3; x += Math.cos(a) * 9; y = Math.min(TH - 20, Math.max(20, y + Math.sin(a) * 6));
     g.lineTo(x, y);
+  }
+}
+
+/** A lava world's skin: dark plates of crust drifting apart, with one joined-up web of molten rock
+ *  glowing between them (wide in places, hairline in others) and a few open seas of it. */
+function paintLava(c: HTMLCanvasElement, em: HTMLCanvasElement, r: () => number, crust: number, hot: number) {
+  const w = 512, h = 256;
+  const pts = Array.from({ length: 46 }, () => { const z = r() * 2 - 1, a = r() * Math.PI * 2, k = Math.sqrt(1 - z * z); return [Math.cos(a) * k, z, Math.sin(a) * k, r()]; });
+  const ph = [r() * 6, r() * 6, r() * 6];
+  const layers = [c, em].map((cv) => { const s = document.createElement("canvas"); s.width = w; s.height = h; const g = s.getContext("2d")!; return { cv, s, g, d: g.createImageData(w, h) }; });
+  const C = (v: number) => [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+  const cr = C(crust), ho = C(hot), core = [255, 226, 150];
+  for (let y = 0; y < h; y++) {
+    const el = (0.5 - (y + 0.5) / h) * Math.PI, cy = Math.sin(el), k = Math.cos(el);
+    for (let x = 0; x < w; x++) {
+      const a = (x / w) * Math.PI * 2;
+      let px = Math.cos(a) * k, py = cy, pz = Math.sin(a) * k;
+      // Wander the plates' edges so they aren't straight.
+      const u = Math.sin(px * 7 + ph[0]) + Math.sin(pz * 13 + py * 9 + ph[1]) * 0.5, v = Math.sin(py * 8 + ph[2]) + Math.sin(px * 15 + pz * 7 + ph[0]) * 0.5;
+      px += u * 0.035; py += v * 0.035; pz += (u - v) * 0.03;
+      let d1 = 9, d2 = 9, who = 0;
+      for (const p of pts) {
+        const d = Math.hypot(px - p[0], py - p[1], pz - p[2]);
+        if (d < d1) { d2 = d1; d1 = d; who = p[3]; } else if (d < d2) d2 = d;
+      }
+      const wide = 0.02 + 0.035 * (0.5 + 0.5 * Math.sin(px * 4 + pz * 5 + ph[1])), sea = who < 0.07 ? 1 : 0;
+      const e = sea ? 0 : (d2 - d1) / wide;
+      const tone = 0.75 + who * 0.6;
+      const near = Math.max(0, 1 - e / 3.2) * 0.35; // the crust glows a little beside the cracks
+      const i = (y * w + x) * 4;
+      for (let q = 0; q < 3; q++) {
+        const m = e < 0.45 ? core[q] : ho[q];
+        const melt = e < 1;
+        layers[0].d.data[i + q] = melt ? m : cr[q] * tone;
+        layers[1].d.data[i + q] = melt ? m * 0.9 : ho[q] * near;
+      }
+      layers[0].d.data[i + 3] = layers[1].d.data[i + 3] = 255;
+    }
+  }
+  for (const l of layers) {
+    l.g.putImageData(l.d, 0, 0);
+    const g = l.cv.getContext("2d")!;
+    g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+    g.drawImage(l.s, 0, 0, l.cv.width, l.cv.height); g.restore();
   }
 }
 
@@ -237,18 +329,7 @@ function paint(spec: PlanetSpec): Surface {
       for (let i = 0; i < 24; i++) blob(g, r() * TW, r() * TH, 30 + r() * 60, hex(mixHex(crust, 0x000000, 0.4)), 0.5);
       const e = canvas(); em = e.c;
       e.g.fillStyle = "#000"; e.g.fillRect(0, 0, TW, TH);
-      const hot = hex(mixHex(0xff7a2a, accent, 0.2));
-      for (const ctx of [g, e.g]) { ctx.strokeStyle = hot; ctx.fillStyle = hot; ctx.lineCap = "round"; ctx.lineJoin = "round"; }
-      const rr = rng(spec.seed ^ 77);
-      for (let i = 0; i < 22; i++) {
-        const w = 2 + rr() * 3.5, steps = 8 + Math.floor(rr() * 16);
-        const s0 = rr() * 1e9;
-        for (const ctx of [g, e.g]) { ctx.lineWidth = w; crackPath(ctx, rng(s0), steps); ctx.stroke(); }
-      }
-      for (let i = 0; i < 5; i++) {
-        const x = rr() * TW, y = 50 + rr() * (TH - 100), rad = 10 + rr() * 18;
-        for (const ctx of [g, e.g]) wrap((dx) => { ctx.beginPath(); ctx.ellipse(x + dx, y, rad * 1.6, rad, 0, 0, Math.PI * 2); ctx.fill(); });
-      }
+      paintLava(c, em, r, crust, mixHex(0xff7a2a, accent, 0.2));
       break;
     }
     case "cozy": {
@@ -317,6 +398,9 @@ function crystalGeo(r: () => number, pal: number[]) {
 
 // ------------------------------------------------------------------ the planet
 
+/** How wide a planet's rings are, all told (planet radii). */
+const RING_W = 0.62;
+
 export class Planet {
   /** Placed by the caller (world position and size). */
   root = new THREE.Group();
@@ -330,6 +414,7 @@ export class Planet {
   private mats: THREE.MeshToonMaterial[] = [];
   private halo: THREE.Sprite;
   private kids: Planet[] = [];
+  private ringR = 0;
 
   constructor(public spec: PlanetSpec) {
     const r = rng(spec.seed ^ 0x2468);
@@ -366,7 +451,10 @@ export class Planet {
         this.tilt.add(this.cloudBall);
       }
     }
-    storybookShade(mat);
+    // (Its rings are built further down; their reach is known from the same first draws.)
+    this.ringR = spec.rings ? 1.32 + rng(spec.seed ^ 0x9e1)() * 0.1 : 0;
+    const airy = spec.type !== "rocky" && spec.type !== "crystal";
+    storybookShade(mat, undefined, { air: airy ? mixHex(spec.pal[1], 0xffffff, 0.35) : undefined, rings: spec.rings ? [this.ringR, this.ringR + RING_W] : undefined });
     this.mats.push(mat);
     this.ball = new THREE.Mesh(geo, mat);
     this.tilt.add(this.ball);
@@ -384,18 +472,15 @@ export class Planet {
   private addRings(r: () => number) {
     const g = new THREE.Group();
     g.rotation.x = Math.PI / 2;
-    let rad = 1.32 + r() * 0.1;
-    const n = 2 + Math.floor(r() * 2);
-    for (let i = 0; i < n; i++) {
-      const w = 0.12 + r() * 0.28;
-      const geo = new THREE.RingGeometry(rad, rad + w, 96, 1);
+    // One broad band and a slim outer one (the shader paints the fine bands).
+    const split = 0.62 + r() * 0.2, R0 = this.ringR, R1 = R0 + RING_W;
+    for (const [i, [a, b]] of ([[R0, R0 + RING_W * split], [R0 + RING_W * split + 0.035, R1]] as const).entries()) {
+      const geo = new THREE.RingGeometry(a, b, 128, 1);
       this.owned.push(geo);
-      const col = [this.spec.pal[1], this.spec.pal[0], this.spec.pal[3], this.spec.pal[2]][i % 4];
-      const m = new THREE.MeshToonMaterial({ color: col, gradientMap: toonGradient(), side: THREE.DoubleSide });
-      storybookShade(m);
+      const m = new THREE.MeshToonMaterial({ color: i ? this.spec.pal[0] : mixHex(this.spec.pal[1], this.spec.pal[3], 0.25), gradientMap: toonGradient(), side: THREE.DoubleSide });
+      storybookShade(m, undefined, { isRing: true });
       this.mats.push(m);
       g.add(new THREE.Mesh(geo, m));
-      rad += w + 0.04 + r() * 0.08;
     }
     this.tilt.add(g);
   }
