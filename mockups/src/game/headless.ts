@@ -270,12 +270,9 @@ const NOTES = `
   back over the hull before). Pods reach 100 px, pieces 28 px; graveyard wrecks sit outside the
   ship's reach and drift aside with their parallax. A scratch check over 60 min of play at 4 and
   8 crew found no overlaps left except whales for a handful of frames.
-- **Modules make a real ship (§5).** Engines bolt on only at the stern, on the spine (and stack);
-  (since 22 Dec: one starting room, then one room picked per break, on a grid; the rest is older:)
-  rooms bolt on in mirrored pairs at the same rows on both sides, amidships, against the body's
-  own wall (never a wing, fin, sponson or pod). Winged and barge ships therefore often have no
-  side pairs (only engines): that is the price of keeping wings and sponsons. Round hulls are a
-  real egg (7+ wide).
+- **The ship grows a room at a time (22 Dec).** She starts as one plain room; every break offers two
+  loose rooms (three at a port) and one is kept. Rooms are 3x3 with one door, on a fixed grid: two
+  places a side, more on the outer wall of rooms already there, engines at the stern.
 - **Gauge tension (§7).** The gauge holds at most 1.5x its target; full for 14 s and the goal is
   the beacon. It fills about 75% of the way along the route, and the jump follows about 15 s
   later. Targets are x1.9 (systems run about 1.4-1.7 min). The Moth's Lance does at most the

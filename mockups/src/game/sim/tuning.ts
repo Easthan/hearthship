@@ -183,10 +183,10 @@ export const T = {
 
   // ---- eight stretches (map.ts, Ethan 18 Dec): the run's rise and its breathers
   /** Hazards' and raiders' hits take this x their hull, by stretch (a quiet one: dangerQuiet). */
-  danger: { 1: 0.7, 2: 0.7, 3: 0.78, 4: 0.9, 5: 1, 6: 1.12, 7: 1.22, 8: 1.3 } as Record<number, number>,
+  danger: { 1: 0.7, 2: 0.7, 3: 0.78, 4: 0.9, 5: 1, 6: 1.12, 7: 1.22, 8: 1.45 } as Record<number, number>,
   dangerQuiet: 0.6,
   /** ...and x this by crew size (a bigger crew flies a hotter lane; a pair has fewer to hit). */
-  dangerCrew: { 1: 1.35, 2: 1.75, 3: 1.55, 4: 1.5, 5: 1.2, 6: 0.95, 7: 0.94, 8: 0.92 } as Record<number, number>,
+  dangerCrew: { 1: 1.9, 2: 2.6, 3: 2.25, 4: 1.95, 5: 1.55, 6: 1.25, 7: 1.35, 8: 1.45 } as Record<number, number>,
   /** A quiet stretch: hazard fields this much further apart. */
   quietGap: 1.5,
   /** Extra scrap for a full jump out of a lane, by what it holds (trouble pays). */
@@ -196,8 +196,8 @@ export const T = {
   /** ...or this share of what's missing, if that's more (a battered crew gets back on its feet). */
   breakMendShare: 0.5,
   /** Hits land this much softer once the hull is under `mercyAt` of full. */
-  mercy: 0.5,
-  mercyAt: 0.45,
+  mercy: 0.48,
+  mercyAt: 0.47,
   breakRepair: 10,
   /** Max hull (and hull) each bolted-on room or engine adds. */
   moduleHull: 2,
