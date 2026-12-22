@@ -271,6 +271,7 @@ const NOTES = `
   ship's reach and drift aside with their parallax. A scratch check over 60 min of play at 4 and
   8 crew found no overlaps left except whales for a handful of frames.
 - **Modules make a real ship (§5).** Engines bolt on only at the stern, on the spine (and stack);
+  (since 22 Dec: one starting room, then one room picked per break, on a grid; the rest is older:)
   rooms bolt on in mirrored pairs at the same rows on both sides, amidships, against the body's
   own wall (never a wing, fin, sponson or pod). Winged and barge ships therefore often have no
   side pairs (only engines): that is the price of keeping wings and sponsons. Round hulls are a

@@ -126,13 +126,11 @@ export class GameView {
     this.breakup = new BreakUp(this.ship.root, this.ship.inner, this.fx);
     this.world.add(this.journey.group, this.landmarks.group, this.places.group, this.hazards.group, this.outside.group, this.moth.root, this.front.mesh, this.fxWorld.group);
     // A module bolting on: sparks run along the seam, a clunk, a little shake.
-    this.ship.onBolt = (pts, color, quiet) => {
+    this.ship.onBolt = (pts, color) => {
       pts.forEach((p, i) => {
         this.fx.sparks(P(p.x, p.y, 0.5), i % 2 ? 0xffe2a0 : color, 14, 4);
         this.fx.burst({ x: X(p.x), y: 0.5, z: Z(p.y), n: 4, color: 0xd8d4cc, speed: 1.5, size: 0.5, life: 0.8, grow: 1, drag: 2, solid: true });
       });
-      // (The second room of a mirrored pair: its seam sparks, but one clunk and flash for the pair.)
-      if (quiet) return;
       const mid = pts[Math.floor(pts.length / 2)];
       if (mid) this.fx.pop(P(mid.x, mid.y, 0.8), 0xffffff, 2.6);
       this.shake(0.14);
@@ -712,8 +710,8 @@ export class GameView {
     const ahead = s?.system?.ahead ?? { x: 0, y: -1 };
     // Never so far out that the ship is under about a third of the screen's height (the deck is
     // tilted 56 degrees, so its height on screen is ~0.83 of its length, and the near rows a bit more).
-    const floor = B.h * 0.095;
-    const fly = Math.min(clamp(H * 0.106, 56, 120), floor);
+    const floor = B.h * 0.09;
+    const fly = Math.min(clamp(H * 0.084, 52, 98), floor);
     const ak = smooth(this.attn.k);
     let target = P(B.cx + this.lead.x + ahead.x * H * 0.38, B.cy + this.lead.y + ahead.y * H * 0.5);
     if (flying && !s?.moth) target.lerp(this.attn.focus, ak);
@@ -736,7 +734,10 @@ export class GameView {
       // The whole ship framed, refitting as it grows (a module bolts on: SHIP_BOX grows with it),
       // and any room ghost being held out at an attach point (a stern engine, a pair of side rooms).
       const F = this.ship.frame, fw = F.x1 - F.x0, fh = F.y1 - F.y0;
-      target = P((F.x0 + F.x1) / 2, (F.y0 + F.y1) / 2 - 8); dist = Math.max(30, fh * 0.049, fw * 0.032) * (1 + this.gunCarry * 0.4);
+      // (Clear of the recap card on the left.)
+      const card = s?.build?.recap && !s.boxes.some((b) => b.from === "pick") ? 1 : 0;
+      dist = Math.max(30, fh * 0.049, fw * (0.032 + (card || s?.boxes.some((b) => b.from === "pick") ? 0.006 : 0))) * (1 + this.gunCarry * 0.4);
+      target = P((F.x0 + F.x1) / 2 - card * dist * 3.6, (F.y0 + F.y1) / 2 - 8);
     }
     else if (ph === "lobby") { target = P(B.cx, B.cy - H * 0.22); dist = clamp(H * 0.062, 36, 60); } // the dream planet above
     else if (ph === "fork") {
@@ -770,7 +771,7 @@ export class GameView {
       const next = damp(this.camDist, dist, calm ? 0.9 : 1.6, dt);
       this.camDist = calm ? clamp(next, this.camDist - 6 * dt, this.camDist + 4 * dt) : next;
     }
-    const pitch = THREE.MathUtils.degToRad(56);
+    const pitch = THREE.MathUtils.degToRad(53);
     const c = this.camera, tg = this.camTarget;
     c.position.set(tg.x + Math.sin(this.time * 0.21) * 0.2, tg.y + Math.sin(pitch) * this.camDist, tg.z + Math.cos(pitch) * this.camDist);
     this.shakeAmt = Math.max(0, this.shakeAmt - dt * 1.2);

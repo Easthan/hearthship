@@ -122,7 +122,7 @@ export function Pad({ url, id, debug, onLeave }: { url: string; id: string; debu
   const R = 56, C = 2 * Math.PI * R;
   const ready = readyFlash ?? st?.ready ?? null;
   const bs = g.btn.size;
-  const portraitXml = useMemo(() => portrait(st?.color ?? DEFAULT_COLOR, st?.acc ?? "antenna", st?.head), [st?.color, st?.acc, st?.head]);
+  const portraitXml = useMemo(() => portrait(st?.color ?? DEFAULT_COLOR, st?.acc ?? "scarf", st?.head), [st?.color, st?.acc, st?.head]);
   // (An older TV says "leave" at a station: the step-off badge, as before. A newer one sends
   // canLeave: the big button always acts there, and stepping off is its own small button.)
   const leave = st?.action === "leave";

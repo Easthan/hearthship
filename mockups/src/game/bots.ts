@@ -656,9 +656,11 @@ function buildInput(s: GameState, b: Brain, team: Team, c: Crew, dt: number): In
   if (build.t < 0.6) return IDLE;
   if (c.carryBox !== null) return build.t > 60 ? (c.btnPrev ? IDLE : press) : placeInput(s, b, c, dt);
   // Pick a box: owned ones first (the kit, things picked up), then the free picks, then buys.
+  // (Which room goes on is for people to choose, when there are any.)
+  const picking = c.control === "human" || !s.crew.some((x) => x.control === "human");
   const taken = new Set(team.brains.filter((x) => x !== b).map((x) => x.boxGoal));
   const valid = (x: Box | undefined) => !!x && x.carriedBy === null && !taken.has(x.id) && !b.skipBox.includes(x.id)
-    && (x.state === "owned" || ((build.freeLeft > 0 && x.from !== "trader") || s.ship.scrap >= x.price));
+    && (x.state === "owned" || (x.from === "pick" && picking && !team.brains.some((q) => q !== b && s.boxes.some((y) => y.id === q.boxGoal && y.from === "pick"))) || (x.from !== "pick" && ((build.freeLeft > 0 && x.from !== "trader") || s.ship.scrap >= x.price)));
   if (!valid(s.boxes.find((x) => x.id === b.boxGoal))) b.boxGoal = -1;
   b.boxFor = b.boxGoal < 0 ? 0 : b.boxFor + dt;
   if (b.boxFor > 12) { b.skipBox.push(b.boxGoal); b.boxGoal = -1; b.boxFor = 0; } // can't get at it
@@ -667,9 +669,11 @@ function buildInput(s: GameState, b: Brain, team: Team, c: Crew, dt: number): In
   if (b.boxGoal < 0) {
     const owned = s.boxes.filter((x) => x.state === "owned" && valid(x)
       && (x.item === "repair" || (x.item === "module" ? !!x.module && suggestAttach(s, x.module) !== null : suggestTile(s, x.item) !== null)));
-    if (owned.length) b.boxGoal = owned[0].id;
+    const rooms = s.boxes.filter((x) => x.from === "pick" && build.t > 3 && valid(x) && suggestAttach(s, x.module!) !== null);
+    if (rooms.length) b.boxGoal = rooms[Math.min(rooms.length - 1, Math.floor(Math.abs(gauss(b)) * 1.2))].id;
+    else if (owned.length) b.boxGoal = owned[0].id;
     else {
-      const offers = s.boxes.filter((x) => x.state === "offered" && valid(x));
+      const offers = s.boxes.filter((x) => x.state === "offered" && x.from !== "pick" && valid(x));
       const free = build.freeLeft > 0;
       let best: Box | null = null, bv = free ? 0.5 : 2;
       for (const x of offers) {

@@ -150,7 +150,7 @@
 //            nodes fresh at the fork. How hard trouble hits rises with the stretch (T.danger).
 //            BREAKS: `ship.maxHull` grows with each room or engine (T.moduleHull), so draw the
 //            hull bar from maxHull; every break starts with event "mended" {amount} and offers a
-//            repair; rooms are for sale at T.moduleBreaks (or earned); "brokenUp" {scrap}: a room with no
+//            repair; one of the rooms with `from: "pick"` can be bolted on, free; "brokenUp" {scrap}: a room with no
 //            place left went for scrap. Boxes left over go back on the pad with the new ones.
 //            A canyon's lane is at least the ship's width + T.canyonRoom (`route.narrow`).
 //
@@ -374,13 +374,9 @@ export interface AttachPoint {
   ok: boolean;
   why: "" | "wallThing" | "doorway";
   /** Which module kinds may bolt on here (a real ship: engines only at the stern on the spine,
-   *  rooms in mirrored pairs along the sides amidships). A carried module's ghost is red
+   *  rooms at the sides). A carried module's ghost is red
    *  (`crew.placeTile.ok` false) at a point that doesn't take its kind. */
   kinds?: ModuleKind[];
-  /** Side points come in mirrored pairs: the matching point on the other side (its id), -1 for
-   *  the stern. Bolting a room onto either side bolts its twin onto the other too (draw both
-   *  ghosts). */
-  mirror?: number;
 }
 
 /** A module bolted onto the hull. */
@@ -398,9 +394,6 @@ export interface ShipModule {
   door: { tx: number; ty: number }[];
   tiles: { tx: number; ty: number }[];
   slot: { tx: number; ty: number };
-  /** Side rooms come in mirrored pairs: the other one's id (-1 for a stern module). The twin
-   *  shares the first one's part slot (`slot`). */
-  twin?: number;
 }
 
 /**
@@ -421,6 +414,23 @@ export interface Hull {
   key: string;
   modules: ShipModule[];
   attach: AttachPoint[];
+  /** The ship's rooms: the bridge, the Hearth room and the hold it starts with, then one per module. */
+  rooms: Room[];
+  /** The thin walls between rooms (tile edges: grid.ts edgeCode). Nobody walks, reaches or passes
+   *  fire through one; the doorways are the gaps. */
+  walls: number[];
+}
+
+/** What a room is for. The first three come with the ship; the rest are modules. */
+export type RoomKind = "bridge" | "hearth" | "stern" | ModuleKind;
+export interface Room {
+  id: number;
+  kind: RoomKind;
+  /** Its module's id, or -1 for the ship's own rooms. */
+  module: number;
+  tiles: { tx: number; ty: number }[];
+  /** Its way in: the open edge (a tile inside and the direction out through it), one per tile of its width. */
+  doors: { tx: number; ty: number; dx: number; dy: number }[];
 }
 
 /**
@@ -439,8 +449,9 @@ export interface Box {
   part: PartId | null;
   price: number;
   state: "offered" | "owned";
-  /** Where it came from: the starter kit, a build-break offer, a trader, or a thing picked up. */
-  from: "kit" | "offer" | "trader" | "moved";
+  /** "pick": one of the rooms to choose from (carry any of them; bolting one on sends the rest away).
+   *  Else where it came from: the starter kit, a build-break offer, a trader, or a thing picked up. */
+  from: "kit" | "offer" | "trader" | "moved" | "pick";
   x: number; y: number;
   carriedBy: number | null;
   /** A thing picked up to move keeps its id here (so it's the same thing when put down). */

@@ -442,17 +442,14 @@ export const T = {
   partPrice: { common: 4, rare: 6, legendary: 9 } as Record<Rarity, number>,
   repairBoxPrice: 4,
   portRepairPrice: 6,
-  /** Modules (bolt-on rooms, hull.ts): price when offered, and how near (px) to an attach
-   *  point's doorway you must stand to bolt one on. */
-  modulePrice: 8,
-  /** ...plus this for every room already bolted on. */
-  moduleMore: 2,
+  /** Rooms drifting by at every break (and at a port): the crew bolt on ONE of them, free. */
+  roomChoices: 2,
+  roomChoicesPort: 3,
   /** A repair past full isn't wasted: the hull gets thicker by this much of what's over (max hull). */
   plating: 0.2,
-  /** Build breaks with a room for sale (by the stretch just flown: both ports, and one between), on
-   *  top of those missions earn, so the ship grows right through the run; the hull holds about four
-   *  (two side pairs, two engines). */
-  moduleBreaks: [3, 5, 6] as readonly number[],
+  /** Room perks: a magazine adds this many shells to every gun, a bunk room this much scrap for
+   *  each person dropped off, a workshop this much hull mended in every break. */
+  magazineShells: 3, bunkTip: 1, workshopMend: 3,
   /** Beaten pirates and an emptied derelict pay this; a room with nowhere to go is broken up for it too. */
   salvageScrap: 3,
   /** The Scrap Magnet pulls at most this much scrap in a stretch. */
@@ -460,8 +457,6 @@ export const T = {
   /** A new gun or crank has a small trait this often ("quick"/"long" gun, "smooth" crank). */
   traitChance: 0.35,
   attachReach: 110,
-  /** Side room pairs go nearest this far from the nose to the stern (0..1: amidships to aft). */
-  pairAt: 0.62,
   /** At most this many engine blocks stacked at the stern. */
   maxEngines: 2,
 

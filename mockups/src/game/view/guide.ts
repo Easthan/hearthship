@@ -55,6 +55,14 @@ const CSS = `
 .recap h3 { margin: 0 0 4px; font: 400 50px "IM Fell English SC", serif; line-height: 1; color: #ffe2a0; }
 .recap p { margin: 0 0 14px; font-size: 25px; line-height: 1.25; }
 .recap .r { display: flex; justify-content: space-between; font-size: 26px; padding: 5px 0; border-top: 2px solid rgba(232,220,192,.2); }
+.choose { position: absolute; right: 40px; top: 300px; width: 440px; box-sizing: border-box; padding: 24px 28px 24px; border-radius: 22px; background: rgba(21,18,26,.94); border: 3px solid #e8dcc0; opacity: 0; transition: opacity .4s; }
+.choose.on { opacity: 1; }
+.choose h3 { margin: 0 0 12px; font: 400 50px "IM Fell English SC", serif; line-height: 1; color: #ffe2a0; }
+.choose .o { padding: 12px 0; border-top: 2px solid rgba(232,220,192,.2); }
+.choose .o b { display: block; font-size: 32px; font-weight: 600; color: #8ff0a4; }
+.choose .o span { font-size: 25px; line-height: 1.25; }
+.choose .o i { float: right; font-style: normal; font-size: 24px; color: #ffe2a0; padding-top: 6px; }
+body.manual .choose { transition: none; }
 body.manual .goal, body.manual .tip, body.manual .recap { transition: none; }`;
 
 const FED_COLOR: Record<PowerKind, string> = { hit: "#ffc94d", dodge: "#7cc8ff", repair: "#ff9a52", delivery: "#63d97a", tune: "#3fe0c6", catch: "#f4f4f4", clutch: "#ff8fb2" };
@@ -79,7 +87,7 @@ export class Guide {
   el: HTMLDivElement;
   /** Tips on/off (?tips=0). */
   tips = true;
-  private goal: HTMLDivElement; private feds: HTMLDivElement; private nears: HTMLDivElement; private tip: HTMLDivElement; private recap: HTMLDivElement;
+  private goal: HTMLDivElement; private feds: HTMLDivElement; private nears: HTMLDivElement; private tip: HTMLDivElement; private recap: HTMLDivElement; private choose: HTMLElement;
   private last = new Map<HTMLElement, string>();
   private fed: Fed[] = [];
   /** How often the constant ones have been said, and when last (seconds of this screen's clock). */
@@ -102,10 +110,10 @@ export class Guide {
     document.head.appendChild(st);
     const el = this.el = document.createElement("div");
     el.className = "guide";
-    el.innerHTML = `<div class="feds"></div><div class="nears"></div><div class="goal"></div><div class="recap"></div><div class="tip"></div>`;
+    el.innerHTML = `<div class="feds"></div><div class="nears"></div><div class="goal"></div><div class="recap"></div><div class="choose"></div><div class="tip"></div>`;
     stage.appendChild(el);
     const q = (c: string) => el.querySelector(c) as HTMLDivElement;
-    this.goal = q(".goal"); this.feds = q(".feds"); this.nears = q(".nears"); this.tip = q(".tip"); this.recap = q(".recap");
+    this.goal = q(".goal"); this.feds = q(".feds"); this.nears = q(".nears"); this.tip = q(".tip"); this.recap = q(".recap"); this.choose = q(".choose");
   }
 
   /** A new run: the floating bits go; what people already know stays known. */
@@ -175,6 +183,7 @@ export class Guide {
     this.tip.classList.toggle("up", s.phase === "system"); // (the ship sits low on the screen there)
     this.drawNear(s, dt, ctx);
     this.drawRecap(s, dt);
+    this.drawChoose(s);
     this.fed = this.fed.filter((f) => {
       f.t += dt;
       if (f.t > 1.7 || s.phase !== "system") { f.el.remove(); return false; }
@@ -346,7 +355,7 @@ export class Guide {
     if (box) {
       const w = boxWords(box);
       const free = box.state === "owned" || (box.from !== "trader" && (s.build?.freeLeft ?? 0) > 0);
-      const cost = box.reward ? "Earned by your job" : free ? "Yours to take" : s.ship.scrap >= box.price ? `Hold to buy: ${box.price} scrap` : `Costs ${box.price} scrap, we have ${s.ship.scrap}`;
+      const cost = box.from === "pick" ? "Pick one room: bolt it on and it's ours" : box.reward ? "Earned by your job" : free ? "Yours to take" : s.ship.scrap >= box.price ? `Hold to buy: ${box.price} scrap` : `Costs ${box.price} scrap, we have ${s.ship.scrap}`;
       return `<div class="n">${w.name}</div><div class="w">${w.what}</div><div class="c">${cost}</div>`;
     }
     if (c.action === "pick-up-thing") {
@@ -357,6 +366,17 @@ export class Guide {
   }
 
   // ------------------------------------------------------------------ the recap
+
+  /** The rooms on offer, side by side, until one is bolted on. */
+  private drawChoose(s: GameState) {
+    const picks = s.phase === "build" && (s.build?.t ?? 0) > 0.8 ? s.boxes.filter((b) => b.from === "pick").sort((a, b) => a.id - b.id) : [];
+    this.choose.classList.toggle("on", picks.length > 0);
+    if (!picks.length) return;
+    this.set(this.choose, `<h3>Pick one room</h3>${picks.map((b) => {
+      const w = boxWords(b), n = s.hull.modules.filter((m) => m.kind === b.module).length, who = b.carriedBy !== null ? s.crew[b.carriedBy]?.name : "";
+      return `<div class="o"><i>${who ? `${who} has it` : n ? `We have ${n}` : ""}</i><b>${w.name}</b><span>${w.what}</span></div>`;
+    }).join("")}`);
+  }
 
   private drawRecap(s: GameState, dt: number) {
     const r = s.phase === "build" ? s.build?.recap : undefined;

@@ -31,9 +31,11 @@ import { Gamepads } from "./net/gamepads.ts";
 import { Host } from "./net/host.ts";
 import { addCrew, newGame, setControl, startRun, step } from "./sim/index.ts";
 import { end } from "./sim/flow.ts";
+import { attachModule } from "./sim/hull.ts";
 import { T } from "./sim/tuning.ts";
 import { NO_INPUT } from "./sim/types.ts";
-import type { BotLevel, Crew, CrewSpec, GameState, Input } from "./sim/types.ts";
+import type { SceneKind } from "./view/intro.ts";
+import type { BotLevel, Crew, CrewSpec, GameState, Input, ModuleKind } from "./sim/types.ts";
 import { actionWords } from "./ui/words.ts";
 import { CAST, castOf } from "./view/cast.ts";
 import { Guide } from "./view/guide.ts";
@@ -61,12 +63,17 @@ const speed = Math.max(0.1, Math.min(8, num("speed", 1)));
 let s: GameState;
 /** What's on before the flight: the title scene, choosing characters, then the story (once a page
  *  load). The rules stand still while one is up. null = the game itself. */
-let screen: "title" | "select" | "story" | null = null;
+let screen: "title" | "select" | "story" | "scene" | null = null;
 let select: Select | null = null;
 let intro: Intro | null = null;
 let guide: Guide | null = null;
 let toldStory = params.get("intro") === "0";
+/** The story's scenes this page has shown (those in mid-run play once a sitting) and this run's. */
+const seen = new Set<SceneKind>();
+let ended = false;
 const staged = autoBots > 0 || params.has("at"); // bots-only runs and reviews go straight in
+/** Scenes along the way and at the end (docs/story.md): off for bots-only runs and reviews. */
+const scenes = (params.get("scenes") ?? (staged ? "0" : "1")) !== "0";
 let team: Team;
 /** Crew drawn as crew robots: filler bots and the stand-ins of a ?bots= run. */
 const robots = new Set<number>();
@@ -150,7 +157,7 @@ function sayOf(crew: number): string {
 function holdOf(crew: number) {
   const c = s.crew[crew];
   if (!c) return 0;
-  if (screen === "title" || screen === "story") return intro!.held;
+  if (screen && screen !== "select") return intro!.held;
   if (s.phase === "lobby") return 0;
   if (s.phase === "won" || s.phase === "lost") return againHold / 1.5;
   if (c.buying !== null) return s.boxes.find((b) => b.id === c.buying)?.buy ?? 0;
@@ -217,6 +224,7 @@ function tick() {
   if (fastForward) return;
   audio.frame(s, T.dt);
   view.onEvents(s, s.events);
+  if (scenes) watchStory();
   guide?.onEvents(s, s.events);
   for (const e of s.events) {
     if (e.type === "hit" || e.type === "shieldBlock") host.buzzAll("hit");
@@ -252,6 +260,21 @@ function setOff() {
   startRun(s);
   view.settle();
 }
+/** Plays one of the story's scenes over the paused game, then carries on. */
+function playScene(kind: SceneKind, then: () => void = () => undefined) {
+  screen = "scene";
+  seen.add(kind);
+  intro!.play(kind, s, () => { screen = null; then(); });
+}
+/** Is it time for a scene? (docs/story.md has the list.) */
+function watchStory() {
+  const b = s.phase === "build" && s.phaseTime > 1.2 ? s.build : null;
+  if (b?.kind === "port" && !seen.has("port")) playScene("port");
+  else if (b && b.kind !== "port" && s.log.stopsCleared >= 4 && !seen.has("dream")) playScene("dream");
+  else if (s.phase === "system" && s.stop?.system === "boss" && s.stop.t > 0.8 && !seen.has("moth")) playScene("moth");
+  else if (!ended && s.phase === "won" && s.phaseTime > 3.4) { ended = true; playScene("home"); }
+  else if (!ended && s.phase === "lost" && s.phaseTime > 3.6) { ended = true; playScene("lost"); }
+}
 function screenTick(inputs: readonly Input[]) {
   audio.frame(s, T.dt); // (the lobby's music and the ship's hum)
   if (screen === "select") { if (select!.tick(s, inputs, T.dt)) { if (toldStory) setOff(); else openScreen("story"); } }
@@ -276,6 +299,14 @@ const SKIPS: Record<string, SkipTarget> = {
   stop: "system1", shop: "break", // the old names
 };
 
+/** `&rooms=gunBay,lounge,...`: bolt these on first (reviews of a grown ship). */
+function addRooms(list: string) {
+  for (const k of list.split(",").filter(Boolean)) {
+    const a = s.hull.attach.find((x) => x.ok && (x.side === "stern") === (k === "engine"));
+    if (a) attachModule(s, a.id, k as ModuleKind, seed + a.id * 7 + s.hull.modules.length, s.hull.modules.length % 3);
+  }
+}
+
 function jumpTo(at: string) {
   fastForward = true;
   if (s.phase === "lobby") startRun(s);
@@ -284,6 +315,7 @@ function jumpTo(at: string) {
   const where = SKIPS[at];
   if (where) {
     skipTo(s, where, seed);
+    addRooms(params.get("rooms") ?? "");
     keepAlive();
     // In a system, a few seconds in (so things are going on); in a build break, the boxes are down.
     play(where === "moth" ? 4 : where.startsWith("system") || where === "boss" ? 6 : 2.5);
@@ -458,6 +490,8 @@ async function start() {
     crop(x?: number, y?: number, w?: number) { crop = x === undefined ? undefined : [x, y ?? 0, w ?? 640]; fit(); view.update(s, 0); render(); },
     restart(sd?: number) { if (sd !== undefined) seed = sd; newRun(); },
     /** Open the title, the character select or the story by hand. */
+    /** Play one of the story's scenes by hand. */
+    scene(kind: SceneKind) { playScene(kind); view.update(s, T.dt); render(); },
     screen(to: typeof screen) { openScreen(to); view.update(s, T.dt); render(); },
     key(code: string, down = true) { dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code })); },
     /** Where a WORLD FRAME point is on the stage (px). */

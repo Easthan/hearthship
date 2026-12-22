@@ -13,20 +13,21 @@
 //
 // While someone carries a module box, every attach point that takes its kind shows outside the hull
 // (green arrow = it fits; red with a small icon = why not: engines go at the stern on the spine,
-// rooms in mirrored pairs on the sides) and a ghost of the room sits where it would go, with its
-// twin's ghost across the ship (a side room bolts on as a pair; red where `placeTile.ok` says no).
+// rooms on either side) and a ghost of the room sits where it would go (red where `placeTile.ok`
+// says no).
 // When one bolts on, the room slides in from outside, clamps bite, sparks run along the seam, and
-// the hull joins up (`boltOn`; a pair slides in together, one clunk). A round hull is drawn as a
-// real egg round its plan; stacked engine rooms each carry their own nacelles.
+// the hull joins up (`boltOn`). A round hull is drawn as a
+// portholed tub; stacked engine rooms each carry their own nacelles.
 import * as THREE from "three";
 import { glow, lit, mesh, onLayer1, PAL, shade, toon, toonGradient } from "../../three/kit";
 import {
-  CORE_TILE, GRID_H, GRID_W, GRID_X0, GRID_Y0, HELM_SEAT, LINE_TILES, PAD_TILES, TILE, WALL_SPOTS, idx, tileCenter, tileKind,
+  CORE_TILE, GRID_H, GRID_W, GRID_X0, GRID_Y0, HELM_SEAT, LINE_TILES, PAD_TILES, TILE, WALL_SPOTS, idx, tileAt, tileCenter, tileKind,
 } from "../sim/grid.ts";
 import { T } from "../sim/tuning.ts";
 import { fitsKind } from "../sim/hull.ts";
 import type { AttachPoint, GameState, HullStyle, ModuleKind, PowerKind, ShipModule } from "../sim/types.ts";
 import { MISC, THING_ICONS } from "../ui/icons.ts";
+import { MODULE_WORDS, ROOM_NAMES } from "../ui/words.ts";
 import { Beckon } from "./beckon";
 import { P, POWER_HEX, X, Z, additive, clamp, damp, noise1, picture, smooth, svgTexture } from "./common";
 import { wordSprite } from "./fx";
@@ -36,6 +37,9 @@ export const WALL_H = 0.36;
 /** The cabin's bulkhead: a low wall round the deck with an inner face you can see (darker, in the
  *  interior's paint) under a trim cap, standing on the hull shell. */
 const RIM_H = 0.64, RIM_W = 15;
+/** The walls between rooms, and the tall back walls (the ones that face the camera, so they hide
+ *  nothing: they carry each room's name, its windows and pipes, and leave the floor clear). */
+const INNER_H = 0.74, BACK_H = 1.28;
 /** Where things sit on the floor (the plates' top). */
 export const FLOOR_Y = 0.06;
 
@@ -140,7 +144,7 @@ function roundShape<Q extends THREE.Path = THREE.Shape>(pts: [number, number][],
     const ra = Math.min(r, la / 2.05), rb = Math.min(r, lb / 2.05);
     const p0 = [p[0] + ((a[0] - p[0]) / la) * ra, p[1] + ((a[1] - p[1]) / la) * ra];
     const p1 = [p[0] + ((b[0] - p[0]) / lb) * rb, p[1] + ((b[1] - p[1]) / lb) * rb];
-    // (A point on an already smooth curve, an egg's, barely turns: a plain line keeps it light.)
+    // (A point on an already smooth curve barely turns: a plain line keeps it light.)
     const turn = Math.abs((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) / (la * lb);
     if (turn < 0.2) { if (i === 0) path.moveTo(X(p[0]), -Z(p[1])); else path.lineTo(X(p[0]), -Z(p[1])); return; }
     if (i === 0) path.moveTo(X(p0[0]), -Z(p0[1])); else path.lineTo(X(p0[0]), -Z(p0[1]));
@@ -210,7 +214,7 @@ function disposeTree(o: THREE.Object3D) {
 // ------------------------------------------------------------------ the view
 
 interface Engine { flame: THREE.Group; x: number; y: number; r: number; side: boolean }
-interface Bolt { mod: ShipModule; t: number; piece: THREE.Group | null; clamps: THREE.Group | null; landed: boolean; quiet: boolean }
+interface Bolt { mod: ShipModule; t: number; piece: THREE.Group | null; clamps: THREE.Group | null; landed: boolean }
 
 export class ShipView {
   /** Pivot at the ship's center (a gentle bank as it slides). */
@@ -220,6 +224,14 @@ export class ShipView {
   /** The rebuilt part (hull, floor, fixed things, dressing). */
   private built = new THREE.Group();
   private key = "";
+  /** The tall back walls, a panel per tile (one steps aside for a gun or hatch mounted there). */
+  private backs: { o: THREE.Object3D; tx: number; ty: number }[] = [];
+  /** Sliding doors: two leaves that part when someone's near. */
+  private doors: { l: THREE.Object3D; r: THREE.Object3D; x: number; y: number; ux: number; uy: number; k: number }[] = [];
+  /** The rooms' names: shown in breaks and scenes, gone in flight (too small to read, so only clutter). */
+  private signs: THREE.MeshBasicMaterial[] = [];
+  /** Each room's shade: an empty room is dimmer, so the lit ones are where people are. */
+  private rooms: { tiles: Set<number>; m: THREE.MeshBasicMaterial }[] = [];
   private spots: { m: THREE.Mesh; tx: number; ty: number }[] = [];
   private spotMat = new THREE.MeshBasicMaterial({ color: 0xffe2a0, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending });
   private lineGlow = new THREE.MeshBasicMaterial({ color: 0x5fd8e8, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
@@ -268,7 +280,7 @@ export class ShipView {
   /** The hull's colors this run (for the bolting piece). */
   private look: { hull: number; trim: number; accent: number; belly: number; floor: number } = { hull: PAL.hull, trim: PAL.trim, accent: PAL.hazard, belly: PAL.hullDark, floor: PAL.floor };
   /** Called when a module lands (sparks along the seam, a shake): door points (layout px). */
-  onBolt: (pts: { x: number; y: number }[], color: number, quiet: boolean) => void = () => undefined;
+  onBolt: (pts: { x: number; y: number }[], color: number) => void = () => undefined;
   /** The build camera's framing (layout px): the ship, plus any room ghost a crew member holds
    *  out at an attach point (so a stern or side room being placed never hangs off screen). */
   frame = { x0: 600, y0: 200, x1: 1160, y1: 900 };
@@ -283,8 +295,6 @@ export class ShipView {
   private lastVel = { x: 0, y: 0 };
   /** The hull's outer silhouette (layout px, clockwise), as built: for effects along the hull. */
   silhouette: [number, number][] = [];
-  /** A round hull's egg (its middle, and where its stern curve is at a given x), or null. */
-  private egg: Egg | null = null;
   /** The engine fuel tank on the stern: its fill (scaled 0..1 along x) and its lamp. */
   private fuelFill: THREE.Mesh | null = null;
   private fuelMat = new THREE.MeshBasicMaterial({ color: 0xffb04a });
@@ -321,6 +331,10 @@ export class ShipView {
     disposeTree(this.built);
     this.built.clear();
     this.spots = [];
+    this.backs = [];
+    this.doors = [];
+    this.rooms = [];
+    this.signs = [];
     this.blinkers = [];
     this.mastLamps = [];
     this.engines = [];
@@ -343,7 +357,8 @@ export class ShipView {
     const st = STYLES[style];
     const r = rng(seed ^ 0x51ed);
     const pick = <V>(a: V[]) => a[Math.floor(r() * a.length)];
-    const hullC = mix(pick(st.hull), 0xffffff, (r() - 0.5) * 0.12), trimC = pick(st.trim), accC = pick(st.accent);
+    // (Faded: she was left lying about for years.)
+    const hullC = mix(mix(pick(st.hull), 0xffffff, (r() - 0.5) * 0.12), 0x86796a, 0.2), trimC = pick(st.trim), accC = pick(st.accent);
     this.look = { hull: hullC, trim: trimC, accent: accC, belly: st.belly, floor: st.floor };
     const hullMat = toon(hullC), trimMat = toon(trimC), accMat = toon(accC), bellyMat = toon(st.belly);
 
@@ -366,23 +381,15 @@ export class ShipView {
     // crisp cabin wall round the deck with a trim lip, the deck
     let hullPts = silhouette(outline(solid));
     const floorPts = outline(floorNoDoor);
-    // A round hull is a real egg: a smooth egg shell round its plan (the rooms bolted on stand
-    // out of it), wider than the deck where the curve wants it; the bounds grow to match.
-    this.egg = null;
-    if (style === "round" && s) {
-      const egg = eggHull(solid, floorish, s.hull.modules.filter((m) => !hiddenMod(m)));
-      if (egg) {
-        hullPts = egg.pts;
-        this.egg = egg;
-        let ex0 = 1e9, ey0 = 1e9, ex1 = -1e9, ey1 = -1e9;
-        for (const [px, py] of hullPts) { ex0 = Math.min(ex0, px); ex1 = Math.max(ex1, px); ey0 = Math.min(ey0, py); ey1 = Math.max(ey1, py); }
-        Object.assign(SHIP_BOX, { x0: ex0, y0: ey0, x1: ex1, y1: ey1, cx: (ex0 + ex1) / 2, cy: (ey0 + ey1) / 2, w: ex1 - ex0, h: ey1 - ey0, nose: { x: egg.cx, y: ey0 } });
-      }
-    }
     this.silhouette = hullPts;
     if (hullPts.length < 3 || floorPts.length < 3) return;
     const roundR = style === "round" ? 48 : style === "barge" ? 14 : style === "dart" ? 34 : style === "winged" ? 30 : 22;
     g.add(slab(roundShape(grow(hullPts, 14), roundR + 4), 0.36, bellyMat, -0.46, 0.05));
+    // The keel: the hull goes on down below the deck, narrowing, so she's a ship with a body under
+    // her and not a tray.
+    g.add(slab(roundShape(grow(hullPts, 2), roundR), 0.5, toon(shade(hullC, 0.72)), -1.0, 0.05));
+    g.add(slab(roundShape(grow(hullPts, 6), roundR), 0.08, trimMat, -0.98, 0.02));
+    g.add(slab(roundShape(grow(hullPts, -16), roundR), 0.55, toon(shade(st.belly, 0.8)), -1.55, 0.05));
     // The shell: a rounded hull (a fat bevel all round its outer edge, so it reads as a curved
     // skin catching the light, not a flat tray).
     const BEV = 0.18, bevPx = BEV * 50;
@@ -431,23 +438,13 @@ export class ShipView {
       // kind's colour says what room it is.
       const kindC = L.clad[Math.floor(mr() * L.clad.length)];
       const clad = toon(shade(hullC, 0.94 + mr() * 0.06));
-      const fl = mix(mix(L.floor[Math.floor(mr() * L.floor.length)], mix(st.floor, hullC, 0.12), 0.55), 0xffffff, (mr() - 0.5) * 0.06);
+      const fl = mix(mix(L.floor[Math.floor(mr() * L.floor.length)], mix(st.floor, hullC, 0.12), 0.2), 0xffffff, (mr() - 0.5) * 0.06);
       for (let ty = m.ty; ty < m.ty + m.h; ty++) for (let tx = m.tx; tx < m.tx + m.w; tx++) {
         if (kindAt(tx, ty) !== "wall") continue;
         const ring = tx === m.tx || ty === m.ty || tx === m.tx + m.w - 1 || ty === m.ty + m.h - 1;
         if (!ring) continue;
         const ax = GRID_X0 + tx * TILE, ay = GRID_Y0 + ty * TILE;
         if (solidN(tx, ty) >= 3) g.add(plate(ax + 3, ay + 3, ax + TILE - 3, ay + TILE - 3, 0.02, clad, WALL_H + 0.004));
-      }
-      // The bolt seam where it meets the hull: a dark joint with studs.
-      for (const d of m.door) {
-        const c = tileCenter(d.tx, d.ty), horiz = m.side === "stern";
-        const sx = horiz ? 0 : (m.side === "right" ? 1 : -1) * (TILE / 2 + 1), sy = horiz ? TILE / 2 + 1 : 0;
-        g.add(plate(c.x + sx - (horiz ? TILE / 2 : 2), c.y + sy - (horiz ? 2 : TILE / 2), c.x + sx + (horiz ? TILE / 2 : 2), c.y + sy + (horiz ? 2 : TILE / 2), 0.03, seamMat, WALL_H + 0.002));
-        for (const k of [-1, 1]) {
-          const bx = c.x + sx + (horiz ? k * 16 : 0), by = c.y + sy + (horiz ? 0 : k * 16);
-          g.add(mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.05, 8), toon(PAL.hazard), X(bx), WALL_H + 0.03, Z(by)));
-        }
       }
       for (const t of m.tiles) modFloor.set(idx(t.tx, t.ty), [toon(fl), toon(shade(fl, 0.93))]);
       this.dressModule(g, m, mr, clad, toon(kindC));
@@ -456,7 +453,19 @@ export class ShipView {
     // ---- the deck: long plates laid like bricks (module rooms in their own colors), a few lit
     // strips along the cabin wall, the pad, the power line as a real conduit
     const deckC = mix(st.floor, hullC, 0.12);
-    const deckMats = [toon(deckC), toon(shade(deckC, 0.95)), toon(shade(deckC, 1.04))];
+    const three = (c: number) => [toon(c), toon(shade(c, 0.95)), toon(shade(c, 1.04))];
+    const deckMats = three(deckC);
+    // The ship's own rooms, each with its own floor: cool plates on the bridge, warm boards round
+    // the fire, bare steel in the hold.
+    for (const rm of s?.hull.rooms ?? []) if (rm.module < 0) {
+      const c = rm.kind === "bridge" ? mix(deckC, 0x3c4c62, 0.55) : rm.kind === "hearth" ? mix(deckC, 0x9a6a44, 0.5) : mix(deckC, 0x5c615e, 0.6);
+      const ms = three(c);
+      for (const q of rm.tiles) modFloor.set(idx(q.tx, q.ty), ms);
+    } else {
+      // (A bolted-on room's doorway wears its room's floor.)
+      const m = s!.hull.modules.find((x) => x.id === rm.module), ms = m && modFloor.get(idx(m.tiles[0].tx, m.tiles[0].ty));
+      if (ms) for (const q of rm.tiles) modFloor.set(idx(q.tx, q.ty), ms);
+    }
     const used = new Set<number>();
     for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) {
       if (kindAt(tx, ty) !== "floor" || used.has(idx(tx, ty))) continue;
@@ -499,6 +508,8 @@ export class ShipView {
       this.padGlow.position.copy(P((px0 + px1) / 2, py0 + TILE / 2, 0.3));
       g.add(this.padGlow);
     }
+    if (s) this.buildRooms(g, s, floorNoDoor, hidden, { wallC, trimC, accC, hullC });
+    if (s) this.scruff(g, s, hullC);
     // The power line: dark plates with a glowing conduit and a socket ring per tile.
     const lineMat = toon(PAL.metalDark);
     for (const t of LINE_TILES) {
@@ -568,6 +579,179 @@ export class ShipView {
       right: { x: GRID_X0 + (rx + 1) * TILE - 4, y: SHIP_BOX.cy },
     };
     for (const t of Object.values(this.thrusters)) g.add(mesh(new THREE.CylinderGeometry(0.1, 0.13, 0.16, 10), toon(PAL.metalDark), X(t.x), WALL_H * 0.6, Z(t.y)));
+  }
+
+  /** What makes it rooms: the walls between them, their doors, the tall back walls with each room's
+   *  name and fittings, and a shade over the empty ones. */
+  private buildRooms(g: THREE.Group, s: GameState, floor: Pred, hidden: Set<number>, c: { wallC: number; trimC: number; accC: number; hullC: number }) {
+    const r = rng(s.hull.seed ^ 0x700f);
+    const wall = toon(c.wallC), inner = toon(shade(c.wallC, 1.08)), trim = toon(c.trimC), dark = toon(shade(c.trimC, 0.7));
+    const shown = (tx: number, ty: number) => !hidden.has(idx(tx, ty)) && floor(tx, ty);
+    // ---- walls between rooms: runs of tile edges, joined up
+    const TH = 5;
+    const edges = s.hull.walls.map((w) => ({ tx: (w >> 1) % GRID_W, ty: Math.floor((w >> 1) / GRID_W), below: (w & 1) === 1 }))
+      .filter((e) => shown(e.tx, e.ty) && shown(e.tx + (e.below ? 0 : 1), e.ty + (e.below ? 1 : 0)));
+    const has = new Set(edges.map((e) => `${e.tx},${e.ty},${e.below}`));
+    const post = (x: number, y: number, h: number, w = 7) => {
+      g.add(plate(x - w, y - w, x + w, y + w, h, trim, 0));
+      g.add(plate(x - w - 1.5, y - w - 1.5, x + w + 1.5, y + w + 1.5, 0.05, dark, h));
+    };
+    for (const e of edges) {
+      const at = (k: number) => (e.below ? `${e.tx + k},${e.ty},true` : `${e.tx},${e.ty + k},false`);
+      if (has.has(at(-1))) continue;
+      let n = 1;
+      while (has.has(at(n))) n++;
+      const x0 = GRID_X0 + (e.below ? e.tx : e.tx + 1) * TILE, y0 = GRID_Y0 + (e.below ? e.ty + 1 : e.ty) * TILE;
+      const x1 = e.below ? x0 + n * TILE : x0, y1 = e.below ? y0 : y0 + n * TILE;
+      const ox = e.below ? 0 : TH, oy = e.below ? TH : 0;
+      g.add(plate(x0 - ox, y0 - oy, x1 + ox, y1 + oy, INNER_H, inner, 0));
+      g.add(plate(x0 - ox - (e.below ? 0 : 2), y0 - oy - (e.below ? 2 : 0), x1 + ox + (e.below ? 0 : 2), y1 + oy + (e.below ? 2 : 0), 0.06, trim, INNER_H));
+      // A skirting along its foot and a rib at every tile, so it reads as plate, not card.
+      g.add(plate(x0 - ox * 1.35, y0 - oy * 1.35, x1 + ox * 1.35, y1 + oy * 1.35, 0.16, dark, 0));
+      for (let k = 1; k < n; k++) { const px = e.below ? x0 + k * TILE : x0, py = e.below ? y0 : y0 + k * TILE; g.add(plate(px - (e.below ? 2 : TH + 1), py - (e.below ? TH + 1 : 2), px + (e.below ? 2 : TH + 1), py + (e.below ? TH + 1 : 2), INNER_H, dark, 0)); }
+    }
+    // ---- each room: its doorway, its name, its shade
+    const signAt = new Map<number, string>();
+    for (const rm of s.hull.rooms) {
+      if (rm.tiles.some((q) => hidden.has(idx(q.tx, q.ty)))) continue;
+      if (rm.doors.length) {
+        const d0 = rm.doors[0], across = d0.dy !== 0;
+        const cs = rm.doors.map((d) => tileCenter(d.tx, d.ty));
+        const ex = d0.dx * TILE / 2, ey = d0.dy * TILE / 2;
+        const lo = across ? Math.min(...cs.map((q) => q.x)) - TILE / 2 : Math.min(...cs.map((q) => q.y)) - TILE / 2;
+        const hi = across ? Math.max(...cs.map((q) => q.x)) + TILE / 2 : Math.max(...cs.map((q) => q.y)) + TILE / 2;
+        const px = (k: number) => (across ? k : cs[0].x + ex), py = (k: number) => (across ? cs[0].y + ey : k);
+        for (const k of [lo, hi]) post(px(k), py(k), INNER_H + 0.2);
+        // The sill: a trim strip with a lit line down it.
+        const sx0 = px(lo), sy0 = py(lo), sx1 = px(hi), sy1 = py(hi);
+        g.add(plate(sx0 - (across ? 0 : 8), sy0 - (across ? 8 : 0), sx1 + (across ? 0 : 8), sy1 + (across ? 8 : 0), 0.014, dark, FLOOR_Y));
+        const line = onLayer1(new THREE.Mesh(new THREE.BoxGeometry(across ? (sx1 - sx0 - 16) / 50 : 0.05, 0.01, across ? 0.05 : (sy1 - sy0 - 16) / 50), additive(mix(c.accC, 0xfff2d0, 0.5), 0.55)));
+        line.position.copy(P((sx0 + sx1) / 2, (sy0 + sy1) / 2, FLOOR_Y + 0.025));
+        g.add(line);
+        // A single doorway has sliding doors.
+        if (rm.doors.length === 1) {
+          const leaf = (sgn: number) => {
+            const o = new THREE.Group(), L = TILE / 2 / 50;
+            const b = mesh(new THREE.BoxGeometry(across ? L : 0.1, INNER_H - 0.06, across ? 0.1 : L), toon(mix(c.accC, c.wallC, 0.45)), across ? sgn * L / 2 : 0, (INNER_H - 0.06) / 2 + FLOOR_Y, across ? 0 : sgn * L / 2);
+            const w = mesh(new THREE.BoxGeometry(across ? L * 0.5 : 0.12, 0.16, across ? 0.12 : L * 0.5), lit(0xffe2a0), across ? sgn * L / 2 : 0, INNER_H * 0.62, across ? 0 : sgn * L / 2);
+            w.castShadow = false;
+            o.add(b, w);
+            o.position.copy(P((sx0 + sx1) / 2, (sy0 + sy1) / 2, 0));
+            g.add(o);
+            return o;
+          };
+          this.doors.push({ l: leaf(-1), r: leaf(1), x: (sx0 + sx1) / 2, y: (sy0 + sy1) / 2, ux: across ? 1 : 0, uy: across ? 0 : 1, k: 0 });
+        }
+      }
+      // The name goes on the back wall: the widest clear run of the room's top row, left of a door.
+      const top = Math.min(...rm.tiles.map((q) => q.ty)), row = rm.tiles.filter((q) => q.ty === top).map((q) => q.tx).sort((a, b) => a - b);
+      const doorX = new Set(rm.doors.filter((d) => d.dy < 0).map((d) => d.tx));
+      const free = row.filter((tx) => !doorX.has(tx) && !s.things.some((t) => t.tx === tx && t.ty === top - 1));
+      const name = rm.module < 0 ? ROOM_NAMES[rm.kind as keyof typeof ROOM_NAMES] : MODULE_WORDS[rm.kind as ModuleKind].name;
+      if (free.length && rm.kind !== "bridge") {
+        const mod = rm.module >= 0, high = (x: number) => tileKind(x, top - 1) === "wall";
+        // (Over two tiles of the same height where there are any, so no corner cuts the name off.)
+        const pair = free.find((x) => free.includes(x + 1) && high(x) === high(x + 1));
+        const tx = mod && row.length >= 3 && free.includes(row[1]) ? row[1] : pair ?? free[0];
+        const two = !(mod && row.length >= 3) && pair !== undefined;
+        this.sign(g, name, GRID_X0 + (tx + (two ? 1 : 0.5)) * TILE, GRID_Y0 + top * TILE, tileKind(tx, top - 1) === "wall", c.accC);
+        signAt.set(idx(tx, top), name);
+      }
+      const geo = new THREE.BufferGeometry(), pos: number[] = [];
+      for (const q of rm.tiles) {
+        const ax = X(GRID_X0 + q.tx * TILE), az = Z(GRID_Y0 + q.ty * TILE), w = TILE / 50;
+        pos.push(ax, 0, az, ax, 0, az + w, ax + w, 0, az, ax + w, 0, az, ax, 0, az + w, ax + w, 0, az + w);
+      }
+      geo.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      const m = new THREE.MeshBasicMaterial({ color: 0x0a0a18, transparent: true, opacity: 0, depthWrite: false });
+      const sh = onLayer1(new THREE.Mesh(geo, m));
+      sh.position.y = FLOOR_Y + 0.03;
+      sh.renderOrder = 1;
+      g.add(sh);
+      this.rooms.push({ tiles: new Set(rm.tiles.map((q) => idx(q.tx, q.ty))), m });
+    }
+    // ---- the back walls: tall panels along every floor edge that faces the camera from the top
+    const glassM = lit(mix(0xffe0a0, 0xbfe6f0, r() * 0.8));
+    for (let ty = 1; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) {
+      if (!shown(tx, ty) || tileKind(tx, ty - 1) !== "wall") continue;
+      const o = new THREE.Group(), ax = GRID_X0 + tx * TILE, ay = GRID_Y0 + ty * TILE;
+      const endL = !(shown(tx - 1, ty) && tileKind(tx - 1, ty - 1) === "wall"), endR = !(shown(tx + 1, ty) && tileKind(tx + 1, ty - 1) === "wall");
+      const x0 = ax - (endL ? RIM_W : 0), x1 = ax + TILE + (endR ? RIM_W : 0);
+      o.add(plate(x0, ay - RIM_W, x1, ay, BACK_H, wall, 0));
+      o.add(plate(x0 - (endL ? 2 : 0), ay - RIM_W - 3, x1 + (endR ? 2 : 0), ay + 2, 0.06, trim, BACK_H));
+      o.add(plate(x0, ay - 1, x1, ay + 1.6, 0.18, dark, 0));
+      const named = [...signAt.keys()].some((k) => Math.floor(k / GRID_W) === ty && Math.abs((k % GRID_W) - tx) <= 1);
+      const pickN = r();
+      if (!named && pickN < 0.38) { // a porthole
+        const fr = mesh(new THREE.TorusGeometry(0.21, 0.045, 8, 22), trim, X(ax + TILE / 2), 0.78, Z(ay) + 0.03);
+        const gl = mesh(new THREE.CircleGeometry(0.2, 22), glassM, X(ax + TILE / 2), 0.78, Z(ay) + 0.035);
+        fr.castShadow = gl.castShadow = false;
+        o.add(fr, gl);
+      } else if (pickN > 0.7) { // a pipe and its bracket
+        const pp = mesh(new THREE.CylinderGeometry(0.05, 0.05, (x1 - x0) / 50, 10), toon(PAL.metal), X((x0 + x1) / 2), 0.36, Z(ay) + 0.07);
+        pp.rotation.z = Math.PI / 2;
+        o.add(pp, plate(ax + TILE / 2 - 4, ay, ax + TILE / 2 + 4, ay + 7, 0.16, dark, 0.28));
+      }
+      g.add(o);
+      this.backs.push({ o, tx, ty: ty - 1 });
+    }
+  }
+
+  /** Years of make-do on the old first room: odd plates screwed over the hull and the floor, and
+   *  crossed tape over the worst crack. (The rooms you add are in better shape.) */
+  private scruff(g: THREE.Group, s: GameState, hullC: number) {
+    const r = rng(s.hull.seed ^ 0x5c3f), home = s.hull.rooms[0].tiles;
+    const odd = [0x9a5a3a, 0x6f7f82, 0xa88a4a, 0x5f6f56, mix(hullC, 0x30282a, 0.45)];
+    const bit = (x: number, y: number, w: number, d: number, h: number, base: number, c: number, turn: number) => {
+      const p = new THREE.Group();
+      p.add(mesh(new THREE.BoxGeometry(w / 50, h, d / 50), toon(c), 0, h / 2, 0));
+      for (const sx of [-1, 1]) for (const sz of [-1, 1]) p.add(mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.03, 8), toon(0x2c2830), sx * (w / 100 - 0.09), h + 0.01, sz * (d / 100 - 0.09)));
+      p.position.copy(P(x, y, base));
+      p.rotation.y = turn;
+      g.add(p);
+    };
+    const x0 = Math.min(...home.map((t) => t.tx)) - 1, x1 = Math.max(...home.map((t) => t.tx)) + 1, y0 = Math.min(...home.map((t) => t.ty)) - 1, y1 = Math.max(...home.map((t) => t.ty)) + 1;
+    // On the hull, all round (not where a room has been bolted on, or a gun or hatch sits).
+    for (let ty = y0; ty <= y1; ty++) for (const tx of [x0, x1]) {
+      if (r() > 0.42 || tileKind(tx, ty) !== "wall" || s.things.some((t) => Math.abs(t.tx - tx) + Math.abs(t.ty - ty) < 2)) { r(); continue; }
+      const c = tileCenter(tx, ty);
+      bit(c.x + (tx === x0 ? -6 : 6), c.y, 30 + r() * 10, 34 + r() * 22, 0.05, WALL_H, odd[Math.floor(r() * odd.length)], (r() - 0.5) * 0.22);
+    }
+    // On the floor: a few plates that don't match.
+    const bare = home.filter((t) => tileKind(t.tx, t.ty) === "floor");
+    for (let i = 0; i < 4 && bare.length; i++) {
+      const c = tileCenter(bare[Math.floor(r() * bare.length)].tx, bare[Math.floor(r() * bare.length)].ty);
+      bit(c.x, c.y, 40 + r() * 8, 40 + r() * 8, 0.02, FLOOR_Y, odd[Math.floor(r() * odd.length)], (r() - 0.5) * 0.12);
+    }
+    const c = tileCenter(x0 + 1 + Math.floor(r() * 2), y1 - 1);
+    for (const a of [0.7, -0.75]) {
+      const tape = mesh(new THREE.BoxGeometry(0.8, 0.012, 0.13), toon(0xe0c050), 0, 0, 0);
+      tape.position.copy(P(c.x, c.y, FLOOR_Y + 0.02 + (a > 0 ? 0.008 : 0)));
+      tape.rotation.y = a;
+      g.add(tape);
+    }
+  }
+
+  /** A room's name, painted on a small enamel plate on its back wall. */
+  private sign(g: THREE.Group, name: string, x: number, y: number, tall: boolean, acc: number) {
+    const cv = document.createElement("canvas"), k = cv.getContext("2d")!;
+    const font = "600 76px Fredoka, sans-serif";
+    k.font = font;
+    cv.width = Math.ceil(k.measureText(name).width) + 56; cv.height = 108;
+    k.font = font; k.textAlign = "center"; k.textBaseline = "middle";
+    k.fillStyle = "#1a1722"; k.beginPath(); k.roundRect(2, 2, cv.width - 4, 104, 20); k.fill();
+    k.strokeStyle = `#${mix(acc, 0xf6ecd2, 0.5).toString(16).padStart(6, "0")}`; k.lineWidth = 7; k.beginPath(); k.roundRect(9, 9, cv.width - 18, 90, 15); k.stroke();
+    k.fillStyle = "#f6ecd2"; k.fillText(name, cv.width / 2, 58);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 8;
+    const h = 0.56, m = new THREE.Mesh(new THREE.PlaneGeometry(h * cv.width / cv.height, h), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+    onLayer1(m);
+    m.position.copy(P(x, y, tall ? 0.96 : INNER_H + 0.2));
+    m.position.z += tall ? 0.34 : 0.36;
+    m.rotation.x = -0.45;
+    m.renderOrder = 3;
+    this.signs.push(m.material as THREE.MeshBasicMaterial);
+    g.add(m);
   }
 
   /** The fixed things: the helm console with its screens, yoke and jump drive; the Core; the lever. */
@@ -657,19 +841,17 @@ export class ShipView {
     const sternMods = engineMods.filter((m) => m.side === "stern");
     const mount = toon(shade(this.look.trim, 1.1)), noz = toon(shade(PAL.metalDark, 0.8));
     // A row of n nacelles across [x0, x1] on the stern edge y (shrunk a little on a narrow edge).
-    // (On an egg the hull's own nacelles sit on its stern curve, not inside the shell.)
-    const egg = this.egg;
-    const row = (x0: number, x1: number, y: number, n: number, r: number, bigMiddle: boolean, hullEdge = true) => {
+    const row = (x0: number, x1: number, y: number, n: number, r: number, bigMiddle: boolean) => {
       const room = n > 1 ? (x1 - x0 + 40) / (n - 1) / 50 : 9;
       const fit = Math.min(1, room / (r * 2 * 1.45 + 0.08));
       for (let i = 0; i < n; i++) {
         const x = n === 1 ? (x0 + x1) / 2 : x0 + ((x1 - x0) * i) / (n - 1);
         const big = bigMiddle && n === 3 && i === 1;
-        this.addEngine(g, x, hullEdge && egg ? Math.max(y, egg.sternAt(x) - 10) : y, big ? r * 1.5 : r * fit, mount, noz, false);
+        this.addEngine(g, x, y, big ? r * 1.5 : r * fit, mount, noz, false);
       }
     };
     if (!sternMods.length) {
-      row(span0, span1, sternY, st.engines, st.engineR, st === STYLES.round);
+      row(span0, span1, sternY, Math.min(st.engines, s && s.hull.width < 7 ? 1 : 2), st.engineR, st === STYLES.round);
     } else {
       // The hull's own stern edge (the base hull's bottom row, the engine rooms left out): its
       // nacelles go on the stretches either side of the first engine room.
@@ -697,7 +879,7 @@ export class ShipView {
           const x = side < 0 ? rx0 : rx1;
           for (let y = GRID_Y0 + (m.ty + 1) * TILE + 6; y < ry1 - 18; y += 15) g.add(plate(Math.min(x, x + side * 16), y - 3, Math.max(x, x + side * 16), y + 3, 0.26, mount, 0.04));
         }
-        if (i === stack.length - 1) row(rx0 + 30, rx1 - 30, ry1, Math.max(2, Math.min(3, wide.length ? 3 : st.engines)), st.engineR, false, false);
+        if (i === stack.length - 1) row(rx0 + 30, rx1 - 30, ry1, Math.max(2, Math.min(3, wide.length ? 3 : st.engines)), st.engineR, false);
         else for (const side of [-1, 1]) this.addEngine(g, side < 0 ? rx0 - 6 : rx1 + 6, ry1 - 12, st.engineR * 0.9, mount, noz, true);
       });
     }
@@ -943,23 +1125,14 @@ export class ShipView {
       }
       case "round": {
         // A glass dome on the nose, portholes glowing down both sides.
-        const domeY = nose.y + (this.egg ? 44 : 14);
+        const domeY = nose.y + 14;
         const dome = mesh(new THREE.SphereGeometry(0.85, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), toon(PAL.glass, 0x223344), X(nose.x), 0.25, Z(domeY));
-        dome.scale.set(this.egg ? 1.0 : 1.2, 0.8, 0.9);
+        dome.scale.set(1.2, 0.8, 0.9);
         g.add(dome);
         const domeRing = mesh(new THREE.TorusGeometry(0.9, 0.08, 8, 28), m.trimMat, X(nose.x), 0.28, Z(domeY)).rotateX(Math.PI / 2);
-        if (this.egg) domeRing.scale.x = 0.84;
         g.add(domeRing);
-        if (this.egg) {
-          // An egg: one pinstripe in the trim colour following the curve of the shell all round
-          // (no pontoons: nothing breaks the line), and a glowing ring light at the tail.
-          const sil = this.silhouette;
-          const band = roundShape(grow(sil, -16), 40);
-          band.holes.push(roundShape(grow(sil, -22), 40, new THREE.Path()));
-          g.add(slab(band, 0.012, m.trimMat, WALL_H + 0.004));
-        }
         // Round pontoons along both flanks, banded, with a glowing ring light at each end.
-        for (const sd of (this.egg ? [] : [-1, 1]) as (-1 | 1)[]) {
+        for (const sd of [-1, 1] as const) {
           const f = flank(sd);
           if (!f || f.b - f.a < 3) continue;
           const y0 = rowY(f.a) + 40, y1 = rowY(f.b) + TILE - 40, x = f.x + sd * 30;
@@ -1030,12 +1203,14 @@ export class ShipView {
         const widest = Math.max(...own.map((rw) => rw.r - rw.l));
         const wingRows = own.filter((rw) => rw.r - rw.l === widest);
         if (wingRows.length) {
-          const ty0 = wingRows[0].ty, ty1 = wingRows[wingRows.length - 1].ty;
+          // (Stubby and well aft at the start: they grow with the ship.)
+          const ty0 = wingRows[Math.floor(wingRows.length * 0.4)].ty, ty1 = wingRows[wingRows.length - 1].ty;
           for (const sd of [-1, 1] as const) {
             // The outermost solid edge over those rows (a room bolted on that side pushes it out).
-            const edges = rows.filter((rw) => rw.ty >= ty0 && rw.ty <= ty1).map((rw) => edgeX(rw, sd));
-            const ex = sd < 0 ? Math.min(...edges) : Math.max(...edges), ya = rowY(ty0), yb = rowY(ty1) + TILE;
-            const span = 150 + r() * 60;
+            const near = rows.filter((rw) => rw.ty >= ty0 && rw.ty <= ty1), edges = near.map((rw) => edgeX(rw, sd));
+            const ex = sd < 0 ? Math.min(...edges) : Math.max(...edges), at = near.filter((_, i) => Math.abs(edges[i] - ex) < 1);
+            const ya = rowY(at[0].ty), yb = rowY(at[at.length - 1].ty) + TILE;
+            const span = 56 + r() * 20 + Math.min(6, mods.length) * 18;
             const tip: [number, number] = [ex + sd * span, yb + 40];
             g.add(flat([[ex - sd * 6, ya + 10], [ex + sd * span * 0.75, ya + 60], tip, [ex + sd * span * 0.9, yb + 70], [ex - sd * 6, yb]], 0.16, m.hullMat, 0.18));
             g.add(flat([[ex + sd * span * 0.75, ya + 60], tip, [tip[0] - sd * 18, tip[1] + 4], [ex + sd * span * 0.7, ya + 74]], 0.17, m.trimMat, 0.19));
@@ -1216,16 +1391,13 @@ export class ShipView {
       const ar = grp.getObjectByName("arrow");
       if (ar) ar.position.y = 0.02 + Math.abs(Math.sin(t * 4)) * 0.15;
     });
-    // Ghosts: the room where it would bolt on, and its mirrored twin across the ship (a side room
-    // bolts on as a pair). Red where it can't go (`placeTile.ok`: blocked, or the wrong kind here).
+    // Ghosts: the room where it would bolt on. Red where it can't go (`placeTile.ok`: blocked, or the wrong kind here).
     const ghostList: { a: AttachPoint; ok: boolean }[] = [];
     for (const c of carrying) {
       const a = c.placeAttach !== null ? s.hull.attach.find((x) => x.id === c.placeAttach) : undefined;
       if (!a) continue;
       const ok = c.placeTile?.ok ?? a.ok;
       ghostList.push({ a, ok });
-      const tw = a.mirror !== undefined && a.mirror >= 0 ? s.hull.attach.find((x) => x.id === a.mirror) : undefined;
-      if (tw) ghostList.push({ a: tw, ok });
     }
     while (this.ghosts.children.length < ghostList.length) {
       const m = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), this.ghostMats.ok);
@@ -1261,10 +1433,7 @@ export class ShipView {
   boltOn(s: GameState, moduleId: number) {
     const mod = s.hull.modules.find((m) => m.id === moduleId);
     if (!mod) return;
-    // A mirrored pair bolts on together: the second of the two is the quiet one (its own sparks,
-    // no second shake or flash on top of the first).
-    const quiet = mod.twin !== undefined && mod.twin >= 0 && this.bolts.some((b) => b.mod.id === mod.twin && b.t < 0.3);
-    this.bolts.push({ mod, t: 0, piece: null, clamps: null, landed: false, quiet });
+    this.bolts.push({ mod, t: 0, piece: null, clamps: null, landed: false });
   }
 
   private makePiece(mod: ShipModule) {
@@ -1314,7 +1483,7 @@ export class ShipView {
         b.landed = true;
         b.clamps = this.clampsFor(mod);
         this.inner.add(b.clamps);
-        this.onBolt(mod.door.map((d) => tileCenter(d.tx, d.ty)), this.look.accent, b.quiet);
+        this.onBolt(mod.door.map((d) => tileCenter(d.tx, d.ty)), this.look.accent);
       }
       if (b.clamps) {
         const ck = clamp((b.t - slide) / 0.15);
@@ -1353,6 +1522,23 @@ export class ShipView {
 
     const ship = s.ship;
     const inSystem = s.phase === "system";
+    // Doors part for whoever's near; empty rooms dim; a back wall steps aside for a gun or hatch.
+    for (const d of this.doors) {
+      const near = s.crew.some((c) => Math.hypot(c.x - d.x, c.y - d.y) < TILE * 1.05) || s.passengers.some((p) => p.mode !== "gone" && Math.hypot(p.x - d.x, p.y - d.y) < TILE * 1.05);
+      d.k = damp(d.k, near ? 1 : 0, near ? 14 : 6, dt);
+      const o = d.k * TILE * 0.46;
+      d.l.position.copy(P(d.x - d.ux * o, d.y - d.uy * o, 0)); d.r.position.copy(P(d.x + d.ux * o, d.y + d.uy * o, 0));
+    }
+    if (this.rooms.length) {
+      const busy = new Set(s.crew.map((c) => { const q = tileAt(c.x, c.y); return idx(q.tx, q.ty); }));
+      for (const rm of this.rooms) {
+        let used = false;
+        for (const q of busy) if (rm.tiles.has(q)) { used = true; break; }
+        rm.m.opacity = damp(rm.m.opacity, used || s.phase === "build" ? 0 : 0.34, 3, dt);
+      }
+    }
+    for (const m of this.signs) m.opacity = damp(m.opacity, s.phase === "system" || s.phase === "jump" ? 0 : 1, 3, dt);
+    for (const b of this.backs) b.o.visible = !wallCarry && !s.things.some((x) => x.tx === b.tx && x.ty === b.ty);
 
     this.spotMat.opacity = damp(this.spotMat.opacity, wallCarry ? 0.55 + Math.sin(t * 5) * 0.2 : 0, 6, dt);
     for (const sp of this.spots) sp.m.visible = !s.things.some((x) => x.tx === sp.tx && x.ty === sp.ty);
@@ -1542,7 +1728,7 @@ class Flame {
 }
 
 /** The ship's fire, standing in an iron bowl of coals. */
-class Hearth {
+export class Hearth {
   root = new THREE.Group();
   private fire = new THREE.Group();
   private bands = [1, 0.66, 0.36].map((k, i) => new Flame(new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }), k, i * 0.02));
@@ -1564,6 +1750,8 @@ class Hearth {
       this.root.add(lump);
     }
   }
+  /** How far it leans back (it does on deck, seen from above; seen from the side it stands). */
+  set lean(a: number) { this.fire.rotation.x = a; }
   /** Something reached it: it leaps, flushed for a moment with what it ate. */
   eat(k: number, color: number) { this.gulp = Math.min(1.2, Math.max(this.gulp, k * 0.6) + k * 0.4); this.food.setHex(color); }
   /** Returns how strongly it burns (0..1.3), for the light round it. */
@@ -1586,130 +1774,6 @@ class Hearth {
 const TMP = new THREE.Color();
 
 const slideEnd = 2.2;
-
-// ------------------------------------------------------------------ the egg (round hulls)
-
-interface Egg { pts: [number, number][]; cx: number; sternAt: (x: number) => number }
-
-/**
- * A round hull's real egg: the smallest smooth egg (a rounder stern, a narrower, longer nose,
- * widest a little behind the middle) round the hull's own plan, with any rooms bolted on standing
- * out of it (the two traced as one outline). Layout px, clockwise on screen like `outline`.
- */
-function eggHull(solid: Pred, floorish: Pred, mods: ShipModule[]): Egg | null {
-  // The hull's own tiles: solid, not inside a bolted-on room (its shared wall line is the hull's).
-  const roomTile = (tx: number, ty: number) => mods.some((m) => tx >= m.tx && tx < m.tx + m.w && ty >= m.ty && ty < m.ty + m.h
-    && !(m.side === "stern" ? ty === m.ty : m.side === "left" ? tx === m.tx + m.w - 1 : tx === m.tx));
-  const corners: [number, number][] = [];
-  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-  // (It only has to hold the deck and the wall round it: each floor tile's corners pushed out by
-  // most of a wall's width, so the shell hugs the cabin and guns and hatches sit on it.)
-  const M = 34;
-  for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) {
-    if (!floorish(tx, ty) || roomTile(tx, ty)) continue;
-    const ax = GRID_X0 + tx * TILE - M, ay = GRID_Y0 + ty * TILE - M, bx = ax + TILE + 2 * M, by = ay + TILE + 2 * M;
-    corners.push([ax, ay], [bx, ay], [ax, by], [bx, by]);
-    x0 = Math.min(x0, ax); x1 = Math.max(x1, bx); y0 = Math.min(y0, ay); y1 = Math.max(y1, by);
-  }
-  if (!corners.length) return null;
-  const cx = (x0 + x1) / 2, H = y1 - y0;
-  // Half-width at y: an ellipse either side of the widest row, the nose half pinched toward its tip.
-  const shape = (y: number, yT: number, yW: number, yB: number) => {
-    const k = y < yW ? (y - yW) / (yW - yT) : (y - yW) / (yB - yW);
-    if (Math.abs(k) >= 1) return 0;
-    return Math.sqrt(1 - k * k) * (k < 0 ? 1 + 0.14 * k : 1);
-  };
-  let best: { yT: number; yW: number; yB: number; Wm: number; cost: number } | null = null;
-  for (let pt = 0.04; pt <= 0.3; pt += 0.02) for (let pb = 0.03; pb <= 0.22; pb += 0.02) for (const fw of [0.52, 0.56, 0.6]) {
-    const yT = y0 - pt * H, yB = y1 + pb * H, yW = yT + fw * (yB - yT);
-    let Wm = 0;
-    for (const [px, py] of corners) Wm = Math.max(Wm, (Math.abs(px - cx) + 3) / Math.max(1e-3, shape(py, yT, yW, yB)));
-    // The tightest egg, not much wider than the plan (an egg, not a ball).
-    const cost = Wm * (yB - yT) * (Wm > (x1 - x0) * 0.68 ? 1.6 : 1);
-    if (!best || cost < best.cost) best = { yT, yW, yB, Wm, cost };
-  }
-  if (!best) return null;
-  const { yT, yW, yB, Wm } = best;
-  const half = (y: number) => Wm * shape(y, yT, yW, yB);
-  // The egg alone: down the right side from the tip, back up the left.
-  const N = 48, eggPts: [number, number][] = [];
-  const ys = Array.from({ length: N + 1 }, (_, i) => yT + (yB - yT) * (1 - Math.cos((i / N) * Math.PI)) / 2);
-  for (const y of ys) eggPts.push([cx + half(y), y]);
-  for (let i = ys.length - 2; i > 0; i--) eggPts.push([cx - half(ys[i]), ys[i]]);
-  const sternAt = (x: number) => {
-    const d = Math.abs(x - cx) / Wm;
-    return d >= 1 ? yW : yW + Math.sqrt(1 - d * d) * (yB - yW);
-  };
-  const egg: Egg = { pts: eggPts.filter((p, i) => i === 0 || Math.hypot(p[0] - eggPts[i - 1][0], p[1] - eggPts[i - 1][1]) > 1), cx, sternAt };
-  const rooms = mods.length ? (tx: number, ty: number) => solid(tx, ty) && roomTile(tx, ty) : null;
-  if (!rooms) return egg;
-  // With rooms bolted on: trace the egg and the rooms together on a fine grid, then simplify.
-  const C = 2, W = Math.ceil((GRID_W * TILE) / C), Hh = Math.ceil((GRID_H * TILE + 200) / C), oy = GRID_Y0 - 100;
-  const roomAt = new Uint8Array(GRID_W * GRID_H);
-  for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) roomAt[ty * GRID_W + tx] = rooms(tx, ty) ? 1 : 0;
-  const mask = new Uint8Array(W * Hh);
-  for (let j = 0; j < Hh; j++) {
-    const y = oy + (j + 0.5) * C, hw = y > yT && y < yB ? half(y) : -1, ty = Math.floor((y - GRID_Y0) / TILE);
-    for (let i = 0; i < W; i++) {
-      const x = GRID_X0 + (i + 0.5) * C, tx = Math.floor((x - GRID_X0) / TILE);
-      mask[j * W + i] = Math.abs(x - cx) < hw || (ty >= 0 && ty < GRID_H && tx < GRID_W && roomAt[ty * GRID_W + tx] === 1) ? 1 : 0;
-    }
-  }
-  const inside = (i: number, j: number) => i >= 0 && j >= 0 && i < W && j < Hh && mask[j * W + i] === 1;
-  const key = (x: number, y: number) => y * (W + 2) + x;
-  const next = new Map<number, [number, number]>();
-  for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
-    if (!inside(i, j)) continue;
-    if (!inside(i, j - 1)) next.set(key(i, j), [i + 1, j]);
-    if (!inside(i + 1, j)) next.set(key(i + 1, j), [i + 1, j + 1]);
-    if (!inside(i, j + 1)) next.set(key(i + 1, j + 1), [i, j + 1]);
-    if (!inside(i - 1, j)) next.set(key(i, j + 1), [i, j]);
-  }
-  let start = -1;
-  for (const k of next.keys()) if (start < 0 || k < start) start = k;
-  const raw: [number, number][] = [];
-  let cur = start, guard = 0;
-  do {
-    const nx = next.get(cur);
-    if (!nx) break;
-    const ci = cur % (W + 2), cj = Math.floor(cur / (W + 2));
-    raw.push([GRID_X0 + ci * C, oy + cj * C]);
-    cur = key(nx[0], nx[1]);
-  } while (cur !== start && ++guard < 200000);
-  const pts = soften(simplify(raw, 2.6), 7);
-  return pts.length >= 3 ? { ...egg, pts } : egg;
-}
-
-/** Cut every corner of a closed loop by at most `cut` px (one Chaikin pass, capped): the trace's
- *  little stair steps melt into the curve, a room's corners only lose a sliver. */
-function soften(pts: [number, number][], cut: number): [number, number][] {
-  const out: [number, number][] = [];
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i], b = pts[(i + 1) % pts.length];
-    const L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, k = Math.min(0.25, cut / L);
-    out.push([a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k], [b[0] - (b[0] - a[0]) * k, b[1] - (b[1] - a[1]) * k]);
-  }
-  return out.filter((p, i) => Math.hypot(p[0] - out[(i + 1) % out.length][0], p[1] - out[(i + 1) % out.length][1]) > 0.5);
-}
-
-/** Douglas-Peucker on a closed loop (px). */
-function simplify(pts: [number, number][], tol: number): [number, number][] {
-  if (pts.length < 8) return pts;
-  const rdp = (a: number, b: number, out: [number, number][]) => {
-    const [ax, ay] = pts[a], [bx, by] = pts[b % pts.length];
-    const L = Math.hypot(bx - ax, by - ay) || 1;
-    let far = -1, fd = 0;
-    for (let i = a + 1; i < b; i++) {
-      const d = Math.abs((bx - ax) * (ay - pts[i][1]) - (ax - pts[i][0]) * (by - ay)) / L;
-      if (d > fd) { fd = d; far = i; }
-    }
-    if (far >= 0 && fd > tol) { rdp(a, far, out); rdp(far, b, out); } else out.push(pts[a]);
-  };
-  const out: [number, number][] = [];
-  const mid = Math.floor(pts.length / 2);
-  rdp(0, mid, out); rdp(mid, pts.length, out);
-  return out;
-}
 
 /** A rectangle frame (px) as a flat ring geometry, w meters wide. */
 function frameGeo(x0: number, y0: number, x1: number, y1: number, w: number) {

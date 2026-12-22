@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 
 const ui = await import(new URL("../../mockups/src/game/ui/icons.ts", import.meta.url).href);
 const PC = "#C0102A"; // a placeholder for the crew color, swapped at runtime
-const ACCESSORIES = ["antenna", "scarf", "beanie", "propeller", "sprout", "bow", "headphones", "goggles"];
+const ACCESSORIES = ["scarf", "goggles", "headphones", "beanie", "cap", "glasses", "band", "none"];
 
 // Plain ones by accessory (older TVs), and each character with their own head as "head/accessory".
 const { CAST } = await import(new URL("../../mockups/src/game/view/cast.ts", import.meta.url).href);

@@ -6,7 +6,7 @@
 // - BUTTON_ICONS are line icons for the phone's big round button, in the convention of
 //   src/three/icons.ts (viewBox -60..60, about +-34; the CSS sets fill:none, stroke and width,
 //   and elements with class="f" are filled).
-// - portraitSvg draws a crew member (a gumdrop in their color) with an accessory, or as a robot.
+// - portraitSvg draws a crew member (head and shoulders, in their suit color), or as a robot.
 
 import type { ButtonIcon, PowerKind, StopKind } from "../sim/types.ts";
 import type { PartId } from "../sim/parts.ts";
@@ -853,101 +853,81 @@ export const BIOME_ICONS: Record<"dustbelt" | "icefield" | "glowreef" | "emberdr
 
 // ------------------------------------------------------------------ crew portraits
 
-export type Accessory = "antenna" | "scarf" | "beanie" | "propeller" | "sprout" | "bow" | "headphones" | "goggles";
+const S = `stroke="${INK}"`;
+/** One small thing each crew member wears, and nothing more. */
+export type Accessory = "scarf" | "goggles" | "headphones" | "beanie" | "cap" | "glasses" | "band" | "none";
+/** Their hair. Each character has their own, so it also says who they are (view/cast.ts). */
+export type Hair = "crop" | "buns" | "curls" | "beard" | "bob" | "tail" | "swoop" | "braid";
+/** Hair and skin colors, by hair. Shared by the 3D figures and the flat portraits. */
+export const HAIR_LOOK: Record<Hair, { hair: string; skin: string }> = {
+  crop: { hair: "#6a3a22", skin: "#f0c09a" },
+  buns: { hair: "#1f1a22", skin: "#e2a878" },
+  curls: { hair: "#2c1c1a", skin: "#7a4a30" },
+  beard: { hair: "#a8512a", skin: "#eab08c" },
+  bob: { hair: "#22242e", skin: "#f0caa0" },
+  tail: { hair: "#e2b050", skin: "#f4c8a4" },
+  swoop: { hair: "#3a2620", skin: "#b07848" },
+  braid: { hair: "#4a2430", skin: "#8e5a38" },
+};
+export const ACC_COLOR: Record<Accessory, string> = {
+  scarf: "#f6ecd2", goggles: "#e0a040", headphones: "#ff7a5c", beanie: "#e9c25a", cap: "#f0e6d0", glasses: "#2a2430", band: "#f2f0e4", none: "#f6ecd2",
+};
 
-const S = `stroke="${INK}" stroke-linejoin="round" stroke-linecap="round"`;
-
-function accessory(acc: Accessory): string {
-  switch (acc) {
-    case "antenna":
-      return `<path d="M0 -44 V-60" fill="none" stroke="${INK}" stroke-width="8" stroke-linecap="round"/>` +
-        `<path d="M0 -44 V-60" fill="none" stroke="#ffd27a" stroke-width="3.5" stroke-linecap="round"/>` +
-        `<circle cy="-66" r="7" fill="#ffd27a" ${S} stroke-width="3"/>`;
-    case "beanie":
-      return `<path d="M-26 -30 C-24 -56 24 -56 26 -30 Z" fill="${PAPER}" ${S} stroke-width="3.5"/>` +
-        `<circle cy="-52" r="7" fill="${PAPER}" ${S} stroke-width="3"/>`;
-    case "scarf":
-      return `<path d="M-36 4 C-12 14 12 14 36 4 L36 14 C12 24 -12 24 -36 14 Z" fill="${PAPER}" ${S} stroke-width="3"/>` +
-        `<path d="M18 14 L24 36 L12 36 Z" fill="${PAPER}" ${S} stroke-width="3"/>`;
-    case "propeller":
-      return `<path d="M-26 -30 C-24 -56 24 -56 26 -30 Z" fill="${RED}" ${S} stroke-width="3.5"/>` +
-        `<path d="M-9 -48 C-12 -40 -13 -34 -13 -30.5 H13 C13 -34 12 -40 9 -48 Z" fill="${YEL}" ${S} stroke-width="3"/>` +
-        `<path d="M0 -50 V-58" ${S} stroke-width="4"/>` +
-        `<ellipse cx="-12" cy="-60" rx="12" ry="4" fill="${SKY}" ${S} stroke-width="3"/>` +
-        `<ellipse cx="12" cy="-60" rx="12" ry="4" fill="${SKY}" ${S} stroke-width="3"/>` +
-        `<circle cy="-60" r="4" fill="${YEL}" ${S} stroke-width="3"/>`;
-    case "sprout":
-      return `<path d="M0 -44 C0 -52 2 -56 0 -60" fill="none" stroke="${INK}" stroke-width="8" stroke-linecap="round"/>` +
-        `<path d="M0 -44 C0 -52 2 -56 0 -60" fill="none" stroke="#5fae4a" stroke-width="3.5" stroke-linecap="round"/>` +
-        `<path d="M0 -58 C-6 -70 -20 -70 -24 -62 C-16 -56 -6 -56 0 -58 Z" fill="#7ccf5a" ${S} stroke-width="3"/>` +
-        `<path d="M0 -60 C6 -74 20 -76 24 -68 C16 -60 6 -58 0 -60 Z" fill="#7ccf5a" ${S} stroke-width="3"/>`;
-    case "bow":
-      return `<g transform="translate(-20 -38) rotate(-20)">` +
-        `<path d="M0 0 C-8 -13 -22 -13 -22 0 C-22 13 -8 13 0 0 Z" fill="${PINK}" ${S} stroke-width="3"/>` +
-        `<path d="M0 0 C8 -13 22 -13 22 0 C22 13 8 13 0 0 Z" fill="${PINK}" ${S} stroke-width="3"/>` +
-        `<circle r="5" fill="${PINK}" ${S} stroke-width="3"/></g>`;
-    case "headphones":
-      return `<path d="M-36 -16 C-38 -60 38 -60 36 -16" fill="none" stroke="${INK}" stroke-width="12" stroke-linecap="round"/>` +
-        `<path d="M-36 -16 C-38 -60 38 -60 36 -16" fill="none" stroke="#5a5f6e" stroke-width="5" stroke-linecap="round"/>` +
-        `<rect x="-48" y="-28" width="15" height="26" rx="6" fill="${PINK}" ${S} stroke-width="3.5"/>` +
-        `<rect x="33" y="-28" width="15" height="26" rx="6" fill="${PINK}" ${S} stroke-width="3.5"/>`;
-    case "goggles":
-      return `<path d="M-38 -32 C-20 -40 20 -40 38 -32" fill="none" stroke="${INK}" stroke-width="11" stroke-linecap="round"/>` +
-        `<path d="M-38 -32 C-20 -40 20 -40 38 -32" fill="none" stroke="#8a5a3a" stroke-width="5" stroke-linecap="round"/>` +
-        `<circle cx="-12" cy="-37" r="10" fill="${GLOW}" stroke="${BRASS}" stroke-width="4"/>` +
-        `<circle cx="12" cy="-37" r="10" fill="${GLOW}" stroke="${BRASS}" stroke-width="4"/>` +
-        `<circle cx="-12" cy="-37" r="12" fill="none" ${S} stroke-width="2.5"/><circle cx="12" cy="-37" r="12" fill="none" ${S} stroke-width="2.5"/>` +
-        `<circle cx="-15" cy="-40" r="2.5" fill="#fff"/><circle cx="9" cy="-40" r="2.5" fill="#fff"/>`;
-  }
-}
-
-/** A crew member's portrait: a gumdrop in their color, with their accessory. Robots get
- *  glowing square eyes, a metal antenna with a red bulb and two rivets. */
-/** What a character's head is like (view/cast.ts). "round" is the plain gumdrop. */
-export type Head = "round" | "cat" | "bunny" | "bear" | "mouse" | "frog" | "horns" | "fin";
-
-/** The bits of a head that show behind the body (ears, horns, a fin), in the suit color. */
-function headBits(head: Head, color: string): string {
-  const inner = `fill="#f6ecd2" opacity=".55"`;
-  const two = (one: string) => `${one}<g transform="scale(-1 1)">${one}</g>`;
-  switch (head) {
-    case "cat": return two(`<path d="M-37 -18 L-41 -58 L-8 -42 Z" fill="${color}" ${S} stroke-width="4"/><path d="M-32 -28 L-35 -47 L-19 -38 Z" ${inner}/>`);
-    case "bunny": return two(`<path d="M-24 -32 C-40 -58 -36 -84 -24 -84 C-12 -84 -8 -60 -8 -38 Z" fill="${color}" ${S} stroke-width="4"/><path d="M-21 -42 C-29 -60 -28 -74 -23 -74 C-17 -74 -15 -58 -15 -44 Z" ${inner}/>`);
-    case "bear": return two(`<circle cx="-29" cy="-38" r="15" fill="${color}" ${S} stroke-width="4"/><circle cx="-29" cy="-38" r="7" ${inner}/>`);
-    case "mouse": return two(`<circle cx="-37" cy="-40" r="21" fill="${color}" ${S} stroke-width="4"/><circle cx="-37" cy="-40" r="12" ${inner}/>`);
-    case "frog": return two(`<circle cx="-22" cy="-42" r="15" fill="${color}" ${S} stroke-width="4"/>`);
-    case "horns": return two(`<path d="M-24 -34 C-42 -38 -50 -54 -42 -68 C-38 -56 -28 -50 -12 -44 Z" fill="#e8dcc0" ${S} stroke-width="4"/>`);
-    case "fin": return `<path d="M-16 -38 C-10 -66 6 -76 22 -74 C14 -62 16 -48 18 -36 Z" fill="${color}" ${S} stroke-width="4"/>` +
-      two(`<path d="M-38 -2 L-58 -14 L-54 6 Z" fill="${color}" ${S} stroke-width="3.5"/>`);
-    default: return "";
-  }
-}
-
-export function portraitSvg(color: string, acc: Accessory, robot = false, head: Head = "round"): string {
-  const body = `<ellipse cy="50" rx="38" ry="7" fill="rgba(0,0,0,.4)"/>` +
-    `<path d="M-40 44 C-46 10 -36 -40 0 -46 C36 -40 46 10 40 44 Z" fill="${color}" ${S} stroke-width="4"/>` +
-    `<circle cx="-44" cy="16" r="9" fill="${color}" ${S} stroke-width="3.5"/><circle cx="44" cy="16" r="9" fill="${color}" ${S} stroke-width="3.5"/>`;
+/** A character's flat picture: head and shoulders, in their suit color. Robots get a pale helmet
+ *  with a dark visor and two lit eyes. */
+export function portraitSvg(color: string, acc: Accessory, robot = false, head: Hair = "crop"): string {
+  const L = HAIR_LOOK[head] ?? HAIR_LOOK.crop, H = L.hair, K = L.skin, A = ACC_COLOR[acc] ?? PAPER;
+  const p = (d: string, fill: string, w = 3.5) => `<path d="${d}" fill="${fill}" ${S} stroke-width="${w}" stroke-linejoin="round"/>`;
+  const c = (x: number, y: number, r: number, fill: string, w = 3.5) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" ${S} stroke-width="${w}"/>`;
+  const two = (f: (s: number) => string) => f(-1) + f(1);
+  // Behind the head: hair that hangs down, buns, a tail.
+  const back: Partial<Record<Hair, string>> = {
+    buns: two((s) => c(s * 25, -56, 14, H)),
+    curls: [[-32, -30], [32, -30], [-34, -10], [34, -10], [-22, -50], [22, -50], [0, -58]].map(([x, y]) => c(x, y, 17, H)).join(""),
+    bob: p("M-34 -30 C-38 0 -36 10 -30 14 H30 C36 10 38 0 34 -30 Z", H),
+    tail: p("M12 -52 C44 -66 58 -34 46 6 C42 14 34 10 36 0 C38 -20 30 -34 12 -38 Z", H),
+    braid: p("M24 -20 C40 -4 42 16 36 40 C34 48 26 46 26 38 C28 20 22 6 14 0 Z", H) + `<path d="M36 6 L27 12 M39 20 L27 26 M37 34 L27 38" ${S} stroke-width="2.5" fill="none"/>`,
+  };
+  const body = p("M-46 60 C-46 30 -30 20 -12 17 H12 C30 20 46 30 46 60 Z", color, 4) +
+    `<path d="M0 26 V58" stroke="${PAPER}" stroke-width="5" stroke-linecap="round" opacity=".85"/>` +
+    `<path d="M-27 60 V44 M27 60 V44" fill="none" ${S} stroke-width="3"/>` +
+    p("M-9 4 H9 V20 C4 25 -4 25 -9 20 Z", robot ? "#7d8794" : K, 3) + p("M-19 19 C-12 14 12 14 19 19 L15 28 C6 23 -6 23 -15 28 Z", PAPER, 3);
   let face: string;
-  let extra = "";
   if (robot) {
-    face = `<rect x="-17" y="-21" width="12" height="13" rx="3.5" fill="${GLOW}" ${S} stroke-width="3"/>` +
-      `<rect x="5" y="-21" width="12" height="13" rx="3.5" fill="${GLOW}" ${S} stroke-width="3"/>` +
-      `<rect x="-14.5" y="-18.5" width="3" height="3" rx="1" fill="#fff"/><rect x="7.5" y="-18.5" width="3" height="3" rx="1" fill="#fff"/>` +
-      `<circle cx="-24" cy="24" r="3.5" fill="${METAL}" ${S} stroke-width="2.5"/><circle cx="24" cy="24" r="3.5" fill="${METAL}" ${S} stroke-width="2.5"/>`;
-    // The antenna goes on top unless a hat or plant is up there; then it comes out of the side.
-    const side = acc === "beanie" || acc === "propeller" || acc === "sprout";
-    const [d, bx, by] = side ? ["M-26 -34 L-36 -54", -38, -58] as const : ["M0 -44 V-60", 0, -64] as const;
-    extra = `<path d="${d}" fill="none" stroke="${INK}" stroke-width="8" stroke-linecap="round"/>` +
-      `<path d="${d}" fill="none" stroke="${METAL}" stroke-width="3.5" stroke-linecap="round"/>` +
-      `<circle cx="${bx}" cy="${by}" r="7" fill="#ff4a4a" ${S} stroke-width="3"/>` +
-      `<circle cx="${bx - 2.5}" cy="${by - 2.5}" r="2" fill="#fff"/>`;
+    face = two((s) => `<rect x="${s * 33 - 5}" y="-30" width="10" height="18" rx="4" fill="#5a6270" ${S} stroke-width="3"/>`) +
+      p("M-31 -20 C-31 -58 31 -58 31 -20 C31 2 18 10 0 10 C-18 10 -31 2 -31 -20 Z", "#dfe5ea", 4) +
+      p("M-28 -34 C-20 -56 20 -56 28 -34 C12 -41 -12 -41 -28 -34 Z", color, 3) +
+      p("M-26 -24 C-12 -30 12 -30 26 -24 C27 -10 20 -4 0 -4 C-20 -4 -27 -10 -26 -24 Z", "#1a1d24", 3) +
+      two((s) => `<ellipse cx="${s * 11}" cy="-16" rx="4.5" ry="7" fill="${GLOW}"/>`);
   } else {
-    // (A frog's eyes sit up on top of its head.)
-    if (head === "frog") face = `<circle cx="-22" cy="-44" r="9" fill="#fff8e8" ${S} stroke-width="2.5"/><circle cx="22" cy="-44" r="9" fill="#fff8e8" ${S} stroke-width="2.5"/>` +
-      `<circle cx="-21" cy="-43" r="4.5" fill="${INK}"/><circle cx="21" cy="-43" r="4.5" fill="${INK}"/><path d="M-13 -10 Q0 0 13 -10" fill="none" stroke="${INK}" stroke-width="3.5" stroke-linecap="round"/>`;
-    else face = `<ellipse cx="-11" cy="-14" rx="5" ry="7" fill="${INK}"/><ellipse cx="11" cy="-14" rx="5" ry="7" fill="${INK}"/>` +
-      `<circle cx="-12.5" cy="-17" r="1.8" fill="#fff"/><circle cx="9.5" cy="-17" r="1.8" fill="#fff"/>`;
+    const front: Record<Hair, string> = {
+      crop: p("M-32 -20 C-36 -42 -30 -50 -24 -52 L-20 -60 L-10 -56 L-3 -66 L6 -57 L17 -62 L20 -53 C32 -50 36 -38 32 -20 C26 -28 25 -34 20 -38 C8 -32 -12 -34 -20 -38 C-25 -33 -27 -28 -32 -20 Z", H),
+      buns: p("M-32 -18 C-36 -44 -22 -56 0 -56 C22 -56 36 -44 32 -18 C28 -26 22 -36 2 -42 C-18 -36 -28 -28 -32 -18 Z", H),
+      curls: [[-26, -40], [-12, -48], [4, -49], [19, -44], [29, -34]].map(([x, y]) => c(x, y, 12, H)).join(""),
+      beard: p("M-31 -20 C-34 -48 -18 -54 0 -54 C18 -54 34 -48 31 -20 C28 -32 24 -38 16 -40 C4 -43 -8 -42 -18 -39 C-25 -36 -28 -30 -31 -20 Z", H) +
+        p("M-31 -18 C-32 6 -16 20 0 20 C16 20 32 6 31 -18 C28 -6 22 -3 14 -4 C6 -8 -6 -8 -14 -4 C-22 -3 -28 -6 -31 -18 Z", H),
+      bob: p("M-33 -14 C-38 -46 -20 -57 0 -57 C20 -57 38 -46 33 -14 L27 -14 L26 -30 C10 -27 -10 -27 -26 -30 L-27 -14 Z", H),
+      tail: p("M-32 -18 C-35 -46 -18 -56 2 -56 C24 -56 35 -44 32 -18 C29 -28 26 -34 20 -40 C6 -30 -14 -30 -22 -34 C-27 -30 -30 -26 -32 -18 Z", H),
+      swoop: p("M-31 -20 C-34 -40 -30 -48 -22 -50 C-14 -66 18 -72 34 -54 C30 -54 29 -52 31 -46 C34 -38 33 -28 31 -20 C28 -28 27 -34 23 -38 C6 -36 -14 -40 -21 -40 C-27 -34 -29 -28 -31 -20 Z", H),
+      braid: p("M-32 -18 C-36 -46 -20 -56 0 -56 C22 -56 36 -46 32 -18 C30 -26 28 -30 24 -34 C8 -32 -4 -38 -8 -44 C-14 -36 -26 -30 -32 -18 Z", H),
+    };
+    face = two((s) => `<ellipse cx="${s * 31}" cy="-16" rx="5" ry="7" fill="${K}" ${S} stroke-width="3"/>`) +
+      p("M-30 -22 C-30 -56 30 -56 30 -22 C30 0 14 14 0 14 C-14 14 -30 0 -30 -22 Z", K, 4) +
+      front[head] +
+      two((s) => `<ellipse cx="${s * 11}" cy="-17" rx="4" ry="6" fill="${INK}"/><circle cx="${s * 11 - 1.4}" cy="-19.5" r="1.6" fill="#fff"/><path d="M${s * 7} -29 Q${s * 12} -32 ${s * 17} -28" fill="none" stroke="${H}" stroke-width="3" stroke-linecap="round"/><ellipse cx="${s * 19}" cy="-7" rx="4.5" ry="2.6" fill="#e0584a" opacity=".35"/>`) +
+      `<path d="M-2 -10 Q1 -7 3 -10" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round" opacity=".6"/><path d="M-7 -1 Q0 5 7 -1" fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round"/>`;
   }
-  const a = robot && acc === "antenna" ? "" : accessory(acc);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -80 120 140">${headBits(head, color)}${body}${face}${extra}${a}</svg>`;
+  const worn: Record<Accessory, string> = {
+    none: "",
+    scarf: p("M-24 13 C-10 22 10 22 24 13 L25 25 C10 34 -10 34 -25 25 Z", A, 3) + p("M9 27 L14 50 L2 50 L1 29 Z", A, 3),
+    beanie: p("M-32 -34 C-32 -70 32 -70 32 -34 Z", A, 4) + p("M-35 -40 H35 V-29 H-35 Z", "#c99f3c", 3),
+    cap: p("M-32 -36 C-32 -68 32 -68 32 -36 Z", A, 4) + p("M-30 -38 C-12 -44 14 -44 40 -34 C42 -28 36 -27 30 -29 C12 -34 -12 -34 -30 -31 Z", "#8d8474", 3),
+    headphones: `<path d="M-35 -18 C-38 -72 38 -72 35 -18" fill="none" stroke="${INK}" stroke-width="10"/><path d="M-35 -18 C-38 -72 38 -72 35 -18" fill="none" stroke="#4a515e" stroke-width="4"/>` +
+      two((s) => `<rect x="${s * 37 - 7}" y="-29" width="14" height="25" rx="6" fill="${A}" ${S} stroke-width="3"/>`),
+    goggles: `<path d="M-31 -38 C-12 -46 12 -46 31 -38" fill="none" stroke="${INK}" stroke-width="9"/><path d="M-31 -38 C-12 -46 12 -46 31 -38" fill="none" stroke="#6a4a34" stroke-width="4"/>` +
+      two((s) => `<circle cx="${s * 11}" cy="-43" r="9.5" fill="#bfe6ea" stroke="${A}" stroke-width="5"/><circle cx="${s * 11}" cy="-43" r="12" fill="none" ${S} stroke-width="2.5"/>`),
+    glasses: robot ? "" : two((s) => `<circle cx="${s * 11}" cy="-17" r="9.5" fill="#ffffff" fill-opacity=".25" stroke="${A}" stroke-width="3.5"/>`) + `<path d="M-2 -18 H2" stroke="${A}" stroke-width="3.5"/>`,
+    band: p("M-31 -36 C-12 -42 12 -42 31 -36 L32 -28 C12 -34 -12 -34 -32 -28 Z", A, 3),
+  };
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -80 120 140">${robot ? "" : back[head] ?? ""}${body}${face}${worn[acc] ?? ""}</svg>`;
 }

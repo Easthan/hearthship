@@ -24,14 +24,17 @@ export const THING_WORDS: Record<ThingKind, Words> = {
   part: { name: "Part", what: "Goes on the power line above the Hearth." },
 };
 
+/** The rooms the ship starts with. */
+export const ROOM_NAMES = { bridge: "Bridge", hearth: "Hearth", stern: "Hold" } as const;
+
 export const MODULE_WORDS: Record<ModuleKind, Words> = {
-  deck: { name: "Extra deck", what: "More floor to build on." },
-  gunBay: { name: "Gun bay", what: "A room with a gun in it." },
-  hatchBay: { name: "Hatch bay", what: "A room with a hatch in it." },
-  hold: { name: "Cargo hold", what: "A room with a shell crate in it." },
-  lounge: { name: "Lounge", what: "A room with a bunk in it." },
+  deck: { name: "Workshop", what: "The hull gets mended more in every break." },
+  gunBay: { name: "Gun room", what: "Comes with a gun. Guns in here fire faster." },
+  hatchBay: { name: "Airlock", what: "Comes with a hatch. Hatches in here reach further." },
+  hold: { name: "Magazine", what: "Comes with a shell crate. Every gun holds more shells." },
+  lounge: { name: "Bunk room", what: "Comes with a bunk. Everyone you take home pays more." },
   engine: { name: "Engine room", what: "Bolts on at the back. The ship flies faster." },
-  mast: { name: "Lookout", what: "A room with a lamp in it." },
+  mast: { name: "Lookout", what: "Comes with a lamp. You see further ahead." },
 };
 
 /** What's in a box. */

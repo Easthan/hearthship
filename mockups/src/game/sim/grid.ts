@@ -95,10 +95,25 @@ let TOP_Y = 0, BOTTOM_Y = 0;
 export const shipTop = () => TOP_Y;
 export const shipBottom = () => BOTTOM_Y;
 
+/** The walls between rooms run along tile edges, so they take no floor: an edge's code is the tile
+ *  left of it x 2, or the tile above it x 2 + 1. */
+export const edgeCode = (tx: number, ty: number, below: boolean) => idx(tx, ty) * 2 + (below ? 1 : 0);
+const WALLS = new Uint8Array(GRID_W * GRID_H * 2);
+/** Is there a wall between a tile and its neighbor (dx, dy one step across or down)? */
+export function wallAt(tx: number, ty: number, dx: number, dy: number): boolean {
+  const ax = dx < 0 ? tx - 1 : tx, ay = dy < 0 ? ty - 1 : ty;
+  return inGrid(ax, ay) && WALLS[edgeCode(ax, ay, dy !== 0)] === 1;
+}
+/** How near a wall between rooms a crew member's middle may come: slim walls, slim people, and a
+ *  doorway you can walk through without lining up. */
+export const INNER_CLEAR = 13;
+
 /** Load a floor plan (rows of plan characters, GRID_H rows of GRID_W) into this module. */
-export function loadPlan(rows: readonly string[], key: string) {
+export function loadPlan(rows: readonly string[], key: string, walls: readonly number[] = []) {
   if (key === HULL_KEY) return;
   HULL_KEY = key;
+  WALLS.fill(0);
+  for (const w of walls) WALLS[w] = 1;
   FIXED.length = 0; LINE_TILES.length = 0; PAD_TILES.length = 0; WALL_SPOTS.length = 0;
   const lineMain: { tx: number; ty: number }[] = [], lineMod: { tx: number; ty: number; n: number }[] = [];
   for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) {
@@ -134,7 +149,7 @@ export function loadPlan(rows: readonly string[], key: string) {
 }
 
 /** Load the state's floor plan (cheap when it hasn't changed). */
-export function useHull(s: Pick<GameState, "hull">) { loadPlan(s.hull.rows, s.hull.key); }
+export function useHull(s: Pick<GameState, "hull">) { loadPlan(s.hull.rows, s.hull.key, s.hull.walls); }
 
 // ------------------------------------------------------------------ frames
 
@@ -235,7 +250,35 @@ export function walkable(s: GameState, x: number, y: number) {
     const ex = dx === 0 ? 0 : nx, ey = dy === 0 ? 0 : ny;
     if (Math.hypot(ex, ey) < WALL_CLEAR) return false;
   }
+  // ...and off the walls between rooms: this tile's own four edges, and the ends of the ones that
+  // meet its corners (a doorway's posts).
+  const R = INNER_CLEAR;
+  if ((lx > TILE - R && wallAt(tx, ty, 1, 0)) || (lx < R && wallAt(tx, ty, -1, 0)) || (ly > TILE - R && wallAt(tx, ty, 0, 1)) || (ly < R && wallAt(tx, ty, 0, -1))) return false;
+  for (const dx of [-1, 1]) for (const dy of [-1, 1]) {
+    if (Math.hypot(dx < 0 ? lx : TILE - lx, dy < 0 ? ly : TILE - ly) >= R) continue;
+    if (wallAt(tx + dx, ty, 0, dy) || wallAt(tx, ty + dy, dx, 0)) return false;
+  }
   return true;
+}
+
+/** Does going straight from one ship-frame point to another cross a wall between rooms? */
+export function wallBetween(x0: number, y0: number, x1: number, y1: number): boolean {
+  let a = tileAt(x0, y0);
+  const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / 6);
+  for (let k = 1; k <= n; k++) {
+    const b = tileAt(x0 + ((x1 - x0) * k) / n, y0 + ((y1 - y0) * k) / n);
+    if (b.tx === a.tx && b.ty === a.ty) continue;
+    const dx = Math.sign(b.tx - a.tx), dy = Math.sign(b.ty - a.ty);
+    if (dx && dy ? stepWall(a.tx, a.ty, dx, dy) : wallAt(a.tx, a.ty, dx, dy)) return true;
+    a = b;
+  }
+  return false;
+}
+/** Is a step to a neighboring tile (diagonals too) shut off by a wall between rooms? A diagonal
+ *  needs both ways round clear. */
+export function stepWall(tx: number, ty: number, dx: number, dy: number): boolean {
+  if (!dx || !dy) return wallAt(tx, ty, dx, dy);
+  return wallAt(tx, ty, dx, 0) || wallAt(tx, ty, 0, dy) || wallAt(tx + dx, ty, 0, dy) || wallAt(tx, ty + dy, dx, 0);
 }
 
 /** The nearest walkable point to (x, y). */
@@ -267,7 +310,7 @@ export function reachableTiles(blocked: readonly number[], fromX: number, fromY:
     const c = q.pop()!, tx = c % GRID_W, ty = Math.floor(c / GRID_W);
     for (const [dx, dy] of D4) {
       const nx = tx + dx, ny = ty + dy;
-      if (!open(nx, ny) || seen[idx(nx, ny)]) continue;
+      if (!open(nx, ny) || seen[idx(nx, ny)] || wallAt(tx, ty, dx, dy)) continue;
       seen[idx(nx, ny)] = 1;
       q.push(idx(nx, ny));
     }

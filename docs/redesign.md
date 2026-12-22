@@ -145,3 +145,11 @@ Nothing is just handed over any more.
 Title scene -> **pick your character** (everyone, on their own phone or controller) -> a short story with
 the crew you picked (the dream, the dark, the old ship, the fire) -> the ship, with one-time tips as each
 thing first matters. Holding the button skips any of it.
+
+## 22 December: one room, then pick one at every stop
+
+Ethan: start "in a single room, kind of crappy spaceship", grow it with whole rooms, and debate which
+one to take; no strange little corners. So the starting hull is one plain rectangle (5 or 7 tiles wide,
+9 or 11 long, by crew size), rooms bolt on one at a time on a fixed grid, and every break offers two of
+them (three at a port), free, of which one can be kept. Rooms are no longer sold or added in mirrored
+pairs. The story and its scenes are in [story.md](story.md).

@@ -8,7 +8,7 @@
 // controller/src/protocol.ts: change both together. Game controllers on the PC (gamepads.ts)
 // hand the Host the same PadMsg without any network.
 import type { ButtonIcon, ItemKind, Phase } from "../sim/types.ts";
-import type { Accessory, Head } from "../ui/icons.ts";
+import type { Accessory, Hair } from "../ui/icons.ts";
 
 export const PAD_CHANNEL = "hs:gpad";
 export const TV_CHANNEL = "hs:gtv";
@@ -41,7 +41,7 @@ export type TvMsg =
      *  The big button there always acts (steer/burn, fire). Optional: newer TVs only. */
     canLeave?: boolean;
     /** Your character (view/cast.ts): their head and name. Optional: newer TVs only. */
-    head?: Head; name?: string;
+    head?: Hair; name?: string;
     /** The button in words ("Load the gun"), shown under it. "" = nothing to do here. */
     say?: string;
     /** Choosing a character: the stick's left/right changes who you are, up/down your color, and

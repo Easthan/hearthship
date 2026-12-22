@@ -35,8 +35,8 @@ export function stationIcon(name: string, color: string, width: number, scale = 
 }
 
 /** Your crew member: their head and accessory, in your color. */
-export function portrait(color: number, acc: string, head = "round"): string {
-  const svg = PORTRAITS[`${head}/${acc}`] ?? PORTRAITS[acc] ?? PORTRAITS.antenna;
+export function portrait(color: number, acc: string, head = "crop"): string {
+  const svg = PORTRAITS[`${head}/${acc}`] ?? PORTRAITS[acc] ?? PORTRAITS.scarf;
   return svg.split(PORTRAIT_COLOR).join(hex(color));
 }
 

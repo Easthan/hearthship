@@ -4,7 +4,7 @@
 // to a bot until it comes back (design §3.7); the same phone id gets the same crew member back.
 import { buttonIcon } from "../sim/crew.ts";
 import type { GameState, Input } from "../sim/types.ts";
-import type { Accessory, Head } from "../ui/icons.ts";
+import type { Accessory, Hair } from "../ui/icons.ts";
 import { PAD_CHANNEL, TV_CHANNEL } from "./protocol.ts";
 import type { Buzz, PadMsg, TvMsg } from "./protocol.ts";
 
@@ -31,7 +31,7 @@ export interface HostGame {
   /** A phone went quiet (true) or came back (false). */
   dropped(crew: number, gone: boolean): void;
   /** Their character, for the phone's portrait. */
-  look(crew: number): { acc: Accessory; head: Head; name: string };
+  look(crew: number): { acc: Accessory; head: Hair; name: string };
   /** What their button does right now, in words. */
   say(crew: number): string;
   /** In the character select: whether they've said they're ready (null: not in the select). */

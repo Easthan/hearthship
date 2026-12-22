@@ -174,7 +174,7 @@ export class BoxesView {
       show.rotation.y = t * 0.9 + b.id;
       show.position.y = 0.62 + Math.sin(t * 2 + b.id) * 0.05;
       const offered = b.state === "offered";
-      const free = offered && b.from !== "trader" && freeLeft > 0;
+      const free = offered && (b.from === "pick" || (b.from !== "trader" && freeLeft > 0));
       v.ribbon.visible = free && !b.reward;
       if (b.reward && !v.earned) { v.earned = earned(); v.root.add(v.earned); }
       if (v.earned) {

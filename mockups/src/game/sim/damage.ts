@@ -5,12 +5,12 @@
 // - short: knocks a station out until someone holds the button on it.
 // Every repair makes Repair power. Positions are SHIP FRAME.
 
-import { CORE_TILE, GRID_H, GRID_W, NEIGHBORS4, TILE, tileAt, tileCenter, tileOpen, walkable } from "./grid.ts";
+import { CORE_TILE, GRID_H, GRID_W, NEIGHBORS4, TILE, tileAt, tileCenter, tileOpen, walkable, wallBetween } from "./grid.ts";
 import { refreshPowered } from "./build.ts";
 import { addBead } from "./power.ts";
 import { chance, pick, range } from "./rng.ts";
 import { T } from "./tuning.ts";
-import type { Damage, DamageKind, DamageSource, GameState, StationId, Thing, ThingKind } from "./types.ts";
+import type { Damage, DamageKind, DamageSource, GameState, StationId, Thing, ThingKind, Vec } from "./types.ts";
 
 /** Plain hull loss. Steady losses (fires, breaches) are `silent` (no hit event). */
 export function hurt(s: GameState, dmg: number, x: number, y: number, source: DamageSource,
@@ -83,7 +83,7 @@ function floorSpots(s: GameState): { x: number; y: number }[] {
  * Start a fire, breach or short near ship-frame (x, y). `spare`: a chore for idle hands (only at
  * a station nobody is using). Returns the new damage, or null if there's no room for one.
  */
-export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number, spare = false): Damage | null {
+export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number, spare = false, from: Vec | null = null): Damage | null {
   if (!roomForProblem(s)) return null;
   let px: number, py: number, thing: Thing | null = null;
   if (kind === "short") {
@@ -98,7 +98,7 @@ export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number
       // On the edge of its tile, facing the open tile it's used from.
       let bx = thing.x, by = thing.y, bd = Infinity;
       for (const [dx, dy] of NEIGHBORS4) {
-        if (!tileOpen(s, thing.tx + dx, thing.ty + dy)) continue;
+        if (!tileOpen(s, thing.tx + dx, thing.ty + dy) || wallBetween(thing.x, thing.y, tileCenter(thing.tx + dx, 0).x, tileCenter(0, thing.ty + dy).y)) continue;
         const c = tileCenter(thing.tx + dx, thing.ty + dy), d = Math.hypot(c.x - x, c.y - y);
         if (d < bd) { bd = d; bx = (thing.x + c.x) / 2; by = (thing.y + c.y) / 2; }
       }
@@ -107,7 +107,8 @@ export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number
     thing.shorted = true;
     if (thing.kind === "socket") refreshPowered(s);
   } else {
-    const spots = floorSpots(s);
+    // (A fire that spreads stays in its room: walls stop it, an open doorway doesn't.)
+    const spots = floorSpots(s).filter((p) => !from || !wallBetween(from.x, from.y, p.x, p.y));
     if (!spots.length) return null;
     spots.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
     const p = spots[Math.min(spots.length - 1, Math.floor(range(s, 0, Math.min(3, spots.length))))];
@@ -137,7 +138,7 @@ export function updateDamage(s: GameState, dt: number) {
         d.spreadIn = T.fireSpread;
         const drill = s.parts.includes("fireDrill") ? 1.5 : 1;
         if (roomForProblem(s) && chance(s, T.fireSpreadChance * drill)) {
-          const n = spawnDamage(s, "fire", d.x + range(s, -60, 60), d.y + range(s, -60, 60));
+          const n = spawnDamage(s, "fire", d.x + range(s, -60, 60), d.y + range(s, -60, 60), false, d);
           if (n) s.events.push({ type: "fireSpread", id: n.id, x: n.x, y: n.y });
         }
       }

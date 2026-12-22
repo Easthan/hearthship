@@ -220,7 +220,7 @@ export class Hud {
     // ---- end cards
     const over = ph === "won" || ph === "lost";
     // The card waits for the ending to play out (the ship breaking up, or the Moth spiralling away).
-    this.end.classList.toggle("on", over && s.phaseTime > (ph === "lost" ? 4.2 : 3.0));
+    this.end.classList.toggle("on", over && s.phaseTime > (ph === "lost" ? 4.2 : 3.8));
     this.end.classList.toggle("won", ph === "won");
     if (over) this.drawEnd(s, ctx);
     this.fade.style.opacity = ph === "lost" ? String(clamp((s.phaseTime - 2.6) / 1.6) * 0.55) : "0";

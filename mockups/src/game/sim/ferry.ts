@@ -14,6 +14,7 @@
 
 import { makeOffers, putOnPad, thingsOf } from "./build.ts";
 import { GRID_H, GRID_W, HULL_REACH, SHIP_CENTER, TILE, clearOfHull, idx, tileAt, tileCenter, tileKind, tileOpen, toShip, toWorld } from "./grid.ts";
+import { roomsOf } from "./hull.ts";
 import { missionStep } from "./missions.ts";
 import { navStep } from "./nav.ts";
 import { finishPlace, markActive } from "./places.ts";
@@ -184,7 +185,7 @@ export function doHatch(s: GameState, h: Thing, by: number, w: HatchWork) {
       if (!pax) return;
       pax.mode = "gone";
       const bunk = pax.bunk >= 0 ? 1 : 0;
-      const tip = pax.happy ? T.tip + (pax.fed || bunk || pax.aboard < 60 ? 1 : 0) : 0;
+      const tip = pax.happy ? T.tip + (pax.fed || bunk || pax.aboard < 60 ? 1 : 0) + T.bunkTip * roomsOf(s, "lounge") : 0;
       s.ship.scrap += tip;
       s.log.scrapEarned += tip;
       addBead(s, "delivery", by, h.ax, h.ay, pax.happy ? T.happyDropoff : T.value.delivery);

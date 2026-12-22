@@ -1,7 +1,8 @@
 // Placed things and the build break (redesign §1, like PlateUp's night). The ship starts bare:
 // walls, floor, the helm, the Core and its lever. New things arrive as boxes on the delivery pad:
-// the starter kit before system 1, then after each system the reward its mission earned (the one
-// free thing) and a few boxes for sale (hold to buy with scrap), more at the port. Carry a box and tap facing a free tile to place it (a wall
+// the starter kit before system 1, then after each system the reward its mission earned,
+// a choice of rooms (one of them, free: carry any of them about, the first one bolted on is the one)
+// and a few boxes for sale (hold to buy with scrap), more at the port. Carry a box and tap facing a free tile to place it (a wall
 // tile for guns and hatches, the power line for parts). In a build break anything placed can be
 // picked up and moved. The break ends when every person taps Ready.
 //
@@ -12,9 +13,9 @@ import { PARTS, PART_IDS, RARITY_WEIGHT } from "./parts.ts";
 import type { PartId } from "./parts.ts";
 import {
   CORE_TILE, FIXED, GRID_H, GRID_W, HELM_SEAT, LINE_TILES, NEIGHBORS4, PAD_TILES, SHIP_CENTER, TILE, WALL_SPOTS,
-  distToTile, idx, inGrid, nearestWalkable, reachableTiles, tileAt, tileCenter, tileKind, walkable as walkableAt, wallSpot,
+  distToTile, idx, inGrid, nearestWalkable, reachableTiles, tileAt, tileCenter, tileKind, walkable as walkableAt, wallSpot, wallAt, wallBetween,
 } from "./grid.ts";
-import { MODULE_KINDS, attachModule, fitsKind, holdRow, moduleBox, refreshAttach, suggestAttach } from "./hull.ts";
+import { MODULE_KINDS, ROOM_POWERS, roomsOf, attachModule, fitsKind, holdRow, moduleBox, refreshAttach, suggestAttach } from "./hull.ts";
 import { finishPlace } from "./places.ts"; // (these files import each other: never call across at load time)
 import { chance, int, pickWeighted } from "./rng.ts";
 import { newCover } from "./reach.ts";
@@ -91,10 +92,16 @@ export function refreshLayout(s: GameState) {
   if (s.hull) refreshAttach(s);
 }
 
-/** A lit socket boosts the things on the 8 tiles around it. */
+/** Is a gun in a gun room, a hatch in an airlock, a lamp in a lookout? */
+function inOwnRoom(s: GameState, t: Thing) {
+  return !!s.hull && s.hull.modules.some((m) => ROOM_POWERS[m.kind] === t.kind && t.tx >= m.tx && t.tx < m.tx + m.w && t.ty >= m.ty && t.ty < m.ty + m.h);
+}
+
+/** A lit socket boosts the things on the 8 tiles around it (not through a wall); a room built for a
+ *  thing boosts it too. */
 export function refreshPowered(s: GameState) {
   const lit = s.things.filter((t) => t.kind === "socket" && !t.dark && !t.shorted);
-  for (const t of s.things) t.powered = t.kind !== "socket" && lit.some((k) => Math.max(Math.abs(k.tx - t.tx), Math.abs(k.ty - t.ty)) === 1);
+  for (const t of s.things) t.powered = t.kind !== "socket" && (lit.some((k) => Math.max(Math.abs(k.tx - t.tx), Math.abs(k.ty - t.ty)) === 1 && !wallBetween(k.x, k.y, t.x, t.y)) || inOwnRoom(s, t));
 }
 
 export const thingsOf = (s: GameState, kind: ThingKind) => s.things.filter((t) => t.kind === kind);
@@ -143,7 +150,7 @@ function layoutWorks(blocked: number[], things: readonly Thing[]): boolean {
       const a = tileAt(t.ax, t.ay);
       if (!seen[idx(a.tx, a.ty)]) return false;
     } else if (t.kind !== "part") {
-      if (!NEIGHBORS4.some(([dx, dy]) => inGrid(t.tx + dx, t.ty + dy) && seen[idx(t.tx + dx, t.ty + dy)])) return false;
+      if (!NEIGHBORS4.some(([dx, dy]) => inGrid(t.tx + dx, t.ty + dy) && !wallAt(t.tx, t.ty, dx, dy) && seen[idx(t.tx + dx, t.ty + dy)])) return false;
     }
   }
   return true;
@@ -164,6 +171,7 @@ export function placeTileFor(s: GameState, c: Crew, kind: ThingKind, moving: num
     const a = Math.atan2(c2.y - c.y, c2.x - c.x);
     const diff = Math.abs(Math.atan2(Math.sin(a - c.facing), Math.cos(a - c.facing)));
     if (diff < fd) { fd = diff; faced = { tx, ty }; }
+    if (!isWallKind(kind) && wallBetween(c.x, c.y, c2.x, c2.y)) continue; // (not through a wall)
     if (diff < 1.75 && diff < bd && canPlace(s, kind, tx, ty, moving)) { bd = diff; best = { tx, ty, ok: true }; }
   }
   return best ?? { tx: faced!.tx, ty: faced!.ty, ok: false };
@@ -263,9 +271,15 @@ export function newBox(s: GameState, item: Box["item"], from: Box["from"], part:
 
 /** Lay boxes out on the delivery pad, each on open floor (the rows past the first can fall on
  *  something built there: then the nearest clear tile) and clear of the others. */
-export function putOnPad(s: GameState, boxes: Box[]) {
+export function putOnPad(s: GameState, boxes: Box[], picks: Box[] = []) {
   const at: { x: number; y: number }[] = [];
   const clear = (p: { x: number; y: number }) => at.every((q) => Math.hypot(q.x - p.x, q.y - p.y) > 30);
+  // The rooms to choose from: in a row of their own, either side of the Hearth.
+  picks.forEach((b, i) => {
+    const c = tileCenter(CORE_TILE.tx + [2, -2, 0][i % 3], CORE_TILE.ty + (i % 3 === 2 ? 1 : 0)), p = nearestWalkable(s, c.x, c.y);
+    b.x = p.x; b.y = p.y;
+    at.push(p);
+  });
   boxes.forEach((b, i) => {
     let p = padSpot(i, boxes.length);
     if (i >= 4 && (!walkableAt(s, p.x, p.y) || !clear(p))) {
@@ -280,12 +294,12 @@ export function putOnPad(s: GameState, boxes: Box[]) {
   });
 }
 
-/** Which module to offer: what the ship lacks most. */
-function pickModule(s: GameState): ModuleKind {
+/** Which room to offer: what the ship lacks most, never one of `not`. */
+function pickModule(s: GameState, not: ModuleKind[] = []): ModuleKind {
   const has = (k: ModuleKind) => s.hull.modules.filter((m) => m.kind === k).length;
   const n = (kind: ThingKind) => s.things.filter((t) => t.kind === kind).length;
   // (Only kinds the ship has room for: an engine needs the stern free, a room a pair of sides.)
-  const fits = MODULE_KINDS.filter((k) => s.hull.attach.some((a) => a.ok && fitsKind(a, k)));
+  const fits = MODULE_KINDS.filter((k) => !not.includes(k) && s.hull.attach.some((a) => a.ok && fitsKind(a, k)));
   return pickWeighted(s, fits.length ? fits : MODULE_KINDS, (k) => {
     const w: Record<ModuleKind, number> = {
       deck: s.crew.length >= 5 ? 2 : 1, gunBay: n("gun") < 2 ? 2 : 0.7, hatchBay: n("hatch") < 2 ? 2 : 0.7, hold: 1, lounge: 1,
@@ -414,6 +428,7 @@ export function startBuild(s: GameState, kind: "kit" | "break" | "port") {
   }
   const left = s.boxes.slice();
   const fresh: Box[] = [];
+  let picks: Box[] = [];
   if (kind === "kit") {
     const gear = s.run.flavour.gear;
     for (const k of starterKit(s.crew.length, gear)) fresh.push(newBox(s, k, "kit"));
@@ -422,7 +437,7 @@ export function startBuild(s: GameState, kind: "kit" | "break" | "port") {
     if (gear === "trader") { s.ship.scrap += 4; s.log.scrapEarned += 4; }
   } else {
     // The crew patch the hull up a little by themselves, and there's a proper repair to buy.
-    const mend = Math.min(Math.max(T.breakMend, Math.round((s.ship.maxHull - s.ship.hull) * T.breakMendShare)), s.ship.maxHull - s.ship.hull);
+    const mend = Math.min(Math.max(T.breakMend, Math.round((s.ship.maxHull - s.ship.hull) * T.breakMendShare)) + T.workshopMend * roomsOf(s, "deck"), s.ship.maxHull - s.ship.hull);
     if (mend > 0) { s.ship.hull += mend; s.events.push({ type: "mended", amount: mend }); }
     // What the mission earned (the only free thing), then what's for sale.
     const got = recap && payReward(s, recap);
@@ -430,11 +445,15 @@ export function startBuild(s: GameState, kind: "kit" | "break" | "port") {
     fresh.push(...makeOffers(s, kind === "port" ? T.portOffers : T.offers(s.crew.length), "offer"));
     // (A repair's always worth having: past full it thickens the hull. The port has two.)
     for (let i = 0; i < (kind === "port" ? 2 : 1); i++) fresh.push(newBox(s, "repair", "offer", null, kind === "port" ? T.portRepairPrice : T.repairBoxPrice));
-    // A bolt-on room for sale (the ship grows), while there's somewhere to put it.
-    if (s.hull.attach.some((a) => a.ok) && T.moduleBreaks.includes(s.log.stopsCleared)) fresh.push(moduleBox(s, pickModule(s), int(s, 1, 0x7fffffff), "offer", T.modulePrice + T.moduleMore * s.hull.modules.length));
+    // Rooms drifting by: the crew haul in ONE of them (free), so the ship grows at every stop.
+    if (s.hull.attach.some((a) => a.ok)) {
+      const n = kind === "port" ? T.roomChoicesPort : T.roomChoices, kinds: ModuleKind[] = [];
+      while (kinds.length < n) kinds.push(pickModule(s, kinds));
+      picks = kinds.map((k) => moduleBox(s, k, int(s, 1, 0x7fffffff), "pick"));
+    }
   }
-  putOnPad(s, [...left, ...fresh]);
-  s.boxes.push(...fresh);
+  putOnPad(s, [...left, ...fresh], picks);
+  s.boxes.push(...picks, ...fresh);
   s.build = { kind, freeLeft: 0, ready: s.crew.map(() => false), t: 0, minLeft: kind === "kit" ? T.buildMinKit : T.buildMin };
   if (recap) s.build.recap = recap;
 }
@@ -463,7 +482,10 @@ export function updateBuild(s: GameState, inputs: readonly Input[], dt: number):
 /** The break is over: owned boxes nobody placed go on sensible tiles; offers not taken go away. */
 export function finishBuild(s: GameState) {
   for (const c of s.crew) if (c.carryBox !== null) dropBox(s, c);
-  // Modules first (they make room), then the rest.
+  // Nobody chose a room: the one somebody last held (or the first) goes on by itself.
+  const pick = s.boxes.find((x) => x.from === "pick");
+  if (pick) { const a = suggestAttach(s, pick.module!); if (a) attachModule(s, a.id, pick.module!, pick.look, pick.look % 3); roomChosen(s); }
+  // Rooms first (they make space), then the rest.
   for (const box of s.boxes.filter((x) => x.state === "owned" && x.item === "module" && x.module)) {
     const a = suggestAttach(s, box.module!);
     if (a && attachModule(s, a.id, box.module!, box.look, box.look % 3)) s.boxes = s.boxes.filter((x) => x !== box);
@@ -477,6 +499,13 @@ export function finishBuild(s: GameState) {
   s.boxes = s.boxes.filter((x) => x.state === "owned");
   s.build = null;
   s.events.push({ type: "buildDone" });
+}
+
+/** One of the offered rooms is on the ship: the others drift away. */
+export function roomChosen(s: GameState) {
+  const gone = s.boxes.filter((b) => b.from === "pick");
+  for (const c of s.crew) if (gone.some((b) => b.id === c.carryBox)) { c.carryBox = null; c.placeTile = null; c.placeAttach = null; }
+  s.boxes = s.boxes.filter((b) => b.from !== "pick");
 }
 
 /** Take a box into your hands (it's yours: a kit box, a free pick, or bought). */
@@ -512,6 +541,7 @@ export function dropBox(s: GameState, c: Crew) {
   c.placeTile = null;
   if (!box) return;
   box.carriedBy = null;
+  if (box.from === "pick") s.boxes = [box, ...s.boxes.filter((b) => b !== box)]; // (the last one held comes first)
   const p = nearestWalkable(s, c.x, c.y);
   box.x = p.x; box.y = p.y;
 }
@@ -559,5 +589,5 @@ export function bareShip(s: GameState) {
 /** Use reach for a thing: standing on a tile around it (wall things: around their inside tile). */
 export function nearThing(c: { x: number; y: number }, t: Thing) {
   if (isWallKind(t.kind) || t.kind === "helm") return Math.hypot(c.x - t.ax, c.y - t.ay) <= T.useReach - 4;
-  return distToTile(c.x, c.y, t.tx, t.ty) <= T.useReach;
+  return distToTile(c.x, c.y, t.tx, t.ty) <= T.useReach && !wallBetween(c.x, c.y, t.x, t.y);
 }
