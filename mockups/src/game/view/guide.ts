@@ -229,6 +229,7 @@ export class Guide {
     if (b) {
       if (b.kind === "kit" && b.t > 1) this.say("kit", MISC.gift, "These boxes are yours. Pick one up and put it where you want it.");
       if (s.crew.some((c) => this.holds(s, c, "gun") || this.holds(s, c, "hatch"))) this.say("wall", MISC.hull, "Guns and hatches go on an outside wall.", true);
+      if (b.t > 1.5 && s.boxes.some((x) => x.from === "pick")) this.say("pick", MISC.hull, "Loose rooms! Carry one to an outside wall. We can only keep one.", true);
       if (b.kind !== "kit" && b.t > 8) this.say("shop", MISC.nut, "Boxes cost scrap. Stand by one and hold the button to buy it.");
       if (b.minLeft <= 0 && b.t > 16) this.say("ready", MISC.check, "All set? Press Ready.");
       return;

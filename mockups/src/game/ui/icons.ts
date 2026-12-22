@@ -854,7 +854,7 @@ export const BIOME_ICONS: Record<"dustbelt" | "icefield" | "glowreef" | "emberdr
 // ------------------------------------------------------------------ crew portraits
 
 const S = `stroke="${INK}"`;
-/** One small thing each crew member wears, and nothing more. */
+/** One small thing each crew member wears, and nothing more. (Three of them are part of the helmet.) */
 export type Accessory = "scarf" | "goggles" | "headphones" | "beanie" | "cap" | "glasses" | "band" | "none";
 /** Their hair. Each character has their own, so it also says who they are (view/cast.ts). */
 export type Hair = "crop" | "buns" | "curls" | "beard" | "bob" | "tail" | "swoop" | "braid";
@@ -870,11 +870,12 @@ export const HAIR_LOOK: Record<Hair, { hair: string; skin: string }> = {
   braid: { hair: "#4a2430", skin: "#8e5a38" },
 };
 export const ACC_COLOR: Record<Accessory, string> = {
-  scarf: "#f6ecd2", goggles: "#e0a040", headphones: "#ff7a5c", beanie: "#e9c25a", cap: "#f0e6d0", glasses: "#2a2430", band: "#f2f0e4", none: "#f6ecd2",
+  scarf: "#f6ecd2", goggles: "#e0a040", headphones: "#ff7a5c", beanie: "#e9c25a", cap: "#f0e6d0", glasses: "#b5472f", band: "#f2f0e4", none: "#f6ecd2",
 };
 
-/** A character's flat picture: head and shoulders, in their suit color. Robots get a pale helmet
- *  with a dark visor and two lit eyes. */
+/** A character's flat picture: head and shoulders, sealed in the spacesuit they made themselves (the
+ *  same one the 3D figure wears: view/person.ts `gear`). Robots get a pale helmet with a dark visor
+ *  and two lit eyes. */
 export function portraitSvg(color: string, acc: Accessory, robot = false, head: Hair = "crop"): string {
   const L = HAIR_LOOK[head] ?? HAIR_LOOK.crop, H = L.hair, K = L.skin, A = ACC_COLOR[acc] ?? PAPER;
   const p = (d: string, fill: string, w = 3.5) => `<path d="${d}" fill="${fill}" ${S} stroke-width="${w}" stroke-linejoin="round"/>`;
@@ -882,16 +883,63 @@ export function portraitSvg(color: string, acc: Accessory, robot = false, head: 
   const two = (f: (s: number) => string) => f(-1) + f(1);
   // Behind the head: hair that hangs down, buns, a tail.
   const back: Partial<Record<Hair, string>> = {
-    buns: two((s) => c(s * 25, -56, 14, H)),
-    curls: [[-32, -30], [32, -30], [-34, -10], [34, -10], [-22, -50], [22, -50], [0, -58]].map(([x, y]) => c(x, y, 17, H)).join(""),
+    buns: two((s) => c(s * 22, -51, 11, H)),
+    curls: [[-32, -30], [32, -30], [-34, -10], [34, -10], [-22, -50], [22, -50], [0, -58]].map(([x, y]) => c(x * 0.94, y * 0.94, 13, H)).join(""),
     bob: p("M-34 -30 C-38 0 -36 10 -30 14 H30 C36 10 38 0 34 -30 Z", H),
-    tail: p("M12 -52 C44 -66 58 -34 46 6 C42 14 34 10 36 0 C38 -20 30 -34 12 -38 Z", H),
-    braid: p("M24 -20 C40 -4 42 16 36 40 C34 48 26 46 26 38 C28 20 22 6 14 0 Z", H) + `<path d="M36 6 L27 12 M39 20 L27 26 M37 34 L27 38" ${S} stroke-width="2.5" fill="none"/>`,
+    tail: p("M12 -50 C32 -56 45 -36 41 -8 C38 4 30 2 31 -8 C33 -22 26 -34 12 -38 Z", H),
+    braid: p("M22 -24 C38 -14 41 0 37 14 H26 C30 4 24 -2 14 -4 Z", H) + `<path d="M39 -4 L29 0 M39 6 L30 9" ${S} stroke-width="2.5" fill="none"/>`,
   };
-  const body = p("M-46 60 C-46 30 -30 20 -12 17 H12 C30 20 46 30 46 60 Z", color, 4) +
-    `<path d="M0 26 V58" stroke="${PAPER}" stroke-width="5" stroke-linecap="round" opacity=".85"/>` +
-    `<path d="M-27 60 V44 M27 60 V44" fill="none" ${S} stroke-width="3"/>` +
-    p("M-9 4 H9 V20 C4 25 -4 25 -9 20 Z", robot ? "#7d8794" : K, 3) + p("M-19 19 C-12 14 12 14 19 19 L15 28 C6 23 -6 23 -15 28 Z", PAPER, 3);
+  const METAL = "#c9ccc6", CLOTH = "#efe6d2", DARK = "#4a4038";
+  const line = (d: string, col: string, w: number, o = 1) => `<path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" opacity="${o}"/>`;
+  /** A stroke with an ink edge. */
+  const band = (d: string, col: string, w: number) => line(d, INK, w + 5) + line(d, col, w);
+  const ring = (y = 21) => p(`M-31 ${y} C-20 ${y + 9} 20 ${y + 9} 31 ${y} L33 ${y + 9} C20 ${y + 19} -20 ${y + 19} -33 ${y + 9} Z`, METAL, 3.5);
+  const shine = line("M-39 -30 C-38 -44 -32 -54 -23 -60", "#ffffff", 5, 0.85) + line("M-39 -17 V-19", "#ffffff", 5, 0.85) + line("M38 -4 C36 2 33 7 29 11", "#ffffff", 3.5, 0.5);
+  const pane = (d: string) => ({ back: `<path d="${d}" fill="#a9dbe2" opacity=".3"/>`, front: `<path d="${d}" fill="none" stroke="#d6f1f2" stroke-width="8" opacity=".55"/><path d="${d}" fill="none" ${S} stroke-width="4"/>` + shine });
+  const BOWL = "M0 -73 C28 -73 49 -52 49 -24 C49 2 32 25 0 25 C-32 25 -49 2 -49 -24 C-49 -52 -28 -73 0 -73 Z";
+  const bowl = pane(BOWL), jar = pane("M-24 -66 H24 C40 -64 45 -58 45 -46 V6 C45 20 38 25 24 25 H-24 C-38 25 -45 20 -45 6 V-46 C-45 -58 -40 -64 -24 -66 Z");
+  // What each made of their suit: `out` over the glass, `chest` on the front, `behind` on the back.
+  const GEAR: Record<Hair, { glass?: typeof bowl; out: string; chest: string; behind?: string }> = {
+    crop: { out: "", chest: line("M-42 46 C-20 53 20 53 42 46 M-28 28 C-31 38 -31 50 -29 60 M28 28 C31 38 31 50 29 60", INK, 3) },
+    buns: {
+      out: two((s) => p(`M${s * 47} -36 C${s * 53} -36 ${s * 59} -28 ${s * 59} -18 C${s * 59} -8 ${s * 53} 0 ${s * 47} 0 C${s * 50} -12 ${s * 50} -24 ${s * 47} -36 Z`, A, 3)),
+      chest: p("M-13 42 H13 V60 H-13 Z", DARK, 3) + line("M-8 52 H-5 L-2 47 L2 56 L5 52 H8", GLOW, 2.5),
+    },
+    curls: {
+      out: `<circle cx="0" cy="-23" r="45" fill="none" stroke="${INK}" stroke-width="13"/><circle cx="0" cy="-23" r="45" fill="none" stroke="#c27a45" stroke-width="8"/>` +
+        [22, 67, 113, 158, 202, 247, 293, 338].map((a) => c(Math.cos(a * Math.PI / 180) * 45, -23 + Math.sin(a * Math.PI / 180) * 45, 3.2, "#e7b27c", 2)).join("").replace(/(\d+\.\d)\d+/g, "$1") +
+        p("M-12 -66 C-12 -80 12 -80 12 -66 Z", "#c27a45", 3),
+      chest: two((s) => band(`M${s * 24} 38 V60`, DARK, 6)) + two((s) => c(s * 24, 50, 4, "#e7b27c", 2.5)),
+    },
+    beard: {
+      out: p("M-49 -34 C-50 -84 50 -84 49 -34 C30 -46 -30 -46 -49 -34 Z", color, 4) + line("M-49 -35 C-30 -47 30 -47 49 -35", INK, 8) + line("M-48 -35 C-30 -47 30 -47 48 -35", "#c9a060", 3) +
+        c(0, -62, 9, DARK, 3) + c(0, -62, 5, "#ffeaa8", 0),
+      chest: line("M14 52 L18 38", INK, 9) + line("M14 52 L18 38", METAL, 5) + p("M4 46 H26 V60 H4 Z", DARK, 3),
+    },
+    bob: {
+      glass: jar, out: p("M-25 -78 H25 L22 -65 H-22 Z", "#c99a62", 3.5) + p("M-28 -68 H28 V-61 H-28 Z", METAL, 3),
+      chest: p("M8 42 H28 V60 H8 Z", DARK, 3) + p("M18 56 C12 52 14 46 20 45 C24 50 22 55 18 56 Z", "#6cc06a", 2),
+      behind: band("M44 40 C50 22 51 10 50 -2", "#4d8a4a", 3) + p("M50 0 C42 -8 46 -18 53 -21 C59 -13 58 -4 50 0 Z", "#6cc06a", 3) + p("M50 16 C50 6 55 2 59 2 C60 10 57 16 50 16 Z", "#6cc06a", 3),
+    },
+    tail: {
+      out: p("M-8 -74 C-3 -78 3 -78 8 -74 L6 -56 C3 -58 -3 -58 -6 -56 Z", color, 3) + two((s) => p(`M${s * 46} -22 C${s * 50} -34 ${s * 54} -44 ${s * 58} -50 C${s * 60} -40 ${s * 59} -32 ${s * 56} -27 C${s * 59} -26 ${s * 59} -20 ${s * 54} -17 C${s * 55} -13 ${s * 50} -10 ${s * 46} -12 Z`, A, 3)),
+      chest: band("M-30 36 L18 60", A, 8),
+    },
+    swoop: {
+      out: p("M-48 -36 C-44 -84 44 -84 48 -36 C40 -48 28 -53 0 -53 C-28 -53 -40 -48 -48 -36 Z", "#e8ad3c", 4) + line("M-32 -56 C-22 -65 -8 -68 4 -68", "#fff0b8", 5, 0.9) + two((s) => c(s * 48, -26, 7, DARK, 3)),
+      chest: [-34, -23, -11, 0, 11, 23, 34].map((x) => c(x, 31 - Math.abs(x) * 0.14, 9, "#f3e4c2", 3)).join("") + p("M0 49 L16 45 L12 53 L0 56 L-12 53 L-16 45 Z", "#e8ad3c", 2.5),
+    },
+    braid: {
+      out: p("M-49 -40 C-46 -82 46 -82 49 -40 Z", A, 4) + p("M-53 -45 C-20 -53 20 -53 53 -45 L53 -32 C20 -40 -20 -40 -53 -32 Z", "#c99f3c", 3.5) + line("M-36 -47 V-38 M-18 -49 V-40 M0 -50 V-41 M18 -49 V-40 M36 -47 V-38", INK, 2.5, 0.55),
+      chest: band("M-28 34 L16 60 M28 34 L-16 60", DARK, 5) + c(0, 51, 6.5, "#e8ad3c", 3),
+    },
+  };
+  const G = GEAR[head] ?? GEAR.crop, glass = G.glass ?? bowl;
+  // The air pack behind the shoulders, then the suit with its seams.
+  const pack = two((s) => p(`M${s * 20} 14 H${s * 40} C${s * 48} 14 ${s * 49} 20 ${s * 49} 28 V60 H${s * 20} Z`, robot ? "#8f99a6" : CLOTH, 3.5));
+  const body = pack + (robot ? "" : G.behind ?? "") + p("M-49 60 C-50 36 -36 25 -14 21 H14 C36 25 50 36 49 60 Z", color, 4) +
+    line("M-33 60 C-35 52 -34 46 -31 42 M33 60 C35 52 34 46 31 42", INK, 3) +
+    (robot ? p("M-9 4 H9 V20 C4 25 -4 25 -9 20 Z", "#7d8794", 3) + ring(17) : "");
   let face: string;
   if (robot) {
     face = two((s) => `<rect x="${s * 33 - 5}" y="-30" width="10" height="18" rx="4" fill="#5a6270" ${S} stroke-width="3"/>`) +
@@ -919,7 +967,7 @@ export function portraitSvg(color: string, acc: Accessory, robot = false, head: 
   }
   const worn: Record<Accessory, string> = {
     none: "",
-    scarf: p("M-24 13 C-10 22 10 22 24 13 L25 25 C10 34 -10 34 -25 25 Z", A, 3) + p("M9 27 L14 50 L2 50 L1 29 Z", A, 3),
+    scarf: p("M10 32 L18 59 L3 59 L1 34 Z", A, 3) + p("M-35 17 C-20 28 20 28 35 17 C40 22 40 30 36 34 C20 44 -20 44 -36 34 C-40 30 -40 22 -35 17 Z", A, 3.5),
     beanie: p("M-32 -34 C-32 -70 32 -70 32 -34 Z", A, 4) + p("M-35 -40 H35 V-29 H-35 Z", "#c99f3c", 3),
     cap: p("M-32 -36 C-32 -68 32 -68 32 -36 Z", A, 4) + p("M-30 -38 C-12 -44 14 -44 40 -34 C42 -28 36 -27 30 -29 C12 -34 -12 -34 -30 -31 Z", "#8d8474", 3),
     headphones: `<path d="M-35 -18 C-38 -72 38 -72 35 -18" fill="none" stroke="${INK}" stroke-width="10"/><path d="M-35 -18 C-38 -72 38 -72 35 -18" fill="none" stroke="#4a515e" stroke-width="4"/>` +
@@ -929,5 +977,9 @@ export function portraitSvg(color: string, acc: Accessory, robot = false, head: 
     glasses: robot ? "" : two((s) => `<circle cx="${s * 11}" cy="-17" r="9.5" fill="#ffffff" fill-opacity=".25" stroke="${A}" stroke-width="3.5"/>`) + `<path d="M-2 -18 H2" stroke="${A}" stroke-width="3.5"/>`,
     band: p("M-31 -36 C-12 -42 12 -42 31 -36 L32 -28 C12 -34 -12 -34 -32 -28 Z", A, 3),
   };
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -80 120 140">${robot ? "" : back[head] ?? ""}${body}${face}${worn[acc] ?? ""}</svg>`;
+  const svg = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -80 120 140">${inner}</svg>`;
+  if (robot) return svg(body + face + (worn[acc] ?? ""));
+  // (Dot's headphones, Finn's cap and Juno's hat are their helmets' now; a scarf goes on over the seal.)
+  const inside = acc === "goggles" || acc === "glasses" || acc === "band" ? worn[acc] : "";
+  return svg(body + glass.back + (back[head] ?? "") + face + inside + glass.front + ring() + G.out + G.chest + (acc === "scarf" ? worn.scarf : ""));
 }

@@ -11,6 +11,7 @@
 //        &speed=2                      run the game faster     &shake=0   no screen shake
 //        &helpers=0                    no helper trails on the floor    &tips=0   no tips
 //        &labels=1                     name labels for bots too (to look at them)
+//        &people=1                     stand-ins drawn as people, not robots (to look at them)
 // Hooks: window.hs.step(seconds)       advance the game by hand and draw one frame (the built-in
 //                                      browser pane doesn't animate while it's hidden); after
 //                                      that the page holds still until hs.play()
@@ -77,6 +78,8 @@ const scenes = (params.get("scenes") ?? (staged ? "0" : "1")) !== "0";
 let team: Team;
 /** Crew drawn as crew robots: filler bots and the stand-ins of a ?bots= run. */
 const robots = new Set<number>();
+/** &people=1: draw the stand-ins as people (to look at a full human crew). */
+const drawPeople = new URLSearchParams(location.search).get("people") === "1";
 /** Crew that belong to a person (a phone or the keyboard), even while a bot minds them. */
 const people = new Set<number>();
 let kbCrew = -1;
@@ -282,14 +285,18 @@ function screenTick(inputs: readonly Input[]) {
 }
 
 function flyAgain() {
+  const lost = s.phase === "lost";
   const specs: CrewSpec[] = s.crew.map((c) => ({
     name: c.name, color: c.color, cast: c.cast, botLevel: c.botLevel ?? botLevel,
     control: robots.has(c.id) && autoBots && c.control === "human" ? "human" : c.control,
   }));
   seed = (seed * 16807 + 11) % 2147483647 % 1e6;
   newRun(specs);
+  ended = false;
   guide?.reset();
-  if (!staged) openScreen("select");
+  const next = () => { if (!staged) openScreen("select"); };
+  // Lost? The spark found another old ship (docs/story.md).
+  if (scenes && lost) playScene("again", next); else next();
 }
 
 // ------------------------------------------------------------------ jumping straight to a phase (reviews)
@@ -361,7 +368,7 @@ async function start() {
   const ink = new InkPipeline(renderer);
 
   view = new GameView(stage, {
-    robot: (c) => robots.has(c.id),
+    robot: (c) => robots.has(c.id) && !drawPeople,
     minded: (c) => people.has(c.id) && c.control === "bot",
     joinUrl: () => joinUrl, online: () => host.online, again: () => againHold / 1.5,
     shake: params.get("shake") !== "0",
