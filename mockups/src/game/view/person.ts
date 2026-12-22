@@ -1,10 +1,9 @@
-// The crew as people who made their own spacesuits: slim, storybook-simple figures, sealed from boots
-// to helmet. The suit is the player's own color (that is what families look for); gloves, boots, neck
-// ring and air pack are the same on everyone, so they read as one crew. What each made of the rest is
-// theirs alone (`gear`): Pip's quilting, Bramble's copper diving helmet, the jar on Moss's head... one
-// idea each, readable by its outline. Faces and hair show through the glass. Elbows and knees bend. Robots share the body, with a smooth helmet
-// head and a lit visor. Same interface as the old gumdrop (three/kit.ts Bean, still used by the first
-// mockup pages), so everything that moves a crew member works on these.
+// The crew: slim, very simple storybook figures in spacesuits they made themselves. A few smooth
+// pieces and nothing fiddly: one body, plain arms and legs that bend, mitts, boots, an air pack; a
+// round head with two dot eyes and ONE shape of hair. The suit is the player's own color (that is what
+// families look for). What tells them apart is the helmet (`gear`): one idea each, readable by its
+// outline. Robots share the body, with a smooth helmet head and a lit visor. Same interface as the old
+// gumdrop (three/kit.ts Bean, still used by the first mockup pages).
 import * as THREE from "three";
 import { lit, mesh, onLayer1, shade, toon } from "../../three/kit";
 import type { Accessory, Hair } from "../ui/icons.ts";
@@ -20,7 +19,7 @@ export type Pose = "stand" | "helm" | "gun" | "cheer" | "warm" | "point";
 
 const INKY = 0x1b1712, METAL = 0xc9ccc6, CLOTH = 0xefe6d2;
 /** Where the helmet sits, in the chest's frame, and its radius. */
-const HELM_Y = 0.735, HELM_R = 0.355;
+const HELM_Y = 0.675, HELM_R = 0.272;
 let glassMat: THREE.ShaderMaterial | null = null;
 /** Storybook glass: clear in the middle, a pale band and an ink line round the edge, two bright licks. */
 function helmetGlass() {
@@ -31,7 +30,7 @@ function helmetGlass() {
     fragmentShader: `uniform vec3 pale; uniform vec3 ink; varying vec3 n; varying vec3 v;
       void main(){
         vec3 N = normalize(n); float f = 1. - abs(dot(N, normalize(v)));
-        float a = .06 + .34 * smoothstep(.4, .72, f), l = smoothstep(.73, .76, f);
+        float a = .008 + .24 * smoothstep(.45, .74, f), l = smoothstep(.73, .76, f);
         vec3 c = mix(pale, ink, l); a = mix(a, .92, l);
         float d = dot(N, normalize(vec3(-.55, .62, .56))), g = smoothstep(.955, .962, d) * (1. - smoothstep(.988, .992, dot(N, normalize(vec3(-.47, .55, .69)))));
         g = max(g, smoothstep(.993, .995, dot(N, normalize(vec3(.74, -.42, .53)))));
@@ -67,7 +66,6 @@ export class Person {
   private legs: { hip: THREE.Group; knee: THREE.Group }[] = [];
   private arms: { sh: THREE.Group; el: THREE.Group }[] = [];
   private eyes: THREE.Object3D[] = [];
-  private tail: THREE.Group | null = null;
   private yaw = 0; private wantYaw = 0;
   private phase = Math.random() * 10;
   private carried: THREE.Object3D | null = null;
@@ -75,58 +73,42 @@ export class Person {
   private k = { walk: 0, work: 0, pose: 0, carry: 0 };
 
   constructor(color: number, k: Looks, ringColor = color, robot = false) {
-    const suit = toon(color), trim = toon(shade(color, 0.6)), pale = toon(new THREE.Color(color).lerp(new THREE.Color(0xfff4e2), 0.72).getHex());
-    // Legs: the suit's color gone dark, so they always read against any deck. Pale boots and gloves.
-    const trouser = toon(robot ? 0x6d7684 : new THREE.Color(0x2b2c38).lerp(new THREE.Color(color), 0.42).getHex());
-    const boot = toon(robot ? 0x3a404c : CLOTH), skin = toon(robot ? 0xcfd6de : k.skin), glove = toon(robot ? 0x4a515e : CLOTH), metal = toon(METAL), sole = toon(0x4a4038);
-
+    const suit = toon(color), pale = toon(robot ? 0x59616e : CLOTH);
+    // Legs: the suit's color gone darker, so they always read against any deck.
+    const legs = toon(robot ? 0x7d8794 : new THREE.Color(0x2b2c38).lerp(new THREE.Color(color), 0.5).getHex());
     for (const s of [-1, 1]) {
-      const hip = new THREE.Group(); hip.position.set(s * 0.078, 0.6, 0);
-      hip.add(cap(0.078, 0.16, trouser, -0.13));
+      const hip = new THREE.Group(); hip.position.set(s * 0.076, 0.6, 0);
+      hip.add(cap(0.07, 0.24, legs, -0.12));
       const knee = new THREE.Group(); knee.position.y = -0.26;
-      knee.add(cap(0.068, 0.12, trouser, -0.09), ball(0.06, suit, 0, 0, 0.03, 1, 1.05, 0.8));
-      const b = ball(0.088, boot, 0, -0.27, 0.035, 0.9, 0.72, 1.42);
-      const cuff = mesh(new THREE.CylinderGeometry(0.084, 0.088, 0.1, 16), boot, 0, -0.205, 0);
-      const so = mesh(new THREE.CylinderGeometry(0.086, 0.086, 0.028, 18), sole, 0, -0.322, 0.035); so.scale.set(0.92, 1, 1.42);
-      knee.add(so);
-      knee.add(b, cuff);
+      knee.add(cap(0.07, 0.14, legs, -0.08), ball(0.092, pale, 0, -0.25, 0.03, 0.92, 0.92, 1.3));
       hip.add(knee);
       this.legs.push({ hip, knee });
       this.body.add(hip);
     }
-    // The jacket: narrow at the waist, a little wider at the chest, flat front to back.
-    const prof = [[0, -0.02], [0.128, -0.02], [0.142, 0.03], [0.122, 0.11], [0.138, 0.24], [0.158, 0.36], [0.126, 0.44], [0.062, 0.48], [0, 0.485]].map(([r, y]) => new THREE.Vector2(r, y));
-    const jacket = mesh(new THREE.LatheGeometry(new THREE.SplineCurve(prof).getPoints(22), 26), suit);
-    jacket.scale.set(1.16 * k.wide, 1, 0.84);
-    const belt = mesh(new THREE.TorusGeometry(0.128, 0.022, 8, 26), toon(INKY), 0, 0.085, 0);
-    belt.rotation.x = Math.PI / 2; belt.scale.set(1.16 * k.wide, 0.86, 1);
-    // The seal the helmet locks onto, and the air on their back.
-    const collar = mesh(new THREE.TorusGeometry(0.2, 0.036, 10, 30), metal, 0, HELM_Y - 0.292, 0);
-    collar.rotation.x = Math.PI / 2;
-    const yoke = mesh(new THREE.CylinderGeometry(0.2, 0.15, 0.08, 26), trim, 0, HELM_Y - 0.33, 0);
-    const pack = new THREE.Group(); pack.position.set(0, 0.25, -0.19);
-    const shell = mesh(new THREE.CapsuleGeometry(0.115, 0.13, 6, 16), pale, 0, 0, 0); shell.scale.set(1.25, 1, 0.72);
-    pack.add(shell, mesh(new THREE.BoxGeometry(0.2, 0.05, 0.03), suit, 0, 0.03, -0.085));
-    this.chest.add(yoke, pack);
+    // One smooth body, hips to neck.
+    const prof = [[0, -0.06], [0.1, -0.05], [0.142, 0.02], [0.144, 0.14], [0.15, 0.27], [0.142, 0.38], [0.1, 0.45], [0, 0.47]].map(([r, y]) => new THREE.Vector2(Math.max(0, r), y));
+    const trunk = mesh(new THREE.LatheGeometry(new THREE.SplineCurve(prof).getPoints(28).map((p) => new THREE.Vector2(Math.max(0, p.x), p.y)), 30), suit);
+    trunk.scale.set(1.12 * k.wide, 1, 0.88);
+    const pack = mesh(new THREE.CapsuleGeometry(0.105, 0.12, 8, 18), pale, 0, 0.23, -0.165);
+    pack.scale.set(1.15, 1, 0.75);
     this.chest.position.y = 0.58;
-    this.chest.add(jacket, belt, collar);
+    this.chest.add(trunk, pack);
     for (const s of [-1, 1]) {
-      const sh = new THREE.Group(); sh.position.set(s * 0.168 * k.wide, 0.385, 0);
-      sh.add(ball(0.075, suit), cap(0.058, 0.12, suit, -0.1));
+      const sh = new THREE.Group(); sh.position.set(s * 0.172 * k.wide, 0.36, 0);
+      sh.add(cap(0.054, 0.2, suit, -0.1));
       const el = new THREE.Group(); el.position.y = -0.2;
-      el.add(cap(0.053, 0.09, suit, -0.07));
-      el.add(mesh(new THREE.CylinderGeometry(0.063, 0.063, 0.036, 16), metal, 0, -0.142, 0));
-      el.add(ball(0.062, glove, 0, -0.198, 0.004, 0.92, 1.05, 0.92));
+      el.add(cap(0.054, 0.1, suit, -0.05), ball(0.064, pale, 0, -0.165, 0));
       sh.add(el);
       this.arms.push({ sh, el });
       this.chest.add(sh);
     }
-    // The head: its middle a neck's length above the collar.
-    this.chest.add(mesh(new THREE.CylinderGeometry(0.046, 0.05, 0.1, 12), skin, 0, 0.5, 0));
-    this.head.position.y = 0.53;
-    this.head.scale.setScalar(1.1);
-    if (robot) { this.robotHead(color); collar.scale.setScalar(0.8); yoke.scale.set(0.8, 1, 0.8); } else { this.face(k, skin); this.gear(k, color, suit, pack); }
-    this.accessory(k, robot);
+    this.head.position.y = HELM_Y - 0.01;
+    if (robot) this.robotHead(color); else { this.face(k); this.gear(k, suit, pack); }
+    if (k.acc === "scarf") this.addScarf(toon(k.accColor)); else {
+      const seal = mesh(new THREE.TorusGeometry(robot ? 0.105 : 0.165, 0.03, 10, 30), toon(METAL), 0, HELM_Y - (robot ? 0.2 : 0.222), 0);
+      seal.rotation.x = Math.PI / 2;
+      if (k.hair !== "swoop" || robot) this.chest.add(seal);
+    }
     this.chest.add(this.head);
     this.body.add(this.chest);
     this.body.scale.setScalar(k.tall);
@@ -141,270 +123,121 @@ export class Person {
 
   // ---------------------------------------------------------------- heads
 
-  private face(k: Looks, skin: THREE.Material) {
-    const h = this.head, ink = toon(INKY), cheek = toon(new THREE.Color(k.skin).lerp(new THREE.Color(0xe0584a), 0.22).getHex());
-    h.add(ball(0.19, skin, 0, 0.18, 0, 0.95, 1.06, 0.98));
-    for (const s of [-1, 1]) {
-      h.add(ball(0.043, skin, s * 0.183, 0.165, -0.005, 0.6, 1, 0.9));
-      const eye = mark(ball(0.03, ink, s * 0.068, 0.185, 0.17, 0.82, 1.3, 0.5));
-      const glint = mark(mesh(new THREE.SphereGeometry(0.009, 8, 6), lit(0xfff8e8), s * 0.068 - 0.007, 0.2, 0.187));
-      this.eyes.push(eye, glint);
-      const brow = mark(mesh(new THREE.CapsuleGeometry(0.009, 0.045, 4, 8), toon(shade(k.hairColor, 0.7)), s * 0.07, 0.248, 0.168));
-      brow.rotation.set(0, 0, Math.PI / 2 - s * 0.14);
-      const ch = mark(ball(0.03, cheek, s * 0.112, 0.128, 0.138, 1, 0.6, 0.35));
-      h.add(eye, glint, brow, ch);
-    }
-    h.add(mark(ball(0.022, skin, 0, 0.148, 0.188, 0.9, 0.9, 0.9)));
-    const smile = mark(mesh(new THREE.TorusGeometry(0.036, 0.0085, 6, 14, Math.PI * 0.8), ink, 0, 0.112, 0.168));
-    smile.rotation.set(-0.2, 0, Math.PI * 1.1);
-    h.add(smile);
-    this.hair(k);
-  }
-
-  private hair(k: Looks) {
-    const m = toon(k.hairColor), h = new THREE.Group();
-    // The scalp: a cap tipped back so the face is clear. `down`: how far it comes at the back.
-    const scalp = (r = 0.212, down = 0.56, tip = -0.42, y = 0.192) => {
-      const c = mesh(new THREE.SphereGeometry(r, 28, 18, 0, Math.PI * 2, 0, Math.PI * down), m, 0, y, -0.012);
-      c.rotation.x = tip;
+  /** A round head, two dot eyes, one shape of hair. (Evenly lit: no hard shadows across a face.) */
+  private face(k: Looks) {
+    const h = this.head, ink = lit(INKY), flat = (c: number) => toon(c, c, 0.22), hair = flat(k.hairColor);
+    const soft = (o: THREE.Mesh) => { o.castShadow = o.receiveShadow = false; h.add(o); return o; };
+    soft(ball(0.18, flat(k.skin), 0, 0, 0, 1, 0.97, 0.97));
+    for (const s of [-1, 1]) this.eyes.push(soft(ball(0.031, ink, s * 0.064, -0.008, 0.163, 0.85, 1.55, 0.5)));
+    /** The hair: a cap tipped back off the face; `down` is how far it comes at the back. */
+    const cover = (r: number, down: number, tip: number) => {
+      const c = soft(mesh(new THREE.SphereGeometry(r, 32, 20, 0, Math.PI * 2, 0, Math.PI * down), hair));
       (c.material as THREE.Material).side = THREE.DoubleSide;
-      h.add(c);
+      c.rotation.x = tip;
     };
-    const tuft = (x: number, y: number, z: number, r: number, sx = 1, sy = 1, sz = 1, rz = 0, rx = 0) => {
-      const b = ball(r, m, x, y, z, sx, sy, sz); b.rotation.set(rx, 0, rz); h.add(b); return b;
-    };
+    const lump = (r: number, x: number, y: number, z: number, sx = 1, sy = 1, sz = 1, rz = 0) => { soft(ball(r, hair, x, y, z, sx, sy, sz)).rotation.z = rz; };
     switch (k.hair) {
-      case "crop": // short and a bit wild on top
-        scalp();
-        for (const [x, y, z, a] of [[-0.1, 0.36, 0.06, 0.5], [0, 0.39, 0.05, 0.1], [0.1, 0.365, 0.05, -0.4], [0.03, 0.385, -0.06, -0.2], [-0.08, 0.37, -0.06, 0.4]] as const) tuft(x, y, z, 0.075, 0.75, 1.15, 0.8, a, 0.3);
-        break;
-      case "buns": // two high buns
-        scalp(0.21, 0.6);
-        for (const s of [-1, 1]) tuft(s * 0.13, 0.37, -0.03, 0.076);
-        tuft(-0.07, 0.305, 0.125, 0.07, 1.3, 0.6, 0.6, 0.45); tuft(0.07, 0.305, 0.125, 0.07, 1.3, 0.6, 0.6, -0.45);
-        break;
-      case "curls": { // a round cloud of curls
-        const pts = 26;
-        for (let i = 0; i < pts; i++) {
-          const y = 1 - (i / (pts - 1)) * 1.12, rr = Math.sqrt(Math.max(0, 1 - y * y)), a = i * 2.39996;
-          const px = Math.cos(a) * rr, pz = Math.sin(a) * rr;
-          if (pz > 0.42 && y < 0.62) continue; // (the face)
-          tuft(px * 0.205, 0.225 + y * 0.19, pz * 0.195 - 0.02, 0.085);
-        }
-        break;
-      }
-      case "swoop": // short at the sides, a quiff over the brow
-        scalp(0.207, 0.52);
-        tuft(0.02, 0.365, 0.085, 0.115, 1.35, 0.72, 1, -0.22, -0.25);
-        tuft(-0.1, 0.33, 0.1, 0.075, 1, 0.8, 0.9, 0.5);
-        break;
-      case "bob": { // a chin-length bob with a straight fringe
-        scalp(0.222, 0.62, -0.66);
-        const side = mesh(new THREE.CylinderGeometry(0.222, 0.236, 0.2, 28, 1, true, Math.PI * 0.32, Math.PI * 1.36), m, 0, 0.115, -0.012);
-        (side.material as THREE.Material).side = THREE.DoubleSide;
-        h.add(side);
-        tuft(0, 0.325, 0.115, 0.1, 1.45, 0.5, 0.72);
-        break;
-      }
-      case "tail": { // a high ponytail that swings
-        scalp(0.21, 0.58);
-        tuft(-0.05, 0.325, 0.115, 0.08, 1.4, 0.55, 0.7, 0.3);
-        const t = this.tail = new THREE.Group();
-        t.position.set(0, 0.32, -0.15); t.scale.setScalar(0.78);
-        t.add(ball(0.05, toon(0xf6ecd2), 0, 0, 0), ball(0.09, m, 0, -0.06, -0.075, 0.85, 1.25, 0.85), ball(0.066, m, 0, -0.18, -0.1, 0.75, 1.5, 0.75));
-        h.add(t);
-        break;
-      }
-      case "braid": { // a long braid down the back
-        scalp(0.214, 0.6);
-        tuft(0.06, 0.32, 0.115, 0.08, 1.4, 0.55, 0.7, -0.35);
-        const t = this.tail = new THREE.Group();
-        t.position.set(0, 0.17, -0.18); t.scale.setScalar(0.85);
-        for (let i = 0; i < 3; i++) t.add(ball(0.058 - i * 0.006, m, (i % 2 ? 1 : -1) * 0.012, -i * 0.078, -0.02 - i * 0.012, 1, 0.9, 0.85));
-        t.add(ball(0.028, toon(0xf6ecd2), 0, -0.235, -0.05));
-        h.add(t);
-        break;
-      }
-      case "beard": { // close-cropped, with a short full beard
-        scalp(0.202, 0.5, -0.38);
-        const b = mesh(new THREE.SphereGeometry(0.216, 28, 16, 0, Math.PI * 2, Math.PI * 0.6, Math.PI * 0.4), m, 0, 0.182, 0.006);
+      case "crop": cover(0.193, 0.5, -0.6); lump(0.06, 0.02, 0.17, 0.075, 1.3, 0.8, 1, -0.3); break;
+      case "buns": cover(0.193, 0.5, -0.55); for (const s of [-1, 1]) lump(0.06, s * 0.13, 0.165, -0.03); break;
+      case "curls": lump(0.208, 0, 0.042, -0.048); break;
+      case "beard": {
+        const b = soft(mesh(new THREE.SphereGeometry(0.203, 32, 18, 0, Math.PI * 2, Math.PI * 0.58, Math.PI * 0.42), hair, 0, 0.002, 0.01));
         (b.material as THREE.Material).side = THREE.DoubleSide;
-        b.rotation.x = 0.12;
-        // (The mustache, with the smile under it.)
-        h.add(b, ...[-1, 1].map((q) => { const o = ball(0.034, m, q * 0.035, 0.122, 0.182, 1.35, 0.6, 0.6); o.rotation.z = -q * 0.25; return o; }));
         break;
       }
+      case "bob": cover(0.2, 0.68, -0.8); break;
+      case "tail": cover(0.193, 0.5, -0.6); lump(0.07, 0, 0.07, -0.185, 0.9, 1.25, 0.8); break;
+      case "swoop": cover(0.19, 0.5, -0.65); lump(0.095, 0.03, 0.15, 0.06, 1.35, 0.62, 1, -0.25); break;
+      case "braid": cover(0.193, 0.55, -0.65); lump(0.065, 0, -0.09, -0.185); break;
     }
-    this.head.add(h);
   }
 
   /** A robot: a smooth pale helmet with a cap in their color, a dark visor and two lit eyes. */
   private robotHead(color: number) {
     const h = this.head;
-    h.add(ball(0.195, toon(0xdfe5ea), 0, 0.18, 0, 0.98, 1.02, 1));
-    const crown = mesh(new THREE.SphereGeometry(0.206, 28, 12, 0, Math.PI * 2, 0, Math.PI * 0.34), toon(color), 0, 0.182, 0);
-    h.add(crown);
-    const visor = mesh(new THREE.SphereGeometry(0.205, 26, 12, Math.PI * 0.5 - 1.05, 2.1, Math.PI * 0.37, Math.PI * 0.25), toon(0x1a1d24), 0, 0.182, 0.002);
+    h.add(ball(0.19, toon(0xdfe5ea)));
+    h.add(mesh(new THREE.SphereGeometry(0.2, 30, 14, 0, Math.PI * 2, 0, Math.PI * 0.34), toon(color)));
+    const visor = mesh(new THREE.SphereGeometry(0.2, 28, 12, Math.PI * 0.5 - 1.05, 2.1, Math.PI * 0.37, Math.PI * 0.25), toon(0x1a1d24));
     (visor.material as THREE.Material).side = THREE.DoubleSide;
     h.add(visor);
     for (const s of [-1, 1]) {
-      const eye = mark(ball(0.026, lit(0xb8fbff), s * 0.066, 0.186, 0.192, 0.85, 1.35, 0.5));
+      const eye = mark(ball(0.026, lit(0xb8fbff), s * 0.066, 0.004, 0.187, 0.85, 1.35, 0.5));
       this.eyes.push(eye);
-      const ear = mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.04, 18), toon(0x5a6270), s * 0.195, 0.175, 0);
-      ear.rotation.z = Math.PI / 2;
-      h.add(eye, ear);
+      h.add(eye);
     }
   }
 
-  /** What this one made of their suit: a helmet of their own and one thing on the chest or back. */
-  private gear(k: Looks, color: number, suit: THREE.Material, pack: THREE.Group) {
-    const g = new THREE.Group(), R = HELM_R, acc = toon(k.accColor), metal = toon(METAL), dark = toon(0x4a4038);
+  /** The helmet this one made: clear glass and one idea. */
+  private gear(k: Looks, suit: THREE.Material, pack: THREE.Object3D) {
+    const g = new THREE.Group(), R = HELM_R, acc = toon(k.accColor);
     g.position.y = HELM_Y;
     this.chest.add(g);
-    const glass = (geo: THREE.BufferGeometry = new THREE.SphereGeometry(R, 40, 28)) => { const o = new THREE.Mesh(geo, helmetGlass()); o.renderOrder = 5; g.add(onLayer1(o)); return o; };
-    const both = (o: THREE.Mesh) => { (o.material as THREE.Material).side = THREE.DoubleSide; return o; };
-    /** Part of a shell just outside the glass, from the top down to `down` (0..1 of the way), tipped back. */
-    const crown = (m: THREE.Material, down: number, tip: number, rr = R * 1.03) => { const c = both(mesh(new THREE.SphereGeometry(rr, 34, 16, 0, Math.PI * 2, 0, Math.PI * down), m)); c.rotation.x = tip; g.add(c); return c; };
-    const hoop = (rr: number, tube: number, m: THREE.Material, y = 0) => { const h = mesh(new THREE.TorusGeometry(rr, tube, 8, 36), m, 0, y, 0); return h; };
-    const front = (o: THREE.Mesh) => { this.chest.add(o); return o; };
+    // (Nothing up here throws a shadow on the face.)
+    const add = (o: THREE.Mesh, both = false) => { o.castShadow = false; if (both) (o.material as THREE.Material).side = THREE.DoubleSide; g.add(o); return o; };
+    const glass = (geo: THREE.BufferGeometry = new THREE.SphereGeometry(R, 44, 30)) => { const o = new THREE.Mesh(geo, helmetGlass()); o.renderOrder = 5; g.add(onLayer1(o)); };
+    /** A shell over the glass, from the top down to `down`, tipped back off the face. */
+    const shell = (m: THREE.Material, down: number, tip: number, r = R * 1.03) => { add(mesh(new THREE.SphereGeometry(r, 36, 18, 0, Math.PI * 2, 0, Math.PI * down), m), true).rotation.x = tip; };
+    if (k.hair !== "bob") glass();
     switch (k.hair) {
-      case "crop": { // Pip, always cold: a quilted suit, puffed in rolls
-        glass();
-        for (const [y, rr] of [[0.15, 0.142], [0.24, 0.152], [0.33, 0.158]]) {
-          const roll = front(mesh(new THREE.TorusGeometry(rr, 0.044, 10, 30), suit, 0, y, 0));
-          roll.rotation.x = Math.PI / 2; roll.scale.set(1.08, 0.86, 1);
-        }
-        for (const { sh } of this.arms) for (const y of [-0.05, -0.13]) { const o = mesh(new THREE.TorusGeometry(0.05, 0.026, 8, 18), suit, 0, y, 0); o.rotation.x = Math.PI / 2; sh.add(o); }
-        break;
-      }
-      case "buns": { // Dot hears everything: a listening dish on each side
-        glass();
+      case "crop": break; // Pip: a plain bowl and a big scarf
+      case "buns": // Dot: a listening dish each side
         for (const s of [-1, 1]) {
-          const d = new THREE.Group(); d.position.set(s * R * 0.93, 0.03, 0.06); d.rotation.y = -s * 0.75; // (turned a little forward)
-          const dish = both(mesh(new THREE.SphereGeometry(0.15, 26, 10, 0, Math.PI * 2, 0, Math.PI * 0.36), acc, s * 0.16, 0, 0)); dish.rotation.z = s * Math.PI / 2;
-          const stem = mesh(new THREE.CylinderGeometry(0.03, 0.045, 0.06, 14), dark, s * 0.02, 0, 0); stem.rotation.z = Math.PI / 2;
-          d.add(dish, stem, ball(0.03, toon(CLOTH), s * 0.12, 0, 0));
-          g.add(d);
+          const d = add(mesh(new THREE.SphereGeometry(0.1, 26, 12, 0, Math.PI * 2, 0, Math.PI * 0.42), acc, s * (R + 0.075), 0.01, 0.02), true);
+          d.rotation.set(0, -s * 0.6, s * Math.PI / 2, "YXZ");
         }
         break;
-      }
-      case "curls": { // Bramble: an old copper diving helmet, bolts and all
-        const cu = toon(0xc27a45);
-        glass();
-        crown(cu, 0.27, -0.5);
-        const rim = hoop(R * 0.86, 0.036, cu, 0.0); rim.position.z = 0.15; rim.rotation.x = -0.12; g.add(rim);
-        for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4 + 0.39; g.add(ball(0.024, toon(0xe7b27c), Math.cos(a) * R * 0.86, Math.sin(a) * R * 0.86, 0.185 - Math.sin(a) * 0.03)); }
-        for (const s of [-1, 1]) { const st = front(mesh(new THREE.BoxGeometry(0.045, 0.24, 0.03), dark, s * 0.085, 0.27, 0.118)); st.rotation.x = -0.07; front(ball(0.024, toon(0xe7b27c), s * 0.085, 0.17, 0.14)); }
+      case "curls": { // Bramble: a copper diving helmet
+        const cu = toon(0xc27a45), rim = add(mesh(new THREE.TorusGeometry(R * 0.84, 0.03, 10, 40), cu, 0, 0, R * 0.52));
+        rim.rotation.x = -0.06;
+        shell(cu, 0.3, -0.75);
         break;
       }
-      case "beard": { // Tock: a hard hat with a lamp, sealed on; a tool in the pocket
-        glass();
-        crown(suit, 0.5, -0.56, R * 1.03);
-        const lip = hoop(R * 1.02, 0.024, toon(shade(color, 0.6))); lip.rotation.x = Math.PI / 2 - 0.56; g.add(lip);
-        const lampBody = mesh(new THREE.CylinderGeometry(0.062, 0.062, 0.06, 18), dark, 0, 0.27, 0.285); lampBody.rotation.x = Math.PI / 2 - 0.5;
-        const lens = mark(mesh(new THREE.SphereGeometry(0.05, 16, 10), lit(0xffeaa8), 0, 0.283, 0.31)); lens.scale.z = 0.5;
-        g.add(lampBody, lens);
-        front(mesh(new THREE.BoxGeometry(0.12, 0.1, 0.035), dark, 0.045, 0.2, 0.128));
-        const sp = front(mesh(new THREE.CapsuleGeometry(0.015, 0.1, 4, 8), metal, 0.06, 0.27, 0.135)); sp.rotation.z = -0.18;
+      case "beard": // Tock: a hard hat with a lamp
+        shell(suit, 0.42, -0.42);
+        add(mesh(new THREE.SphereGeometry(0.045, 18, 12), lit(0xffeaa8), 0, R * 0.78, R * 0.7));
+        break;
+      case "bob": { // Moss: a glass jar with a cork, and a sprout on the air pack
+        const pr = [[0.14, -0.225], [0.225, -0.21], [0.25, -0.14], [0.25, 0.14], [0.22, 0.215], [0.15, 0.24]].map(([x, y]) => new THREE.Vector2(x, y));
+        glass(new THREE.LatheGeometry(new THREE.SplineCurve(pr).getPoints(30), 40));
+        add(mesh(new THREE.CylinderGeometry(0.15, 0.135, 0.075, 26), toon(0xc99a62), 0, 0.262, 0));
+        const leaf = toon(0x6cc06a);
+        for (const [x, y, a] of [[0.15, 0.2, -0.75], [0.09, 0.25, -0.05]]) { const l = ball(0.06, leaf, x, y, -0.03, 0.6, 1.5, 0.45); l.rotation.z = a; pack.add(l); }
         break;
       }
-      case "bob": { // Moss: a big glass jar with a cork, and something growing on the air pack
-        const pr = [[0.2, -0.29], [0.3, -0.27], [0.325, -0.2], [0.325, 0.2], [0.29, 0.29], [0.19, 0.325], [0.185, 0.36]].map(([x, y]) => new THREE.Vector2(x, y));
-        glass(new THREE.LatheGeometry(new THREE.SplineCurve(pr).getPoints(30), 36));
-        const lip = hoop(0.187, 0.02, metal, 0.345); lip.rotation.x = Math.PI / 2;
-        g.add(lip, mesh(new THREE.CylinderGeometry(0.17, 0.155, 0.08, 24), toon(0xc99a62), 0, 0.375, 0));
-        const leaf = toon(0x6cc06a), sprig = new THREE.Group(); sprig.position.set(0.11, 0.16, -0.05);
-        sprig.add(mesh(new THREE.CylinderGeometry(0.012, 0.014, 0.42, 8), toon(0x4d8a4a), 0.1, 0.17, -0.02));
-        sprig.children[0].rotation.z = -0.5;
-        for (const [x, y, a] of [[0.1, 0.22, 0.6], [0.25, 0.27, -1.1], [0.2, 0.38, -0.2]]) { const l = ball(0.062, leaf, x, y, -0.02, 0.62, 1.25, 0.35); l.rotation.z = a; sprig.add(l); }
-        pack.add(sprig);
-        break;
-      }
-      case "tail": { // Clover, first one there: a racer's crest and a little wing each side
-        glass();
-        const crest = mesh(new THREE.TorusGeometry(R * 1.03, 0.045, 8, 30, Math.PI * 0.95), suit); crest.rotation.set(0, -Math.PI / 2, 0); crest.rotation.order = "YXZ"; crest.rotation.z = Math.PI * 0.33;
-        g.add(crest);
+      case "tail": { // Clover: a little wing each side
         const wing = new THREE.Shape();
-        wing.moveTo(0, -0.03); wing.quadraticCurveTo(0.09, 0.1, 0.24, 0.23); wing.quadraticCurveTo(0.27, 0.13, 0.2, 0.09);
-        wing.quadraticCurveTo(0.24, 0.06, 0.17, 0.02); wing.quadraticCurveTo(0.18, -0.03, 0.1, -0.05); wing.quadraticCurveTo(0.03, -0.07, 0, -0.03);
+        wing.moveTo(0, -0.05); wing.quadraticCurveTo(0.05, 0.09, 0.19, 0.17); wing.quadraticCurveTo(0.21, -0.02, 0.07, -0.07); wing.quadraticCurveTo(0.02, -0.08, 0, -0.05);
         for (const s of [-1, 1]) {
-          const w = mesh(new THREE.ExtrudeGeometry(wing, { depth: 0.022, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 2 }), acc, s * R * 0.97, 0, 0.02);
-          w.rotation.y = s > 0 ? 0.55 : Math.PI - 0.55; g.add(w); // (out to the side, swept back)
+          const w = add(mesh(new THREE.ExtrudeGeometry(wing, { depth: 0.02, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.012, bevelSegments: 3 }), acc, s * R * 0.96, 0.01, 0));
+          w.scale.set(0.82, 0.92, 1);
+          w.rotation.y = s > 0 ? 0.45 : Math.PI - 0.45; // (out to the side, swept back)
         }
-        const sash = front(mesh(new THREE.TorusGeometry(0.152, 0.022, 8, 28), acc, 0, 0.27, 0)); sash.rotation.set(Math.PI / 2, 0.62, 0); sash.scale.set(1.12, 0.9, 1);
         break;
       }
-      case "swoop": { // Finn the flyer: a fleece collar and a gold visor pushed up
-        glass();
-        const v = both(mesh(new THREE.SphereGeometry(R * 1.05, 34, 14, Math.PI * 0.5 - 1.5, 3, Math.PI * 0.14, Math.PI * 0.27), toon(0xe8ad3c, 0x7a4a10, 0.4)));
-        v.rotation.x = -0.35; g.add(v);
-        for (const s of [-1, 1]) { const p = mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.045, 18), dark, s * (R + 0.012), 0.05, 0); p.rotation.z = Math.PI / 2; g.add(p); }
-        for (let i = 0; i < 13; i++) { const a = i / 13 * Math.PI * 2; front(ball(0.064, toon(0xf3e4c2), Math.cos(a) * 0.2, 0.425 + (i % 2) * 0.014, Math.sin(a) * 0.185)); }
+      case "swoop": { // Finn: a gold visor pushed up, and a fleece collar
+        shell(toon(0xe8ad3c, 0x7a4a10, 0.4), 0.3, 0.3);
+        const wool = mesh(new THREE.TorusGeometry(0.165, 0.06, 12, 30), toon(0xf3e4c2), 0, HELM_Y - 0.235, 0);
+        wool.rotation.x = Math.PI / 2; this.chest.add(wool);
         break;
       }
-      case "braid": { // Juno: a knitted hat pulled right over the helmet, and a jumper's harness
-        glass();
-        crown(acc, 0.48, -0.54, R * 1.04);
-        const roll = hoop(R * 1.0, 0.046, toon(shade(k.accColor, 0.82)), 0.02); roll.rotation.x = Math.PI / 2 - 0.54; roll.position.z = -0.01;
-        g.add(roll, ball(0.085, toon(CLOTH), 0, R * 1.03, -0.15));
-        for (const s of [-1, 1]) { const st = front(mesh(new THREE.BoxGeometry(0.04, 0.33, 0.026), dark, 0, 0.26, 0.128)); st.rotation.set(-0.07, 0, s * 0.62); }
-        front(ball(0.045, toon(0xe8ad3c), 0, 0.26, 0.142, 1, 1, 0.5));
+      case "braid": { // Juno: a knitted hat pulled over the helmet
+        shell(acc, 0.4, -0.4, R * 1.04);
+        const roll = add(mesh(new THREE.TorusGeometry(R * 0.985, 0.034, 10, 38), toon(shade(k.accColor, 0.82)), 0, 0.075, -0.03));
+        roll.rotation.x = Math.PI / 2 - 0.4;
+        add(ball(0.06, toon(CLOTH), 0, R * 1.02, -0.11));
         break;
       }
     }
   }
 
-  private accessory(k: Looks, robot: boolean) {
-    // (Dot's headphones, Finn's cap and Juno's hat went into their helmets: see `gear`.)
-    if (!robot && (k.acc === "headphones" || k.acc === "cap" || k.acc === "beanie")) return;
-    const m = toon(k.accColor), h = this.head;
-    if (k.acc === "scarf") {
-      const wrap = mesh(new THREE.TorusGeometry(robot ? 0.15 : 0.205, 0.056, 10, 28), m, 0, 0.44, 0.01);
-      wrap.rotation.x = Math.PI / 2 - 0.1;
-      const t = new THREE.Group();
-      t.position.set(0.09, 0.44, robot ? -0.16 : -0.24);
-      t.add(mesh(new THREE.BoxGeometry(0.095, 0.3, 0.036), m, 0, -0.125, 0));
-      this.scarf = t;
-      this.chest.add(wrap, t);
-    } else if (k.acc === "beanie") {
-      const c = mesh(new THREE.SphereGeometry(0.222, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.47), m, 0, 0.215, -0.016);
-      c.rotation.x = -0.24; c.scale.y = 1.08;
-      const roll = mesh(new THREE.TorusGeometry(0.214, 0.03, 8, 30), toon(shade(k.accColor, 0.82)), 0, 0.232, -0.014);
-      roll.rotation.x = Math.PI / 2 - 0.24;
-      h.add(c, roll);
-    } else if (k.acc === "cap") {
-      const c = mesh(new THREE.SphereGeometry(0.219, 28, 14, 0, Math.PI * 2, 0, Math.PI * 0.45), m, 0, 0.225, -0.012);
-      c.rotation.x = -0.12; c.scale.y = 0.88;
-      const brim = mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.018, 28, 1, false, -Math.PI / 2, Math.PI), toon(shade(k.accColor, 0.7)), 0, 0.262, 0.14);
-      brim.rotation.x = 0.14;
-      h.add(c, brim);
-    } else if (k.acc === "headphones") {
-      const band = mesh(new THREE.TorusGeometry(0.222, 0.02, 8, 26, Math.PI), toon(0x3a404c), 0, 0.19, -0.01);
-      h.add(band);
-      for (const s of [-1, 1]) {
-        const cup = mesh(new THREE.CylinderGeometry(0.066, 0.066, 0.05, 20), m, s * 0.212, 0.17, -0.005);
-        cup.rotation.z = Math.PI / 2;
-        h.add(cup);
-      }
-    } else if (k.acc === "goggles") {
-      // Pushed up on the forehead.
-      const strap = mesh(new THREE.TorusGeometry(0.196, 0.013, 8, 30), toon(0x3a2f28), 0, 0.27, -0.01);
-      strap.rotation.x = Math.PI / 2 - 0.22; h.add(strap);
-      for (const s of [-1, 1]) {
-        const rim = mesh(new THREE.TorusGeometry(0.046, 0.016, 8, 20), m, s * 0.056, 0.315, 0.165);
-        const glass = mark(mesh(new THREE.CircleGeometry(0.044, 20), toon(0xbfe6ea), s * 0.056, 0.315, 0.166));
-        rim.rotation.x = glass.rotation.x = -0.5;
-        h.add(rim, glass);
-      }
-    } else if (k.acc === "glasses" && !robot) {
-      for (const s of [-1, 1]) h.add(mark(mesh(new THREE.TorusGeometry(0.047, 0.01, 8, 22), m, s * 0.068, 0.185, 0.186)));
-      h.add(mark(mesh(new THREE.BoxGeometry(0.045, 0.012, 0.012), m, 0, 0.19, 0.2)));
-    } else if (k.acc === "band") {
-      const b = mesh(new THREE.CylinderGeometry(0.209, 0.213, 0.045, 30, 1, true), m, 0, 0.262, -0.006);
-      (b.material as THREE.Material).side = THREE.DoubleSide;
-      b.rotation.x = -0.16;
-      h.add(b);
-    }
+  private addScarf(m: THREE.Material) {
+    const wrap = mesh(new THREE.TorusGeometry(0.16, 0.055, 12, 30), m, 0, HELM_Y - 0.235, 0);
+    wrap.rotation.x = Math.PI / 2 - 0.08;
+    const t = this.scarf = new THREE.Group();
+    t.position.set(0.07, HELM_Y - 0.24, -0.2);
+    t.add(mesh(new THREE.CapsuleGeometry(0.042, 0.2, 6, 12), m, 0, -0.12, 0));
+    t.children[0].scale.z = 0.5;
+    this.chest.add(wrap, t);
   }
   private scarf: THREE.Group | null = null;
 
@@ -422,7 +255,7 @@ export class Person {
     if (this.carried) this.body.remove(this.carried);
     this.carried = obj;
     this.high = high;
-    if (obj) { obj.position.set(0, high ? 1.62 : 0.86, high ? 0.04 : 0.34); this.body.add(obj); }
+    if (obj) { obj.position.set(0, high ? 1.5 : 0.84, high ? 0.04 : 0.32); this.body.add(obj); }
   }
 
   update(t: number, dt: number) {
@@ -469,7 +302,6 @@ export class Person {
     const blink = (t * 0.31 + this.phase) % 1 > 0.972 ? 0.12 : 1;
     const open = Math.max(0.1, blink * (1 - this.shut * 0.92));
     this.eyes.forEach((e) => { e.scale.y = open * (e.userData.y ??= e.scale.y); });
-    if (this.tail) { this.tail.rotation.x = 0.1 + w * 0.35 + Math.abs(Math.sin(p)) * 0.18 * w; this.tail.rotation.z = Math.sin(p) * 0.22 * w + Math.sin(idle) * 0.03; }
     if (this.scarf) { this.scarf.rotation.x = 0.12 + w * 0.75 + Math.sin(t * 7 + this.phase) * 0.12 * w; this.scarf.rotation.z = Math.sin(t * 5 + this.phase) * 0.08 * (0.3 + w); }
   }
 }

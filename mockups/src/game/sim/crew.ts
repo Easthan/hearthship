@@ -280,7 +280,7 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
       if (box && box.item === "module") {
         box.x = c.x; box.y = c.y;
         // A module: the attach point whose doorway you stand by (its ghost shows there).
-        // (Red where its kind doesn't belong: engines at the stern, rooms in pairs on the sides.)
+        // (Red where its kind doesn't belong: engines at the stern, rooms on the sides.)
         const a = attachFor(s, c.x, c.y, box.module ?? undefined);
         c.placeAttach = a ? a.id : null;
         c.placeTile = a ? { ...tileAt(a.x, a.y), ok: a.ok && (!box.module || fitsKind(a, box.module)) && s.phase === "build" } : null;

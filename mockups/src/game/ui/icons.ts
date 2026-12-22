@@ -861,10 +861,10 @@ export type Hair = "crop" | "buns" | "curls" | "beard" | "bob" | "tail" | "swoop
 /** Hair and skin colors, by hair. Shared by the 3D figures and the flat portraits. */
 export const HAIR_LOOK: Record<Hair, { hair: string; skin: string }> = {
   crop: { hair: "#6a3a22", skin: "#f0c09a" },
-  buns: { hair: "#1f1a22", skin: "#e2a878" },
-  curls: { hair: "#2c1c1a", skin: "#7a4a30" },
+  buns: { hair: "#40324c", skin: "#e2a878" },
+  curls: { hair: "#54342a", skin: "#7a4a30" },
   beard: { hair: "#a8512a", skin: "#eab08c" },
-  bob: { hair: "#22242e", skin: "#f0caa0" },
+  bob: { hair: "#3c4360", skin: "#f0caa0" },
   tail: { hair: "#e2b050", skin: "#f4c8a4" },
   swoop: { hair: "#3a2620", skin: "#b07848" },
   braid: { hair: "#4a2430", skin: "#8e5a38" },
@@ -873,113 +873,59 @@ export const ACC_COLOR: Record<Accessory, string> = {
   scarf: "#f6ecd2", goggles: "#e0a040", headphones: "#ff7a5c", beanie: "#e9c25a", cap: "#f0e6d0", glasses: "#b5472f", band: "#f2f0e4", none: "#f6ecd2",
 };
 
-/** A character's flat picture: head and shoulders, sealed in the spacesuit they made themselves (the
- *  same one the 3D figure wears: view/person.ts `gear`). Robots get a pale helmet with a dark visor
- *  and two lit eyes. */
+/** A character's flat picture: head and shoulders in the spacesuit they made themselves, kept very
+ *  simple (a round head, two dot eyes, one shape of hair, one idea for the helmet), the same as the 3D
+ *  figure (view/person.ts). Robots get a pale helmet with a dark visor and two lit eyes. */
 export function portraitSvg(color: string, acc: Accessory, robot = false, head: Hair = "crop"): string {
   const L = HAIR_LOOK[head] ?? HAIR_LOOK.crop, H = L.hair, K = L.skin, A = ACC_COLOR[acc] ?? PAPER;
+  const METAL = "#c9ccc6", CLOTH = "#efe6d2";
   const p = (d: string, fill: string, w = 3.5) => `<path d="${d}" fill="${fill}" ${S} stroke-width="${w}" stroke-linejoin="round"/>`;
   const c = (x: number, y: number, r: number, fill: string, w = 3.5) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" ${S} stroke-width="${w}"/>`;
-  const two = (f: (s: number) => string) => f(-1) + f(1);
-  // Behind the head: hair that hangs down, buns, a tail.
-  const back: Partial<Record<Hair, string>> = {
-    buns: two((s) => c(s * 22, -51, 11, H)),
-    curls: [[-32, -30], [32, -30], [-34, -10], [34, -10], [-22, -50], [22, -50], [0, -58]].map(([x, y]) => c(x * 0.94, y * 0.94, 13, H)).join(""),
-    bob: p("M-34 -30 C-38 0 -36 10 -30 14 H30 C36 10 38 0 34 -30 Z", H),
-    tail: p("M12 -50 C32 -56 45 -36 41 -8 C38 4 30 2 31 -8 C33 -22 26 -34 12 -38 Z", H),
-    braid: p("M22 -24 C38 -14 41 0 37 14 H26 C30 4 24 -2 14 -4 Z", H) + `<path d="M39 -4 L29 0 M39 6 L30 9" ${S} stroke-width="2.5" fill="none"/>`,
-  };
-  const METAL = "#c9ccc6", CLOTH = "#efe6d2", DARK = "#4a4038";
   const line = (d: string, col: string, w: number, o = 1) => `<path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" opacity="${o}"/>`;
-  /** A stroke with an ink edge. */
-  const band = (d: string, col: string, w: number) => line(d, INK, w + 5) + line(d, col, w);
-  const ring = (y = 21) => p(`M-31 ${y} C-20 ${y + 9} 20 ${y + 9} 31 ${y} L33 ${y + 9} C20 ${y + 19} -20 ${y + 19} -33 ${y + 9} Z`, METAL, 3.5);
-  const shine = line("M-39 -30 C-38 -44 -32 -54 -23 -60", "#ffffff", 5, 0.85) + line("M-39 -17 V-19", "#ffffff", 5, 0.85) + line("M38 -4 C36 2 33 7 29 11", "#ffffff", 3.5, 0.5);
-  const pane = (d: string) => ({ back: `<path d="${d}" fill="#a9dbe2" opacity=".3"/>`, front: `<path d="${d}" fill="none" stroke="#d6f1f2" stroke-width="8" opacity=".55"/><path d="${d}" fill="none" ${S} stroke-width="4"/>` + shine });
-  const BOWL = "M0 -73 C28 -73 49 -52 49 -24 C49 2 32 25 0 25 C-32 25 -49 2 -49 -24 C-49 -52 -28 -73 0 -73 Z";
-  const bowl = pane(BOWL), jar = pane("M-24 -66 H24 C40 -64 45 -58 45 -46 V6 C45 20 38 25 24 25 H-24 C-38 25 -45 20 -45 6 V-46 C-45 -58 -40 -64 -24 -66 Z");
-  // What each made of their suit: `out` over the glass, `chest` on the front, `behind` on the back.
-  const GEAR: Record<Hair, { glass?: typeof bowl; out: string; chest: string; behind?: string }> = {
-    crop: { out: "", chest: line("M-42 46 C-20 53 20 53 42 46 M-28 28 C-31 38 -31 50 -29 60 M28 28 C31 38 31 50 29 60", INK, 3) },
-    buns: {
-      out: two((s) => p(`M${s * 47} -36 C${s * 53} -36 ${s * 59} -28 ${s * 59} -18 C${s * 59} -8 ${s * 53} 0 ${s * 47} 0 C${s * 50} -12 ${s * 50} -24 ${s * 47} -36 Z`, A, 3)),
-      chest: p("M-13 42 H13 V60 H-13 Z", DARK, 3) + line("M-8 52 H-5 L-2 47 L2 56 L5 52 H8", GLOW, 2.5),
-    },
-    curls: {
-      out: `<circle cx="0" cy="-23" r="45" fill="none" stroke="${INK}" stroke-width="13"/><circle cx="0" cy="-23" r="45" fill="none" stroke="#c27a45" stroke-width="8"/>` +
-        [22, 67, 113, 158, 202, 247, 293, 338].map((a) => c(Math.cos(a * Math.PI / 180) * 45, -23 + Math.sin(a * Math.PI / 180) * 45, 3.2, "#e7b27c", 2)).join("").replace(/(\d+\.\d)\d+/g, "$1") +
-        p("M-12 -66 C-12 -80 12 -80 12 -66 Z", "#c27a45", 3),
-      chest: two((s) => band(`M${s * 24} 38 V60`, DARK, 6)) + two((s) => c(s * 24, 50, 4, "#e7b27c", 2.5)),
-    },
-    beard: {
-      out: p("M-49 -34 C-50 -84 50 -84 49 -34 C30 -46 -30 -46 -49 -34 Z", color, 4) + line("M-49 -35 C-30 -47 30 -47 49 -35", INK, 8) + line("M-48 -35 C-30 -47 30 -47 48 -35", "#c9a060", 3) +
-        c(0, -62, 9, DARK, 3) + c(0, -62, 5, "#ffeaa8", 0),
-      chest: line("M14 52 L18 38", INK, 9) + line("M14 52 L18 38", METAL, 5) + p("M4 46 H26 V60 H4 Z", DARK, 3),
-    },
-    bob: {
-      glass: jar, out: p("M-25 -78 H25 L22 -65 H-22 Z", "#c99a62", 3.5) + p("M-28 -68 H28 V-61 H-28 Z", METAL, 3),
-      chest: p("M8 42 H28 V60 H8 Z", DARK, 3) + p("M18 56 C12 52 14 46 20 45 C24 50 22 55 18 56 Z", "#6cc06a", 2),
-      behind: band("M44 40 C50 22 51 10 50 -2", "#4d8a4a", 3) + p("M50 0 C42 -8 46 -18 53 -21 C59 -13 58 -4 50 0 Z", "#6cc06a", 3) + p("M50 16 C50 6 55 2 59 2 C60 10 57 16 50 16 Z", "#6cc06a", 3),
-    },
-    tail: {
-      out: p("M-8 -74 C-3 -78 3 -78 8 -74 L6 -56 C3 -58 -3 -58 -6 -56 Z", color, 3) + two((s) => p(`M${s * 46} -22 C${s * 50} -34 ${s * 54} -44 ${s * 58} -50 C${s * 60} -40 ${s * 59} -32 ${s * 56} -27 C${s * 59} -26 ${s * 59} -20 ${s * 54} -17 C${s * 55} -13 ${s * 50} -10 ${s * 46} -12 Z`, A, 3)),
-      chest: band("M-30 36 L18 60", A, 8),
-    },
-    swoop: {
-      out: p("M-48 -36 C-44 -84 44 -84 48 -36 C40 -48 28 -53 0 -53 C-28 -53 -40 -48 -48 -36 Z", "#e8ad3c", 4) + line("M-32 -56 C-22 -65 -8 -68 4 -68", "#fff0b8", 5, 0.9) + two((s) => c(s * 48, -26, 7, DARK, 3)),
-      chest: [-34, -23, -11, 0, 11, 23, 34].map((x) => c(x, 31 - Math.abs(x) * 0.14, 9, "#f3e4c2", 3)).join("") + p("M0 49 L16 45 L12 53 L0 56 L-12 53 L-16 45 Z", "#e8ad3c", 2.5),
-    },
-    braid: {
-      out: p("M-49 -40 C-46 -82 46 -82 49 -40 Z", A, 4) + p("M-53 -45 C-20 -53 20 -53 53 -45 L53 -32 C20 -40 -20 -40 -53 -32 Z", "#c99f3c", 3.5) + line("M-36 -47 V-38 M-18 -49 V-40 M0 -50 V-41 M18 -49 V-40 M36 -47 V-38", INK, 2.5, 0.55),
-      chest: band("M-28 34 L16 60 M28 34 L-16 60", DARK, 5) + c(0, 51, 6.5, "#e8ad3c", 3),
-    },
-  };
-  const G = GEAR[head] ?? GEAR.crop, glass = G.glass ?? bowl;
-  // The air pack behind the shoulders, then the suit with its seams.
-  const pack = two((s) => p(`M${s * 20} 14 H${s * 40} C${s * 48} 14 ${s * 49} 20 ${s * 49} 28 V60 H${s * 20} Z`, robot ? "#8f99a6" : CLOTH, 3.5));
-  const body = pack + (robot ? "" : G.behind ?? "") + p("M-49 60 C-50 36 -36 25 -14 21 H14 C36 25 50 36 49 60 Z", color, 4) +
-    line("M-33 60 C-35 52 -34 46 -31 42 M33 60 C35 52 34 46 31 42", INK, 3) +
-    (robot ? p("M-9 4 H9 V20 C4 25 -4 25 -9 20 Z", "#7d8794", 3) + ring(17) : "");
-  let face: string;
+  const two = (f: (s: number) => string) => f(-1) + f(1);
+  const svg = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -80 120 140">${inner}</svg>`;
+  // The air pack behind the shoulders, the suit, the seal the helmet locks onto.
+  const pack = two((s) => p(`M${s * 20} 16 H${s * 36} C${s * 44} 16 ${s * 46} 21 ${s * 46} 29 V60 H${s * 20} Z`, robot ? "#8f99a6" : CLOTH));
+  const suit = p("M-45 60 C-46 38 -34 25 -14 21 H14 C34 25 46 38 45 60 Z", color, 4);
+  const seal = p("M-27 19 C-18 27 18 27 27 19 L29 27 C18 37 -18 37 -29 27 Z", METAL);
+  const scarf = p("M8 32 L15 57 L2 57 L0 34 Z", A) + p("M-31 16 C-18 26 18 26 31 16 C36 21 36 28 32 32 C18 41 -18 41 -32 32 C-36 28 -36 21 -31 16 Z", A);
+  const neck = acc === "scarf" ? scarf : seal;
   if (robot) {
-    face = two((s) => `<rect x="${s * 33 - 5}" y="-30" width="10" height="18" rx="4" fill="#5a6270" ${S} stroke-width="3"/>`) +
+    return svg(pack + p("M-8 0 H8 V24 H-8 Z", "#7d8794", 3) + suit + neck +
       p("M-31 -20 C-31 -58 31 -58 31 -20 C31 2 18 10 0 10 C-18 10 -31 2 -31 -20 Z", "#dfe5ea", 4) +
       p("M-28 -34 C-20 -56 20 -56 28 -34 C12 -41 -12 -41 -28 -34 Z", color, 3) +
       p("M-26 -24 C-12 -30 12 -30 26 -24 C27 -10 20 -4 0 -4 C-20 -4 -27 -10 -26 -24 Z", "#1a1d24", 3) +
-      two((s) => `<ellipse cx="${s * 11}" cy="-16" rx="4.5" ry="7" fill="${GLOW}"/>`);
-  } else {
-    const front: Record<Hair, string> = {
-      crop: p("M-32 -20 C-36 -42 -30 -50 -24 -52 L-20 -60 L-10 -56 L-3 -66 L6 -57 L17 -62 L20 -53 C32 -50 36 -38 32 -20 C26 -28 25 -34 20 -38 C8 -32 -12 -34 -20 -38 C-25 -33 -27 -28 -32 -20 Z", H),
-      buns: p("M-32 -18 C-36 -44 -22 -56 0 -56 C22 -56 36 -44 32 -18 C28 -26 22 -36 2 -42 C-18 -36 -28 -28 -32 -18 Z", H),
-      curls: [[-26, -40], [-12, -48], [4, -49], [19, -44], [29, -34]].map(([x, y]) => c(x, y, 12, H)).join(""),
-      beard: p("M-31 -20 C-34 -48 -18 -54 0 -54 C18 -54 34 -48 31 -20 C28 -32 24 -38 16 -40 C4 -43 -8 -42 -18 -39 C-25 -36 -28 -30 -31 -20 Z", H) +
-        p("M-31 -18 C-32 6 -16 20 0 20 C16 20 32 6 31 -18 C28 -6 22 -3 14 -4 C6 -8 -6 -8 -14 -4 C-22 -3 -28 -6 -31 -18 Z", H),
-      bob: p("M-33 -14 C-38 -46 -20 -57 0 -57 C20 -57 38 -46 33 -14 L27 -14 L26 -30 C10 -27 -10 -27 -26 -30 L-27 -14 Z", H),
-      tail: p("M-32 -18 C-35 -46 -18 -56 2 -56 C24 -56 35 -44 32 -18 C29 -28 26 -34 20 -40 C6 -30 -14 -30 -22 -34 C-27 -30 -30 -26 -32 -18 Z", H),
-      swoop: p("M-31 -20 C-34 -40 -30 -48 -22 -50 C-14 -66 18 -72 34 -54 C30 -54 29 -52 31 -46 C34 -38 33 -28 31 -20 C28 -28 27 -34 23 -38 C6 -36 -14 -40 -21 -40 C-27 -34 -29 -28 -31 -20 Z", H),
-      braid: p("M-32 -18 C-36 -46 -20 -56 0 -56 C22 -56 36 -46 32 -18 C30 -26 28 -30 24 -34 C8 -32 -4 -38 -8 -44 C-14 -36 -26 -30 -32 -18 Z", H),
-    };
-    face = two((s) => `<ellipse cx="${s * 31}" cy="-16" rx="5" ry="7" fill="${K}" ${S} stroke-width="3"/>`) +
-      p("M-30 -22 C-30 -56 30 -56 30 -22 C30 0 14 14 0 14 C-14 14 -30 0 -30 -22 Z", K, 4) +
-      front[head] +
-      two((s) => `<ellipse cx="${s * 11}" cy="-17" rx="4" ry="6" fill="${INK}"/><circle cx="${s * 11 - 1.4}" cy="-19.5" r="1.6" fill="#fff"/><path d="M${s * 7} -29 Q${s * 12} -32 ${s * 17} -28" fill="none" stroke="${H}" stroke-width="3" stroke-linecap="round"/><ellipse cx="${s * 19}" cy="-7" rx="4.5" ry="2.6" fill="#e0584a" opacity=".35"/>`) +
-      `<path d="M-2 -10 Q1 -7 3 -10" fill="none" stroke="${INK}" stroke-width="2" stroke-linecap="round" opacity=".6"/><path d="M-7 -1 Q0 5 7 -1" fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round"/>`;
+      two((s) => `<ellipse cx="${s * 11}" cy="-16" rx="4.5" ry="7" fill="${GLOW}"/>`));
   }
-  const worn: Record<Accessory, string> = {
-    none: "",
-    scarf: p("M10 32 L18 59 L3 59 L1 34 Z", A, 3) + p("M-35 17 C-20 28 20 28 35 17 C40 22 40 30 36 34 C20 44 -20 44 -36 34 C-40 30 -40 22 -35 17 Z", A, 3.5),
-    beanie: p("M-32 -34 C-32 -70 32 -70 32 -34 Z", A, 4) + p("M-35 -40 H35 V-29 H-35 Z", "#c99f3c", 3),
-    cap: p("M-32 -36 C-32 -68 32 -68 32 -36 Z", A, 4) + p("M-30 -38 C-12 -44 14 -44 40 -34 C42 -28 36 -27 30 -29 C12 -34 -12 -34 -30 -31 Z", "#8d8474", 3),
-    headphones: `<path d="M-35 -18 C-38 -72 38 -72 35 -18" fill="none" stroke="${INK}" stroke-width="10"/><path d="M-35 -18 C-38 -72 38 -72 35 -18" fill="none" stroke="#4a515e" stroke-width="4"/>` +
-      two((s) => `<rect x="${s * 37 - 7}" y="-29" width="14" height="25" rx="6" fill="${A}" ${S} stroke-width="3"/>`),
-    goggles: `<path d="M-31 -38 C-12 -46 12 -46 31 -38" fill="none" stroke="${INK}" stroke-width="9"/><path d="M-31 -38 C-12 -46 12 -46 31 -38" fill="none" stroke="#6a4a34" stroke-width="4"/>` +
-      two((s) => `<circle cx="${s * 11}" cy="-43" r="9.5" fill="#bfe6ea" stroke="${A}" stroke-width="5"/><circle cx="${s * 11}" cy="-43" r="12" fill="none" ${S} stroke-width="2.5"/>`),
-    glasses: robot ? "" : two((s) => `<circle cx="${s * 11}" cy="-17" r="9.5" fill="#ffffff" fill-opacity=".25" stroke="${A}" stroke-width="3.5"/>`) + `<path d="M-2 -18 H2" stroke="${A}" stroke-width="3.5"/>`,
-    band: p("M-31 -36 C-12 -42 12 -42 31 -36 L32 -28 C12 -34 -12 -34 -32 -28 Z", A, 3),
+  // The head is a circle of 27 round (0, -18); the glass one of 41 round (0, -19).
+  const cap = p("M-28 -16 C-31 -38 -17 -48 0 -48 C17 -48 31 -38 28 -16 C22 -29 12 -33 0 -33 C-12 -33 -22 -29 -28 -16 Z", H);
+  const HAIR: Record<Hair, { behind?: string; front?: string }> = {
+    crop: { front: p("M-28 -16 C-31 -38 -17 -48 -4 -48 L6 -54 L9 -47 C24 -45 30 -34 28 -16 C22 -29 12 -33 0 -33 C-12 -33 -22 -29 -28 -16 Z", H) },
+    buns: { behind: two((s) => c(s * 20, -42, 9, H)), front: cap },
+    curls: { behind: c(0, -22, 32, H) },
+    beard: { front: p("M-27 -14 C-20 -5 -10 -3 0 -3 C10 -3 20 -5 27 -14 C29 3 16 12 0 12 C-16 12 -29 3 -27 -14 Z", H) },
+    bob: { behind: p("M-31 -20 C-31 -58 31 -58 31 -20 V4 C31 8 28 9 25 9 H-25 C-28 9 -31 8 -31 4 Z", H), front: p("M-28 -20 C-30 -40 -16 -48 0 -48 C16 -48 30 -40 28 -20 L26 -27 C10 -31 -10 -31 -26 -27 Z", H) },
+    tail: { behind: p("M14 -44 C32 -46 38 -30 34 -10 C32 -4 26 -6 26 -12 Z", H), front: cap },
+    swoop: { front: p("M-28 -16 C-32 -36 -22 -44 -12 -46 C4 -58 24 -52 28 -38 C30 -32 30 -24 28 -16 C24 -28 18 -32 8 -32 C-6 -30 -20 -32 -28 -16 Z", H) },
+    braid: { behind: c(27, 1, 9, H), front: cap },
   };
-  const svg = (inner: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-60 -80 120 140">${inner}</svg>`;
-  if (robot) return svg(body + face + (worn[acc] ?? ""));
-  // (Dot's headphones, Finn's cap and Juno's hat are their helmets' now; a scarf goes on over the seal.)
-  const inside = acc === "goggles" || acc === "glasses" || acc === "band" ? worn[acc] : "";
-  return svg(body + glass.back + (back[head] ?? "") + face + inside + glass.front + ring() + G.out + G.chest + (acc === "scarf" ? worn.scarf : ""));
+  const BOWL = "M0 -60 A41 41 0 1 1 0 22 A41 41 0 1 1 0 -60 Z", JAR = "M-22 -53 H22 C34 -52 38 -46 38 -37 V8 C38 18 33 22 22 22 H-22 C-33 22 -38 18 -38 8 V-37 C-38 -46 -34 -52 -22 -53 Z";
+  /** What goes over the glass: each one's own idea. */
+  const OVER: Record<Hair, string> = {
+    crop: "",
+    buns: two((s) => p(`M${s * 38} -33 C${s * 46} -33 ${s * 52} -27 ${s * 52} -18 C${s * 52} -9 ${s * 46} -3 ${s * 38} -3 C${s * 42} -13 ${s * 42} -23 ${s * 38} -33 Z`, A)),
+    curls: `<circle cx="0" cy="-19" r="40" fill="none" stroke="${INK}" stroke-width="11"/><circle cx="0" cy="-19" r="40" fill="none" stroke="#c27a45" stroke-width="6"/>`,
+    beard: p("M-42 -29 C-41 -72 41 -72 42 -29 C24 -38 -24 -38 -42 -29 Z", color, 4) + c(0, -51, 6.5, "#ffeaa8"),
+    bob: p("M-22 -64 H22 L19 -51 H-19 Z", "#c99a62"),
+    tail: two((s) => p(`M${s * 38} -14 C${s * 42} -28 ${s * 48} -38 ${s * 57} -42 C${s * 58} -26 ${s * 53} -12 ${s * 41} -8 Z`, A)),
+    swoop: p("M-41 -28 C-37 -70 37 -70 41 -28 C32 -40 20 -43 0 -43 C-20 -43 -32 -40 -41 -28 Z", "#e8ad3c", 4),
+    braid: c(0, -63, 7, CLOTH) + p("M-41 -34 C-38 -70 38 -70 41 -34 Z", A, 4) + p("M-43 -39 C-18 -46 18 -46 43 -39 V-28 C18 -35 -18 -35 -43 -28 Z", "#c99f3c"),
+  };
+  const glass = head === "bob" ? JAR : BOWL, h = HAIR[head] ?? HAIR.crop;
+  const sprout = head === "bob" ? p("M44 24 C36 12 40 0 48 -4 C55 6 53 17 44 24 Z", "#6cc06a") + p("M45 28 C44 17 50 10 58 10 C59 20 54 28 45 28 Z", "#6cc06a") : "";
+  const wool = p("M-32 17 C-18 26 18 26 32 17 C41 20 40 34 31 35 C18 42 -18 42 -31 35 C-40 34 -41 20 -32 17 Z", "#f3e4c2");
+  return svg(pack + sprout + suit + `<path d="${glass}" fill="#a9dbe2" opacity=".3"/>` + (h.behind ?? "") + c(0, -18, 27, K, 4) + (h.front ?? "") +
+    two((s) => `<ellipse cx="${s * 9.5}" cy="-17" rx="3.8" ry="6" fill="${INK}"/>`) +
+    `<path d="${glass}" fill="none" stroke="#d6f1f2" stroke-width="8" opacity=".5"/><path d="${glass}" fill="none" ${S} stroke-width="4"/>` + line("M-32 -25 C-31 -35 -27 -42 -21 -47", "#ffffff", 4.5, 0.85) +
+    (OVER[head] ?? "") + (head === "swoop" ? wool : neck));
 }

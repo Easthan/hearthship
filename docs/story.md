@@ -44,3 +44,22 @@ and adds a slot on the power line.
 Each scene in the middle of a run shows once per sitting, so a second run isn't slowed down. The two
 endings always play. `view/intro.ts` holds the scenes; `watchStory` in `main.ts` decides when.
 `game.html?scenes=0` turns them off, and `hs.scene("home")` plays one by hand.
+
+## The crew
+
+They aren't astronauts. They're neighbors who made their own suits out of what they had, so everyone's
+is different and none is standard issue. All are sealed boots to helmet, with the same neck ring and
+air pack, and the suit is always the player's color. Kept very simple
+(Ethan, 22 Dec): smooth slim bodies, a round head with two dot eyes, one shape of hair, and one idea each
+for the helmet.
+
+| Who | What they made |
+|---|---|
+| Pip | a plain bowl and a big scarf (always cold) |
+| Dot | a listening dish on each side |
+| Bramble | an old copper diving helmet |
+| Tock | a hard hat with a lamp |
+| Moss | a glass jar with a cork, and a sprout on the air pack |
+| Clover | two little wings |
+| Finn | a gold visor pushed up, and a fleece collar |
+| Juno | a knitted hat pulled over the helmet |

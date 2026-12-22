@@ -326,7 +326,7 @@ export class ShipView {
   // ------------------------------------------------------------------ building
 
   /** Rebuild the ship from the loaded floor plan. `hide`: modules whose tiles to leave out (still
-   *  sliding in; a mirrored pair slides in together). */
+   *  sliding in). */
   private rebuild(s: GameState | null, hide: ShipModule[] = []) {
     disposeTree(this.built);
     this.built.clear();

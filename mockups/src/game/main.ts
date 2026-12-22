@@ -375,7 +375,7 @@ async function start() {
     helpers: params.get("helpers") !== "0",
   });
   select = new Select(stage, {
-    robot: (c) => robots.has(c.id), joinUrl: () => joinUrl, online: () => host.online, botLevel: () => botLevel,
+    robot: (c) => robots.has(c.id) && !drawPeople, joinUrl: () => joinUrl, online: () => host.online, botLevel: () => botLevel,
     addRobot, removeRobot: removeLastBot, setLevel: (l) => { botLevel = l; },
     cycleRobot: (slot) => {
       const c = s.crew[slot];
