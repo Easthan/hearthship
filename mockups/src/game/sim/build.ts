@@ -229,6 +229,10 @@ export function suggestTile(s: GameState, kind: ThingKind, moving: number | null
     if (!sd) return 0;
     return (sideCount(kind, -sd) - sideCount(kind, sd)) * 2.5 + (sideCount(null, -sd) - sideCount(null, sd)) * 0.8;
   };
+  // Spread out: a wall in a room with no gun or hatch yet beats one beside others (the cockpit and the
+  // first room count as one).
+  const part = (tx: number, ty: number) => s.hull.modules.find((m) => tx >= m.tx && tx < m.tx + m.w && ty >= m.ty && ty < m.ty + m.h)?.id ?? -1;
+  const crowd = (tx: number, ty: number) => { const p = part(tx, ty); return Math.min(4, others.filter((t) => isWallKind(t.kind) && part(t.tx, t.ty) === p).length) * 2.5; };
   const score = (tx: number, ty: number): number => {
     const w = wallSpot(tx, ty);
     switch (kind) {
@@ -237,13 +241,13 @@ export function suggestTile(s: GameState, kind: ThingKind, moving: number | null
         const up = Math.abs(Math.atan2(Math.sin(w!.facing + Math.PI / 2), Math.cos(w!.facing + Math.PI / 2)));
         // ...and most of all where it covers what the guns aboard can't reach yet.
         const guns = near("gun");
-        return 10 - up * 3 - ty * 0.3 + Math.min(4, minDist(tx, ty, guns.map((g) => ({ x: g.x, y: g.y }))) * 0.8) + balance(tx)
+        return 10 - (part(tx, ty) < 0 ? up * 3 + ty * 0.3 : 5) - crowd(tx, ty) + Math.min(4, minDist(tx, ty, guns.map((g) => ({ x: g.x, y: g.y }))) * 0.8) + balance(tx)
           + (machineOver(s, { tx, ty }, "gunBay") ? 4 : 0) + newCover(s, tx, ty, guns) * (guns.length ? 22 : 8) + bareSides(s, tx, ty, guns) * 9;
       }
       case "hatch": {
         // A side of the hold, away from other hatches and guns.
         const side = Math.abs(Math.cos(w!.facing)) > 0.9 ? 3 : 0;
-        return 10 + side - Math.abs(ty - holdRow()) * 0.6 + Math.min(4, minDist(tx, ty, near("hatch").map((g) => ({ x: g.x, y: g.y }))) * 0.8)
+        return 10 + (part(tx, ty) < 0 ? side - Math.abs(ty - holdRow()) * 0.6 : side * 0.4) - crowd(tx, ty) + Math.min(4, minDist(tx, ty, near("hatch").map((g) => ({ x: g.x, y: g.y }))) * 0.8)
           - (near("gun").some((g) => Math.abs(g.tx - tx) + Math.abs(g.ty - ty) <= 1) ? 3 : 0) + balance(tx) + (machineOver(s, { tx, ty }, "hatchBay") ? 5 : 0);
       }
       case "part": return 10 - LINE_TILES.findIndex((t) => t.tx === tx && t.ty === ty);
@@ -350,17 +354,15 @@ function drawPart(s: GameState, avoid: PartId[]): PartId {
 }
 
 /**
- * What the starter kit holds, by crew size (enough stations for every pair of hands: bigger crews
- * start with a hatch and a gun on each side) and the run's starting gear (variety.ts).
+ * What the starter kit holds, by crew size and the run's starting gear (variety.ts). Only the first few
+ * guns and hatches: a big crew's others come inside the rooms they add (`stillToCome`), so the first room
+ * stays clear and people spread out as the ship grows (Ethan, 23 Dec: "Spread them out").
  */
 export function starterKit(crew: number, gear: GearKind | null = null): ThingKind[] {
   const kit: ThingKind[] = ["gun", "hatch", "crank", "ammo"];
   if (crew >= 3) kit.push("snacks");
-  if (crew >= 3) kit.push("hatch");
-  if (crew >= 4) kit.push("gun");
   if (crew >= 5) kit.push("hatch");
-  if (crew >= 6) kit.push("hatch", "ammo");
-  if (crew >= 7) kit.push("gun");
+  if (crew >= 6) kit.push("gun", "hatch");
   if (crew >= 8) kit.push("gun");
   switch (gear) {
     case "gunner": kit.push("ammo"); break;
@@ -370,6 +372,33 @@ export function starterKit(crew: number, gear: GearKind | null = null): ThingKin
     default: break;
   }
   return kit;
+}
+
+/** All the guns and hatches a crew this size gets for nothing, by crew size. */
+const FULL_SET = { gun: [1, 1, 1, 2, 2, 2, 3, 4], hatch: [1, 1, 2, 2, 3, 4, 4, 4] };
+/** What a room just added brings along besides its own thing: the gun or hatch the crew is still short of. */
+export function stillToCome(s: GameState, room: ModuleKind): "gun" | "hatch" | null {
+  const short = (k: "gun" | "hatch") => FULL_SET[k][Math.max(0, Math.min(7, s.crew.length - 1))]
+    - s.things.reduce((n, t) => n + (t.kind === k ? t.level ?? 1 : 0), 0) - s.boxes.filter((b) => b.state === "owned" && b.item === k).length;
+  const g = short("gun"), h = short("hatch");
+  if (g <= 0 && h <= 0) return null;
+  return room === "gunBay" && g > 0 ? "gun" : room === "hatchBay" && h > 0 ? "hatch" : g > h ? "gun" : h > 0 ? "hatch" : "gun";
+}
+
+/** A gun or hatch that would do more in one of the added rooms: the front has three of them, or two and its
+ *  own kind of room has none. (A tip says so, and stand-in bots move it.) */
+export function worthMoving(s: GameState): Thing | null {
+  const inside = (t: Thing, m: { tx: number; ty: number; w: number; h: number }) => t.tx >= m.tx && t.tx < m.tx + m.w && t.ty >= m.ty && t.ty < m.ty + m.h;
+  for (const [kind, own] of [["hatch", "hatchBay"], ["gun", "gunBay"]] as const) {
+    const all = s.things.filter((t) => t.kind === kind), front = all.filter((t) => !s.hull.modules.some((m) => inside(t, m)));
+    if (front.length < 2) continue;
+    const bare = s.hull.modules.some((m) => m.kind === own && !all.some((t) => inside(t, m)));
+    const empty = s.hull.modules.some((m) => !s.things.some((t) => isWallKind(t.kind) && inside(t, m)));
+    if (!bare && !(front.length > 2 && empty)) continue;
+    const t = front.sort((a, b) => (a.level ?? 1) - (b.level ?? 1) || b.ty - a.ty)[0], to = suggestTile(s, kind, t.id);
+    if (to && s.hull.modules.some((m) => to.tx >= m.tx && to.tx < m.tx + m.w && to.ty >= m.ty && to.ty < m.ty + m.h)) return t;
+  }
+  return null;
 }
 
 /** Guns worth having aboard for this many hands. */

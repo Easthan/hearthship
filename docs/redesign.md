@@ -232,7 +232,8 @@ round the fire.
   Magazine: fills the emptiest gun. Airlock: its hatches work themselves. Workshop: fixes damage anywhere.
   Engine room: a faster ship. Bunk room: everyone's quicker. Lookout: moths come slower.
 - **A ring of light shows what's left.** Once it's empty the handle hangs down and flashes; an arrow comes
-  only when there's a job waiting for it. Every stretch starts with them all wound.
+  only when there's a job waiting for it. Every stretch starts with them wound, some more than
+  others, so they don't all stop at once.
 - **Helper arms** beside a machine keep it wound, so a well laid out ship runs itself.
 - **Upkeep fits the crew:** about 2.5 seconds of winding lasts 45 seconds with two aboard, 32 with four and
   26 with six or more.
@@ -240,3 +241,18 @@ round the fire.
 - In bot games, 84% of 128 first trips were won (79% before), and 79%, 92%, 58% and 38% of trips 2 to 5
   (24 each, four aboard).
 - Empty part slots only show in breaks now; in flight there's nothing to do with them.
+
+## 23 December, later: spread out
+
+Ethan: "Spread them out." A big crew's starting boxes held every gun and hatch they'd need, so all of them
+went into the first room and people stayed there all run.
+
+- **The first room starts emptier.** The starting boxes hold one gun and one hatch, up to three of each kind
+  for eight aboard. The rest come inside the rooms you add, free, until a crew has its full set
+  (`stillToCome` in `sim/build.ts`).
+- **Spare ones can move.** At a stop, any placed thing can be picked up and moved; once there's a bare room
+  and the front is crowded, a tip says so (once).
+- In bot games, in the later stretches, crews of six to eight spend 35 to 43% of their time in the added
+  rooms (15 to 23% before). For two it hardly changes: one flies, one does the rest.
+- 82% of 128 first trips were won (84% before; within luck). Clumsy bots won 70% (80% before), so watch that
+  one with real players. Trips 1 to 5: 75%, 83%, 67%, 67%, 25% (12 each, four aboard).

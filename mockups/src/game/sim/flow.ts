@@ -72,7 +72,9 @@ export function enterNode(s: GameState, node: number) {
   s.map.visited.push(node);
   releaseAll(s);
   s.damage = [];
-  for (const t of s.things) { t.shorted = false; t.progress = 0; if (t.kind === "machine") t.load = 1; } // (machines: wound in the break)
+  for (const t of s.things) { t.shorted = false; t.progress = 0; }
+  // The rooms' machines were wound in the break: some more than others, so they don't all stop at once.
+  s.things.filter((t) => t.kind === "machine").forEach((t, i, all) => { t.load = 1 - (0.6 * i) / all.length; });
   s.events.push({ type: "arrive", kind: n.kind, system: n.system });
   if (n.system === "port") {
     s.stop = null;

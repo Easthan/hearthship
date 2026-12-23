@@ -21,7 +21,7 @@
 //        R ready, Q to step off a station) let someone at the PC play too.
 // Pads:  game controllers join like phones (net/gamepads.ts); the controller app joins through the
 //        dev server's /hs-ws bridge (vite.config.ts) and looks just like a phone here.
-import { giftFor } from "./sim/build.ts";
+import { giftFor, placeBoxAt, suggestTile } from "./sim/build.ts";
 import "@fontsource/im-fell-english-sc/400.css";
 import "@fontsource/fredoka/600.css";
 import * as THREE from "three";
@@ -40,7 +40,7 @@ import { attachModule, suggestAttach } from "./sim/hull.ts";
 import { T } from "./sim/tuning.ts";
 import { NO_INPUT } from "./sim/types.ts";
 import type { SceneKind } from "./view/intro.ts";
-import type { BotLevel, Crew, CrewSpec, GameState, Input, ModuleKind } from "./sim/types.ts";
+import type { BotLevel, Crew, CrewSpec, GameState, Input, ModuleKind, ThingKind } from "./sim/types.ts";
 import { actionWords } from "./ui/words.ts";
 import { CAST, castOf } from "./view/cast.ts";
 import { Guide } from "./view/guide.ts";
@@ -363,11 +363,14 @@ const SKIPS: Record<string, SkipTarget> = {
   stop: "system1", shop: "break", // the old names
 };
 
-/** `&rooms=gunBay,lounge,...`: bolt these on first (reviews of a grown ship). */
+/** `&rooms=gunBay,lounge,...`: bolt these on first, what they bring put in place (reviews of a grown ship). */
 function addRooms(list: string) {
   for (const k of list.split(",").filter(Boolean)) {
-    const a = suggestAttach(s, k as ModuleKind);
+    const a = suggestAttach(s, k as ModuleKind), phase = s.phase, had = s.boxes.slice();
+    s.phase = "build"; // (so they bring all they'd bring at a stop)
     if (a) attachModule(s, a.id, k as ModuleKind, seed + a.id * 7 + s.hull.modules.length, s.hull.modules.length % 3);
+    for (const b of s.boxes.filter((x) => !had.includes(x))) { const at = suggestTile(s, b.item as ThingKind); if (at) placeBoxAt(s, b, at.tx, at.ty, -1); }
+    s.phase = phase;
   }
 }
 

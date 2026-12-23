@@ -38,6 +38,9 @@ Moth in front of the planet.
 | Engine room | | **Big engine**: the ship flies faster still | the ship flies faster (at the back only) | you outrun the dark |
 | Lookout | a lamp | **Searchlight**: moths come slower | you see further ahead | you pick your way |
 
+Rooms also bring a gun or a hatch until the crew has a full set, so a big crew's jobs spread out through
+the ship instead of piling up by the fire.
+
 Every machine works the same way: hold the button beside it to wind it up, and it runs by itself for a
 while. The ring of light round it shows how much is left. A helper arm beside one keeps it wound.
 

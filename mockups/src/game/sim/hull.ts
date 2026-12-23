@@ -14,7 +14,7 @@
 //
 // Everything here is SHIP FRAME tiles on grid.ts's fixed canvas. The plan is `state.hull.rows`.
 
-import { blocks, isWallKind, makeThing, newBox, refreshLayout } from "./build.ts";
+import { blocks, isWallKind, makeThing, newBox, refreshLayout, stillToCome } from "./build.ts";
 import {
   CORE_TILE, GRID_H, GRID_W, HELM_SEAT, PAD_TILES, WALL_SPOTS, idx, loadPlan, reachableTiles, tileCenter, useHull, wallSpot,
 } from "./grid.ts";
@@ -252,12 +252,14 @@ export function attachModule(s: GameState, attachId: number, kind: ModuleKind, l
   refreshAttach(s);
   // What it brings, inside it.
   const brings = MODULE_BRINGS[kind];
-  if (brings) {
-    const box: Box = newBox(s, brings, "kit");
-    const by = mod.tiles[mod.tiles.length - 1], c = tileCenter(by.tx, by.ty);
+  const put = (item: ThingKind, by: { tx: number; ty: number }) => {
+    const box: Box = newBox(s, item, "kit"), c = tileCenter(by.tx, by.ty);
     box.x = c.x; box.y = c.y;
     s.boxes.push(box);
-  }
+  };
+  if (brings) put(brings, mod.tiles[mod.tiles.length - 1]);
+  const more = s.phase === "build" ? stillToCome(s, kind) : null;
+  if (more) put(more, mod.tiles[mod.tiles.length - 3]);
   // A bigger ship takes more: each room adds to the hull.
   s.ship.maxHull += T.moduleHull; s.ship.hull += T.moduleHull;
   s.events.push({ type: "moduleOn", module: mod.id, kind, side: a.side });

@@ -12,7 +12,7 @@
 
 import { PARTS } from "./sim/parts.ts";
 import type { PartId } from "./sim/parts.ts";
-import { canPut, gunsWanted, isWallKind, nearThing, suggestTile } from "./sim/build.ts";
+import { canPut, gunsWanted, isWallKind, nearThing, suggestTile, worthMoving } from "./sim/build.ts";
 import { waveOn } from "./sim/waves.ts";
 import { contextOf } from "./sim/crew.ts";
 import type { Act } from "./sim/crew.ts";
@@ -588,7 +588,9 @@ function placeInput(s: GameState, b: Brain, c: Crew, dt: number): Input {
     return c.btnPrev ? IDLE : press;
   }
   const kind = box.item;
-  if (!b.placeAt || !canPut(s, kind, b.placeAt.tx, b.placeAt.ty, box?.level)) b.placeAt = suggestTile(s, kind, null);
+  // (Somebody else's gun got there first: only stack them once there are enough to go round.)
+  const stack = kind === "gun" && !!b.placeAt && s.things.some((t) => t.kind === "gun" && t.tx === b.placeAt!.tx && t.ty === b.placeAt!.ty) && s.things.filter((t) => t.kind === "gun").length < gunsWanted(s);
+  if (!b.placeAt || stack || !canPut(s, kind, b.placeAt.tx, b.placeAt.ty, box?.level)) b.placeAt = suggestTile(s, kind, null);
   const at = b.placeAt;
   if (!at) { b.boxGoal = -1; return c.btnPrev ? IDLE : press; } // nowhere: drop it
   // Stand on a free tile beside it (a wall thing's inside tile) and face it.
@@ -704,6 +706,18 @@ function buildInput(s: GameState, b: Brain, team: Team, c: Crew, dt: number): In
     }
   }
   const box = s.boxes.find((x) => x.id === b.boxGoal);
+  // All put away: a spare gun or hatch at the front goes to a new room (people's own things stay put).
+  if (!box && picking && team.brains[0] === b && build.t < 40 && !s.crew.some((x) => x.carryBox !== null)) {
+    const t = worthMoving(s);
+    if (t) {
+      if (build.ready[c.id]) return { ...IDLE, ready: true };
+      const a = contextOf(s, c).act;
+      if (a.k === "pickThing" && a.thing === t.id) { b.placeAt = null; return c.btnPrev ? IDLE : press; }
+      if (Math.hypot(t.ax - c.x, t.ay - c.y) > 24) return walkTo(s, b, c, { x: t.ax, y: t.ay }, dt);
+      const l = Math.hypot(t.x - c.x, t.y - c.y) || 1;
+      return { sx: ((t.x - c.x) / l) * 0.4, sy: ((t.y - c.y) / l) * 0.4, btn: false, shout: false }; // (turn to face it)
+    }
+  }
   if (!box) {
     if (!build.ready[c.id]) return { ...IDLE, ready: true };
     const home = waitSpot(s, c);

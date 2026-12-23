@@ -17,7 +17,7 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { makeTeam, teamInputs } from "./bots.ts";
 import { MODULE_KINDS, attachModule, engineBoost, suggestAttach } from "./sim/hull.ts";
 import { mothPace, updateMachines, wellFed, wind } from "./sim/machines.ts";
-import { canPlace, makeThing, newBox, placeBoxAt, starterKit, suggestTile } from "./sim/build.ts";
+import { canPlace, makeThing, newBox, placeBoxAt, starterKit, stillToCome, suggestTile } from "./sim/build.ts";
 import { GRID_H, GRID_W, HELM_SEAT, idx, isFloor, reachableTiles, tileKind } from "./sim/grid.ts";
 import { PARTS, PART_IDS } from "./sim/parts.ts";
 import type { PartId } from "./sim/parts.ts";
@@ -676,6 +676,17 @@ export function selfCheck(): string[] {
     if (!did()) fails.push(`machines: the ${kind}'s does nothing`);
     for (let k = 0; k * T.dt < T.machineRun[3] + 0.1; k++) updateMachines(t, T.dt);
     if (it.load !== 0) fails.push(`machines: the ${kind}'s never runs down`);
+  }
+  // Rooms bring the guns and hatches a crew is still short of (build.ts), then no more.
+  for (let n = 1; n <= 8; n++) {
+    const t = newGame({ seed: 4, crew: Array.from({ length: n }, (_, i) => ({ name: `P${i}`, color: i, control: "human" as const })) });
+    startRun(t);
+    t.phase = "build";
+    t.boxes = starterKit(n).map((k) => newBox(t, k, "kit"));
+    const count = () => t.boxes.filter((b) => b.item === "gun" || b.item === "hatch").length;
+    for (let k = 0; k < 5; k++) { const a = suggestAttach(t, "lounge"); if (a) attachModule(t, a.id, "lounge", 1, 0); }
+    const full = [2, 2, 3, 4, 5, 6, 7, 8][n - 1];
+    if (count() !== full || stillToCome(t, "lounge")) fails.push(`${n} crew: ${count()} guns and hatches after five rooms, not ${full}`);
   }
   // What carries over (saved.ts): runs add up, each thing opens once, winning opens a harder trip.
   {

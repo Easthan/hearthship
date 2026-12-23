@@ -11,6 +11,7 @@ import { MISC, MOTHLET, SETPIECE_ICONS, PLACE_ICONS, THING_ICONS } from "../ui/i
 import { HAPPENING_WORDS, FED_WORDS, GIFT_WORDS, MISSION_HOW, REWARD_WORDS, THING_WORDS, actionWords, boxWords, missionWords, wordsOf } from "../ui/words.ts";
 import { clamp, hexStr } from "./common";
 import { SHIP_BOX } from "./ship";
+import { worthMoving } from "../sim/build.ts";
 import { waveOn } from "../sim/waves.ts";
 
 export interface GuideCtx {
@@ -221,6 +222,7 @@ export class Guide {
       if (b.t > 1.5 && s.boxes.some((x) => x.from === "pick")) this.say("pick", MISC.hull, "Loose rooms! Carry one to an arrow. We can only keep one.", true);
       if (s.crew.some((c) => this.holds(s, c, "gun")) && b.kind !== "kit") this.say("join", THING_ICONS.gun, "Put a gun on another gun to make it stronger.", true);
       if (b.kind !== "kit" && b.t > 4) this.say("power", MOTHLET, "Moths will come from these sides. Put guns there until the ring is full.", true);
+      if (this.tips && !this.told.has("move") && b.kind !== "kit" && b.t > 6 && !s.boxes.some((x) => x.from === "pick") && worthMoving(s)) this.say("move", THING_ICONS.hatch, "Crowded up front? Pick up a gun or hatch and move it to a new room.");
       if (b.kind !== "kit" && b.t > 8) this.say("shop", MISC.nut, "Boxes cost scrap. Stand by one and hold the button to buy it.");
       if (b.minLeft <= 0 && b.t > 16) this.say("ready", MISC.check, "All set? Press Ready.");
       return;
