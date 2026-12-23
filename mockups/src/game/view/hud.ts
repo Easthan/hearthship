@@ -10,6 +10,8 @@ import * as THREE from "three";
 import type { Crew, GameState } from "../sim/types.ts";
 import { MISC, MOTHLET, MOTHLET_BIG, SETPIECE_ICONS, PLACE_ICONS, SYSTEM_ICONS, BUTTON_ICONS } from "../ui/icons.ts";
 import { giftFor } from "../sim/build.ts";
+import type { Opened } from "../saved.ts";
+import { LOCK_PIC, foundPic } from "./hangar.ts";
 import { GIFT_WORDS } from "../ui/words.ts";
 import { qrSvg } from "../ui/qr.ts";
 import { portraitOf } from "./cast.ts";
@@ -48,8 +50,11 @@ export function pictures(icon: string, n: number) {
 }
 const ring = (r: number, k: number, color: string, w = 9) => {
   const c = 2 * Math.PI * r;
-  return `<circle r="${r}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${c * clamp(k)} ${c}" transform="rotate(-90)"/>`;
+  return k <= 0 ? "" : `<circle r="${r}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linecap="round" stroke-dasharray="${c * clamp(k)} ${c}" transform="rotate(-90)"/>`;
 };
+
+/** The way to the next thing to find (null: everything's found), and what this run found. */
+export interface Found { way: { n: number; was: number; now: number } | null; news: readonly Opened[] }
 
 export interface HudCtx {
   /** Crew drawn as robots (filler bots). */
@@ -65,6 +70,7 @@ export interface HudCtx {
   flash: number;
   /** End card: how far someone has held the button to fly again (0..1). */
   again: number;
+  found: Found;
   /** The fork: where the chosen lane's icon is and where the nose is (stage px). */
   fork: { icon: { x: number; y: number }; nose: { x: number; y: number } } | null;
   /** A WORLD FRAME point (px, h meters up) -> stage px. */
@@ -388,11 +394,15 @@ export class Hud {
     const L = s.log, won = s.phase === "won", took = lossOf(s)[0];
     const dark = L.endReason === "devourer" || L.endReason === "bite";
     const again = `<div class="again"><span>Hold to fly again</span><svg viewBox="-60 -60 120 120"><circle r="50" class="bg"/>${ring(50, ctx.again, "#f6ecd2", 10)}<g class="cicon" transform="scale(.9)">${BUTTON_ICONS.ready}</g></svg></div>`;
+    // The way to the next thing: a pip for each stretch, this run's in gold; a find shows what it is.
+    const w = ctx.found.way, news = ctx.found.news[0];
+    const find = w || news ? `<div class="find">${w && !(news && !won) ? `<div class="pips">${Array.from({ length: w.n }, (_, i) => `<b class="${i < w.was ? "on" : i < w.now ? "on new" : ""}"></b>`).join("")}</div>` : ""}
+      <svg class="${news ? "got" : ""}" viewBox="${news ? "-64 -70 128 140" : "-26 -28 52 58"}">${news ? foundPic(news) : LOCK_PIC}</svg>${news ? "<span>We found something!</span>" : ""}</div>` : "";
     if (won) {
       const stat = (icon: string, n: number, what: string) => n > 0 ? `<div class="stat">${svg(icon)}<b>${n}</b><span>${what}</span></div>` : "";
       const crew = s.crew.map((c) => `<i class="who" style="--pc:${hexStr(c.color)}">${portrait(c, ctx.robot(c))}</i>`).join("");
       const beat = s.twists.map((k) => `<i>${svg(TWIST_ICONS[k])}</i>`).join("");
-      this.set("end", this.end, `<div class="title">We made it</div><div class="line">The world from the dream is real.</div>
+      this.set("end", this.end, `<div class="title">We made it</div><div class="line">The world from the dream is real.</div>${find}
         <div class="foot"><div class="crew">${crew}</div><div class="stats">${stat(MOTHLET, L.kills, "shot down")}${stat(MISC.flame, L.firesOut, "fires out")}</div>${beat ? `<div class="twisted">${beat}</div>` : ""}${again}</div>`);
       return;
     }
@@ -406,7 +416,7 @@ export class Hud {
     const left = giftFor(s);
     this.set("end", this.end, `<div class="title">${cause.title}</div>${way}
       <div class="foot"><div class="next">${svg(cause.icon)}<span><small>Next time</small>${cause.tip}</span></div>
-      ${left ? `<div class="next left">${svg(MISC.gift)}<span><small>Saved for our next ship</small>${GIFT_WORDS[left][0].toUpperCase()}${GIFT_WORDS[left].slice(1)}</span></div>` : ""}${again}</div>`);
+      ${left ? `<div class="next left">${svg(MISC.gift)}<span><small>Saved for our next ship</small>${GIFT_WORDS[left][0].toUpperCase()}${GIFT_WORDS[left].slice(1)}</span></div>` : ""}${find}${again}</div>`);
   }
 }
 

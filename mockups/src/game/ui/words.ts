@@ -3,7 +3,7 @@
 // it"). The TV (view/guide.ts) and the phones (net/host.ts sends `say`) both read from here.
 import { PARTS } from "../sim/parts.ts";
 import type { PartId } from "../sim/parts.ts";
-import type { HappeningKind, TwistKind, TwistReward, Box, ButtonAction, ItemKind, MissionKind, MissionOffer, MissionReward, ModuleKind, PowerKind, ThingKind } from "../sim/types.ts";
+import type { HappeningKind, HullStyle, TwistKind, TwistReward, Box, ButtonAction, ItemKind, MissionKind, MissionOffer, MissionReward, ModuleKind, PowerKind, ThingKind } from "../sim/types.ts";
 
 export interface Words { name: string; what: string }
 
@@ -103,6 +103,22 @@ export const MISSION_HOW: Record<MissionKind, string> = {
 };
 export const REWARD_WORDS: Record<MissionReward, string> = {
   room: "New room", gun: "New gun", hatch: "New hatch", part: "New part", repair: "Hull repair", scrap: "Extra scrap",
+};
+
+/** The ships: what each is good at, and what it isn't (sim/ships.ts). */
+export const SHIP_WORDS: Record<HullStyle, { name: string; good: string; bad: string }> = {
+  barge: { name: "Barge", good: "Steady and plain", bad: "" },
+  dart: { name: "Dart", good: "Flies faster", bad: "Thinner hull" },
+  hauler: { name: "Hauler", good: "Much thicker hull", bad: "Flies slower" },
+  round: { name: "Tinker", good: "Starts with a helper arm", bad: "Guns hold fewer shells" },
+  winged: { name: "Gunship", good: "Starts with a gun room", bad: "Bigger swarms" },
+};
+/** The other things a run can open (saved.ts). */
+export const FOUND_WORDS: Record<"scatter" | "boom" | "parts" | "trip", { new: string; name: string; what: string }> = {
+  scatter: { new: "New kind of gun", name: "Scatter gun", what: "Shoots wide, up close. Look for one at the stops." },
+  boom: { new: "New kind of gun", name: "Mortar", what: "Slow, with a big blast. Look for one at the stops." },
+  parts: { new: "New parts", name: "Rare parts", what: "Four powerful ones can turn up at the stops." },
+  trip: { new: "A harder trip", name: "", what: "The same way home, with more twists and more moths." },
 };
 
 /** What a lost ship leaves for the next one (`GameOptions.gift`). */

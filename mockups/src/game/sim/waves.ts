@@ -7,6 +7,7 @@
 // Three sorts: mite (1 hit, quick, in flocks), flit (3 hits), hulk (slow, 9 hits, and it bursts into
 // three mites). They grow up into the last thing in the way: Mother Moth.
 
+import { shipOf } from "./ships.ts";
 import { T } from "./tuning.ts";
 import { hullHit, hurt } from "./damage.ts";
 import { hullDistance, toShip } from "./grid.ts";
@@ -63,7 +64,7 @@ const crewSize = (n: number) => T.waveCrew[Math.max(1, Math.min(8, n))] ?? 1;
 
 /** How much moth (hits to clear it) wave `i` of a stretch holds. */
 export function waveHits(s: GameState, stretch: number, i = 1) {
-  return Math.max(3, Math.round((T.waveHits[stretch] ?? 0) * crewSize(s.crew.length) * (0.85 + 0.15 * i) * (s.twists.includes("swarm") ? 1.35 : 1)));
+  return Math.max(3, Math.round((T.waveHits[stretch] ?? 0) * crewSize(s.crew.length) * (0.85 + 0.15 * i) * (s.twists.includes("swarm") ? 1.35 : 1) * shipOf(s).moths * (1 + T.tripMoths * (s.opts.trip - 1))));
 }
 /** The stretch we're about to fly, in a break (or the one we're in). */
 export function nextStretch(s: GameState) {

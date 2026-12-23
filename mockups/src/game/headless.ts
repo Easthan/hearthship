@@ -19,24 +19,32 @@ import { canPlace, newBox, placeBoxAt, starterKit, suggestTile } from "./sim/bui
 import { GRID_H, GRID_W, HELM_SEAT, idx, isFloor, reachableTiles, tileKind } from "./sim/grid.ts";
 import { PARTS, PART_IDS } from "./sim/parts.ts";
 import type { PartId } from "./sim/parts.ts";
-import { newGame } from "./sim/state.ts";
+import { chooseShip, newGame } from "./sim/state.ts";
+import { SHIP_ORDER, TRIPS, shipOf } from "./sim/ships.ts";
+import { FRESH, OPENS, afterRun, optionsFrom, readSaved, shipsOpen, wayToNext } from "./saved.ts";
 import { GEARS } from "./sim/variety.ts";
 import { startRun, updateFork } from "./sim/flow.ts";
 import { cloneState, hash, step } from "./sim/step.ts";
 import { CREW_FACTOR, T } from "./sim/tuning.ts";
 import { MISSION_KINDS, MISSION_REWARDS } from "./sim/missions.ts";
 import { PLACE_KINDS, POWER_KINDS } from "./sim/types.ts";
-import type { BotLevel, Crew, DamageSource, GameState, PlaceKind, PowerKind, SystemKind, SystemLog, ThingKind } from "./sim/types.ts";
+import type { BotLevel, Crew, DamageSource, GameOptions, GameState, PlaceKind, PowerKind, SystemKind, SystemLog, ThingKind, ThingTrait } from "./sim/types.ts";
 
 // ------------------------------------------------------------------ configs
 
-export interface RunConfig { id: string; levels: BotLevel[] }
+export interface RunConfig { id: string; levels: BotLevel[]; opts?: Partial<GameOptions> }
 
 const cfg = (n: number, level: BotLevel): RunConfig => ({ id: `${n}-${level}`, levels: new Array(n).fill(level) });
 export const CONFIGS: RunConfig[] = [
   ...[2, 4, 6, 8].flatMap((n) => (["easy", "normal", "hard"] as BotLevel[]).map((l) => cfg(n, l))),
   { id: "2-toddler", levels: ["toddler", "toddler"] },
   { id: "normal+toddler", levels: ["normal", "toddler"] },
+];
+
+/** Each ship and each harder trip, four aboard (only when named: --only ship-dart,trip-3). */
+const EXTRA: RunConfig[] = [
+  ...SHIP_ORDER.map((ship) => ({ ...cfg(4, "normal"), id: `ship-${ship}`, opts: { ship } })),
+  ...Array.from({ length: TRIPS }, (_, i) => ({ ...cfg(4, "normal"), id: `trip-${i + 1}`, opts: { ship: "barge" as const, trip: i + 1, guns: ["quick", "long"] as ThingTrait[] } })),
 ];
 
 // ------------------------------------------------------------------ one run
@@ -103,7 +111,7 @@ const WORK = ["drift", "reel", "cargoAboard", "fed", "hungry", "meteor", "patrol
 export function runOne(c: RunConfig, seed: number): RunResult {
   const t0 = performance.now();
   const s = newGame({
-    seed,
+    seed, ...c.opts,
     crew: c.levels.map((level, i) => ({ name: `Bot ${i + 1}`, color: i, control: "human" as const, botLevel: level })),
   });
   const team = makeTeam(s, seed, s.crew.map((m) => m.id));
@@ -625,6 +633,47 @@ export function selfCheck(): string[] {
     const a = play(seed, n, 150), b = play(seed, n, 150), c = play(seed, n, 150, cloneState);
     if (a.h !== b.h || a.h !== c.h) fails.push(`not deterministic: seed ${seed}, ${n} crew: ${a.h} / ${b.h} / ${c.h} (clone)`);
   }
+  // Every ship, picked in the lobby (over another), at every crew size: its strengths are on, once,
+  // and the whole kit has somewhere to go.
+  for (const ship of SHIP_ORDER) for (let n = 1; n <= 8; n++) {
+    const t = newGame({ seed: n * 7, crew: Array.from({ length: n }, (_, i) => ({ name: `P${i}`, color: i, control: "human" as const })) });
+    chooseShip(t, "winged", 2);
+    chooseShip(t, ship, 3);
+    const d = shipOf(t), rooms = d.room ? 1 : 0;
+    if (t.hull.style !== ship || t.hull.modules.length !== rooms || t.boxes.length !== rooms || t.twists.length !== 2 || t.ship.maxHull !== T.startHull + d.hull + rooms * T.moduleHull) fails.push(`picking the ${ship} with ${n} crew: not as it should be`);
+    const reach = reachableTiles(t.blocked, HELM_SEAT.tx, HELM_SEAT.ty);
+    for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++)
+      if (isFloor(tileKind(tx, ty)) && !t.blocked[idx(tx, ty)] && !reach[idx(tx, ty)]) fails.push(`${ship}, ${n} crew: floor tile (${tx},${ty}) cut off`);
+    t.boxes = [];
+    for (const kind of [...(d.room ? ["gun" as const] : []), ...(d.kit ? [d.kit] : []), ...starterKit(n, "gunner")]) {
+      const tile = suggestTile(t, kind), box = newBox(t, kind, "kit");
+      t.boxes.push(box);
+      if (!tile || !placeBoxAt(t, box, tile.tx, tile.ty, -1)) fails.push(`${ship}, kit for ${n}: nowhere for a ${kind}`);
+    }
+  }
+  // What carries over (saved.ts): runs add up, each thing opens once, winning opens a harder trip.
+  {
+    const end = (won: boolean, v: typeof FRESH) => {
+      const t = newGame({ seed: 5, crew: [{ name: "A", color: 0, control: "human" }], ...optionsFrom(v) });
+      t.map.visited = t.map.nodes.filter((x) => x.system !== "port").slice(0, won ? 8 : 3).map((x) => x.id);
+      t.phase = won ? "won" : "lost";
+      return t;
+    };
+    let v = readSaved(null), got = 0;
+    for (let i = 0; i < 40; i++) {
+      const before = v, r = afterRun(v, end(i % 3 === 2, v));
+      v = readSaved(JSON.stringify(r.saved));
+      got += r.opened.filter((o) => o.kind !== "trip").length;
+      const w = wayToNext(before.far, v.far);
+      if (JSON.stringify(v) !== JSON.stringify(r.saved)) fails.push("saved: doesn't read back as written");
+      if (w && (w.now <= w.was || w.now > w.n || (w.now === w.n) !== r.opened.some((o) => o.kind !== "trip"))) fails.push(`saved: the way to the next thing is off (${JSON.stringify(w)})`);
+    }
+    if (got !== OPENS.length || shipsOpen(v).length !== SHIP_ORDER.length || v.trip !== TRIPS) fails.push(`saved: opened ${got} of ${OPENS.length}, trip ${v.trip}`);
+    for (const bad of ["", "nope", "[]", "7", '{"far":"x","trip":99,"ship":"winged","home":null}']) {
+      const b = readSaved(bad);
+      if (b.far !== 0 || b.ship !== "barge" || b.trip > TRIPS || b.at !== 1) fails.push(`saved: "${bad}" read as ${JSON.stringify(b)}`);
+    }
+  }
   return fails;
 }
 
@@ -647,7 +696,7 @@ if (!isMainThread) {
   const runs = Number(arg("runs", "200"));
   const only = arg("only", "");
   const out = arg("out", new URL("../../../docs/sim-report.md", import.meta.url).href);
-  const configs = CONFIGS.filter((c) => !only || only.split(",").includes(c.id));
+  const configs = [...CONFIGS, ...(only ? EXTRA : [])].filter((c) => !only || only.split(",").includes(c.id));
   const jobs: Job[] = configs.flatMap((c) => Array.from({ length: runs }, (_, i) => ({ cfg: c, seed: i + 1, set })));
   const threads = Math.max(1, Math.min(Number(arg("threads", String(availableParallelism() - 2))), jobs.length));
   const t0 = performance.now();

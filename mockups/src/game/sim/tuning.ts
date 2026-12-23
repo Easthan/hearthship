@@ -457,6 +457,8 @@ export const T = {
   // ---- twists (twists.ts): after these stretches; seconds to choose; what each does
   twistAfter: [2, 4, 6] as number[],
   twistTime: 11,
+  /** Harder trips (ships.ts): this much more moth in every wave, for each trip past the first. */
+  tripMoths: 0.12,
   hungry: 1.12, hotEngines: 1.45, rocky: 0.72, twistScrap: 10, twistPlate: 8,
 
   // ---- build breaks (redesign §1, like PlateUp's night)

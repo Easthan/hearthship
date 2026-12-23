@@ -18,6 +18,7 @@ import { blocks, isWallKind, makeThing, newBox, refreshLayout } from "./build.ts
 import {
   CORE_TILE, GRID_H, GRID_W, HELM_SEAT, PAD_TILES, WALL_SPOTS, idx, loadPlan, reachableTiles, tileCenter, useHull, wallSpot,
 } from "./grid.ts";
+import { shipOf } from "./ships.ts"; // (these two import each other: never call across at load time)
 import { T } from "./tuning.ts";
 import type { AttachPoint, Box, GameState, Hull, HullStyle, ModuleKind, Room, ShipModule, ThingKind } from "./types.ts";
 
@@ -53,10 +54,10 @@ export const baseSize = (crew: number) => ({ w: 7, l: crew >= 6 ? 7 : 5 });
 /** From the start of one room to the start of the next (they share the hull between them). */
 const PITCH = 4;
 
-/** The starting ship: the cockpit and the base room. The seed picks its style (paint, nose, wings). */
-export function makeHull(seed: number, crew: number): Hull {
+/** The starting ship: the cockpit and the base room. Its style (nose, wings) is the ship picked, or the seed's. */
+export function makeHull(seed: number, crew: number, ship: HullStyle | null = null): Hull {
   const r = rngOf(seed);
-  const style = HULL_STYLES[Math.floor(r() * HULL_STYLES.length)];
+  const own = HULL_STYLES[Math.floor(r() * HULL_STYLES.length)], style = ship ?? own;
   const { w: iw, l } = baseSize(crew);
   const R = NOSE_ROWS + l, max = (iw - 1) / 2, cx = Math.floor(GRID_W / 2);
   const ty0 = l > 5 ? 3 : 4; // the nose's own row (she grows backward from here)
@@ -99,7 +100,7 @@ export const roomsOf = (s: Pick<GameState, "hull">, kind: ModuleKind) => s.hull.
  *  holds more shells; bunk room: everyone you bring home pays more; workshop: the hull is mended more
  *  in every break; engine room: the ship flies faster (engineBoost). */
 export const ROOM_POWERS: Partial<Record<ModuleKind, ThingKind>> = { gunBay: "gun", hatchBay: "hatch", mast: "lamp" };
-export const maxShells = (s: GameState) => T.ammoPerBox + T.magazineShells * roomsOf(s, "hold");
+export const maxShells = (s: GameState) => T.ammoPerBox + T.magazineShells * roomsOf(s, "hold") + shipOf(s).shells;
 
 // ------------------------------------------------------------------ attach points
 
@@ -265,7 +266,7 @@ export function moduleBox(s: GameState, kind: ModuleKind, look: number, from: Bo
 }
 
 /** Extra engine pods: the ship's top and cruise speed x this. */
-export const engineBoost = (s: GameState) => 1 + T.engineModule * s.hull.modules.filter((m) => m.kind === "engine").length;
+export const engineBoost = (s: GameState) => shipOf(s).speed + T.engineModule * s.hull.modules.filter((m) => m.kind === "engine").length;
 
 /** The attach point a crew member carrying a room would use: the nearest one within reach, one that's
  *  free first; null if none is near. */

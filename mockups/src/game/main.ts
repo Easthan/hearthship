@@ -31,6 +31,9 @@ import { makeBrain, makeTeam, skipTo, teamInputs } from "./bots.ts";
 import type { SkipTarget, Team } from "./bots.ts";
 import { Gamepads } from "./net/gamepads.ts";
 import { Host } from "./net/host.ts";
+import { afterRun, optionsFrom, readSaved, wayToNext } from "./saved.ts";
+import type { Opened, Saved } from "./saved.ts";
+import { chooseShip } from "./sim/state.ts";
 import { addCrew, newGame, setControl, startRun, step } from "./sim/index.ts";
 import { end, jump } from "./sim/flow.ts";
 import { attachModule, suggestAttach } from "./sim/hull.ts";
@@ -41,6 +44,8 @@ import type { BotLevel, Crew, CrewSpec, GameState, Input, ModuleKind } from "./s
 import { actionWords } from "./ui/words.ts";
 import { CAST, castOf } from "./view/cast.ts";
 import { Guide } from "./view/guide.ts";
+import { Hangar } from "./view/hangar.ts";
+import type { Found } from "./view/hud";
 import { GameView } from "./view/index";
 import { Intro } from "./view/intro.ts";
 import { SUITS, Select } from "./view/select.ts";
@@ -65,7 +70,8 @@ const speed = Math.max(0.1, Math.min(8, num("speed", 1)));
 let s: GameState;
 /** What's on before the flight: the title scene, choosing characters, then the story (once a page
  *  load). The rules stand still while one is up. null = the game itself. */
-let screen: "title" | "select" | "story" | "scene" | null = null;
+let screen: "title" | "select" | "hangar" | "story" | "scene" | "found" | null = null;
+let hangar: Hangar | null = null;
 let select: Select | null = null;
 let intro: Intro | null = null;
 let guide: Guide | null = null;
@@ -101,10 +107,21 @@ try { gift = Number(localStorage.getItem(GIFT)) || 0; } catch { /* no storage: j
 const readGift = () => (new URLSearchParams(location.search).has("at") ? 0 : gift);
 function keepGift(n: number) { gift = n; try { localStorage.setItem(GIFT, String(n)); } catch { /* as above */ } }
 
+/** What the runs so far have opened (saved.ts), kept on this computer. ?open=N is for reviews: as if
+ *  N stretches had been flown (and &trips=N opened), saving nothing. */
+const SAVED = "hearthship-saved";
+const pretend = params.has("open");
+let saved = pretend ? readSaved(JSON.stringify({ far: num("open", 0), trip: num("trips", 1), at: num("trips", 1), home: num("trips", 1) > 1 ? { barge: num("trips", 1) - 1 } : {} })) : readSaved(null);
+if (!pretend) try { saved = readSaved(localStorage.getItem(SAVED)); } catch { /* no storage: just this page's */ }
+function keepSaved(v: Saved) { saved = v; if (!pretend) try { localStorage.setItem(SAVED, JSON.stringify(v)); } catch { /* as above */ } }
+/** What the run that just ended opened (told one at a time before the next), and how far along it got us. */
+let news: Opened[] = [], way: Found["way"] = null;
+
 /** A fresh game. `specs` keeps the same crew (colors, people, bots) for "fly again". */
 function newRun(specs?: CrewSpec[]) {
-  s = newGame({ seed, crew: specs ?? [], gift: readGift() });
+  s = newGame({ seed, crew: specs ?? [], gift: readGift(), ...(staged && !pretend ? {} : optionsFrom(saved)) });
   kept = false;
+  way = null;
   team = makeTeam(s, seed, []);
   if (!specs) {
     robots.clear();
@@ -159,6 +176,8 @@ function sayOf(crew: number): string {
   const c = s.crew[crew];
   if (!c) return "";
   if (screen === "select") return select!.isReady(crew) ? "Ready!" : "I'm ready";
+  if (screen === "hangar") return "This one";
+  if (screen === "found") return "Carry on";
   if (screen) return "Hold to skip";
   if (s.phase === "won" || s.phase === "lost") return "Hold to fly again";
   if (s.phase === "fork") return "Pull toward a lane";
@@ -171,6 +190,7 @@ function sayOf(crew: number): string {
 function holdOf(crew: number) {
   const c = s.crew[crew];
   if (!c) return 0;
+  if (screen === "hangar" || screen === "found") return 0;
   if (screen && screen !== "select") return intro!.held;
   if (s.phase === "lobby") return 0;
   if (s.phase === "won" || s.phase === "lost") return againHold / 1.5;
@@ -254,7 +274,17 @@ function tick() {
   if (s.phase === "lobby" && autoBots && !people.size && s.phaseTime > 2.5) startRun(s);
   if (s.phase === "won" || s.phase === "lost") {
     const holding = inputs.some((inp, i) => inp.btn && people.has(i) && s.crew[i].control === "human");
-    if (!kept) { kept = true; if (people.size && !new URLSearchParams(location.search).has("at")) keepGift(giftFor(s)); }
+    if (!kept) {
+      kept = true;
+      // (Only what people have flown counts.)
+      if (people.size && !params.has("at")) keepGift(giftFor(s));
+      if (pretend || (people.size && !params.has("at"))) {
+        const before = saved.far, r = afterRun(saved, s);
+        keepSaved(r.saved);
+        news = r.opened;
+        way = wayToNext(before, saved.far);
+      }
+    }
     againHold = holding && s.phaseTime > 3 ? againHold + T.dt : 0;
     if (againHold >= 1.5 || (autoBots && !people.size && s.phaseTime > 14)) flyAgain(); // bots alone fly again by themselves
   }
@@ -266,12 +296,14 @@ function openScreen(to: typeof screen) {
   screen = to;
   if (to === "title") intro!.play("title", s, () => openScreen("select"));
   else if (to === "select") select!.open();
-  else if (to === "story") { select!.close(); toldStory = true; intro!.play("story", s, setOff); }
+  else if (to === "hangar") { select!.close(); hangar!.open(); }
+  else if (to === "story") { select!.close(); hangar!.close(); toldStory = true; intro!.play("story", s, setOff); }
 }
 /** Everyone's chosen and the story's told: the run begins. */
 function setOff() {
   openScreen(null);
   select!.close();
+  hangar!.close();
   startRun(s);
   view.settle();
 }
@@ -292,7 +324,10 @@ function watchStory() {
 }
 function screenTick(inputs: readonly Input[]) {
   audio.frame(s, T.dt); // (the lobby's music and the ship's hum)
-  if (screen === "select") { if (select!.tick(s, inputs, T.dt)) { if (toldStory) setOff(); else openScreen("story"); } }
+  const go = () => { if (toldStory) setOff(); else openScreen("story"); };
+  if (screen === "select") { if (select!.tick(s, inputs, T.dt)) { if (Hangar.needed(saved)) openScreen("hangar"); else go(); } }
+  else if (screen === "hangar") { if (hangar!.tick(s, inputs, T.dt)) { keepSaved({ ...saved, ship: s.opts.ship ?? "barge", at: s.opts.trip }); go(); } }
+  else if (screen === "found") { if (hangar!.tick(s, inputs, T.dt)) { hangar!.close(); tellNews(); } }
   else intro!.tick(T.dt, inputs.some((i, k) => i.btn && people.has(k)) || keys.has("Space"));
 }
 
@@ -307,8 +342,18 @@ function flyAgain() {
   ended = false;
   guide?.reset();
   const next = () => { if (!staged) openScreen("select"); };
-  // Lost? The spark found another old ship (docs/story.md).
-  if (scenes && lost) playScene("again", next); else next();
+  // Lost? The spark found another old ship (docs/story.md). Then what the last run opened, one at a time.
+  afterNews = next;
+  if (scenes && lost) playScene("again", tellNews); else tellNews();
+}
+let afterNews: () => void = () => undefined;
+function tellNews() {
+  const o = news.shift();
+  screen = null;
+  if (!o || (staged && !pretend)) { news = []; afterNews(); return; }
+  screen = "found";
+  hangar!.open(o);
+  audio.sfx?.gaugeFull();
 }
 
 // ------------------------------------------------------------------ jumping straight to a phase (reviews)
@@ -389,6 +434,7 @@ async function start() {
     robot: (c) => robots.has(c.id) && !drawPeople,
     minded: (c) => people.has(c.id) && c.control === "bot",
     joinUrl: () => joinUrl, online: () => host.online, again: () => againHold / 1.5,
+    found: () => ({ way, news }), showing: () => hangar?.showing ?? null,
     shake: params.get("shake") !== "0",
     helpers: params.get("helpers") !== "0",
   });
@@ -409,6 +455,10 @@ async function start() {
         if (audio.eng && select!.isReady(crew)) babble(audio.eng, CREW_VOICES[crew % CREW_VOICES.length], { mood: "happy" }); // "here!"
       }
     },
+  });
+  hangar = new Hangar(stage, {
+    people, saved: () => saved, pick: (ship, trip) => chooseShip(s, ship, trip),
+    click: (kind) => { if (kind === "move") audio.sfx?.tick(2); else audio.sfx?.ready(0); },
   });
   intro = new Intro(stage, view);
   intro.onShot = (kind, i) => {
@@ -451,6 +501,7 @@ async function start() {
   const render = () => {
     view.hud.el.style.visibility = guide!.el.style.visibility = screen ? "hidden" : "";
     if (screen === "select") select!.draw(s, performance.now() / 1000);
+    hangar!.draw(s);
     const f = screen ? intro!.frame() : null;
     ink.uniforms.devourAmt.value = f ? f.devour : view.devour;
     (ink.uniforms.devourDir.value as THREE.Vector2).copy(f ? f.dir : view.devourDir);
@@ -517,6 +568,8 @@ async function start() {
     /** Open the title, the character select or the story by hand. */
     /** Play one of the story's scenes by hand. */
     scene(kind: SceneKind) { playScene(kind); view.update(s, T.dt); render(); },
+    /** What a run opened, as it's told (for pictures). */
+    found(o: Opened) { hangar!.close(); if (o.kind === "ship") chooseShip(s, o.ship, 1); news = [o]; tellNews(); view.update(s, T.dt); render(); },
     screen(to: typeof screen) { openScreen(to); view.update(s, T.dt); render(); },
     key(code: string, down = true) { dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code })); },
     /** Where a WORLD FRAME point is on the stage (px). */

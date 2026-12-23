@@ -21,6 +21,7 @@ import { chance, int, pick, pickWeighted } from "./rng.ts";
 import { inArmReach } from "./arms.ts";
 import { newCover } from "./reach.ts";
 import { coversSide, nextStretch, waveSides } from "./waves.ts";
+import { shipOf } from "./ships.ts";
 import { T } from "./tuning.ts";
 import type { Box, Crew, GameState, GearKind, Input, ModuleKind, Recap, Thing, ThingKind, ThingTrait } from "./types.ts";
 
@@ -53,7 +54,7 @@ export function makeThing(s: GameState, kind: ThingKind, tx: number, ty: number,
   return {
     id: id ?? s.nextId++, kind, tx, ty, x: c.x, y: c.y, facing, ax, ay, fixed: kind === "helm" || kind === "core" || kind === "lever",
     part, slot,
-    gun: kind === "gun" ? { yaw: facing, ammo: T.ammoPerBox, maxAmmo: T.ammoPerBox, cooldown: 0, fired: false, want: facing, trigger: false } : null,
+    gun: kind === "gun" ? { yaw: facing, ammo: T.ammoPerBox + shipOf(s).shells, maxAmmo: T.ammoPerBox + shipOf(s).shells, cooldown: 0, fired: false, want: facing, trigger: false } : null,
     dark: false, powered: false, user: null, progress: 0, shorted: false, heat: 0, hot: false, needsYou: false, look, trait, arm: null, works: null, load: 0,
   };
 }
@@ -292,7 +293,7 @@ function padSpot(i: number, n: number) {
 export function newBox(s: GameState, item: Box["item"], from: Box["from"], part: PartId | null = null, price = 0): Box {
   // Each new thing gets its own look; guns and cranks sometimes a small trait.
   const look = item === "repair" ? 0 : int(s, 1, 0x7fffffff);
-  const trait: ThingTrait | null = item === "gun" && from !== "kit" && chance(s, T.gunTraitChance) ? pick(s, ["quick", "long", "scatter", "boom"] as ThingTrait[])
+  const trait: ThingTrait | null = item === "gun" && from !== "kit" && chance(s, T.gunTraitChance) ? pick(s, s.opts.guns)
     : item === "crank" && chance(s, T.traitChance) ? "smooth" : null;
   return {
     id: s.nextId++, item, part, price, state: from === "kit" || from === "moved" ? "owned" : "offered", from, x: 0, y: 0, carriedBy: null,
@@ -466,10 +467,13 @@ function payReward(s: GameState, recap: Recap): Box | null {
   return box;
 }
 
+/** How many stretches this ship has set off on. */
+export const stretchesFlown = (s: GameState) => s.map.visited.filter((id) => s.map.nodes[id].system !== "port").length;
+
 /** A LOST RUN IS NEVER FOR NOTHING: what this ship leaves for the next one, by how far it got. */
 export function giftFor(s: GameState): number {
   if (s.phase !== "lost") return 0;
-  const got = s.map.visited.filter((id) => s.map.nodes[id].system !== "port").length;
+  const got = stretchesFlown(s);
   return got >= T.giftAt[1] ? 3 : got >= T.giftAt[0] ? 2 : 1;
 }
 
@@ -496,6 +500,8 @@ export function startBuild(s: GameState, kind: "kit" | "break" | "port") {
     for (const k of starterKit(s.crew.length, gear)) fresh.push(newBox(s, k, "kit"));
     if (gear === "gunner") { const g = fresh.find((b) => b.item === "gun"); if (g) g.trait = "quick"; }
     if (gear === "tinker") { const p = drawPart(s, []); fresh.push(newBox(s, "part", "kit", p)); }
+    const own = shipOf(s).kit;
+    if (own) fresh.push(newBox(s, own, "kit"));
     if (s.opts.gift >= 2) fresh.push(newBox(s, "arm", "kit"));
     if (s.opts.gift % 2) { s.ship.scrap += T.giftScrap; s.log.scrapEarned += T.giftScrap; }
     if (gear === "trader") { s.ship.scrap += 4; s.log.scrapEarned += 4; }

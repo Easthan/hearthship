@@ -36,6 +36,8 @@ More detail on the phone app: [controller/README.md](controller/README.md).
 
 If the ship breaks up, the screen says what did it, and you save something for the next one.
 
+**Between runs:** every run, won or lost, gets you closer to finding something new: four more ships, two kinds of gun and rare parts. Once there's a choice, you pick your ship before setting off. Getting home opens a harder trip, up to trip 5. It's all remembered by the browser on the computer that runs the game.
+
 Hold the button to skip the title or any story scene.
 
 ## Docs

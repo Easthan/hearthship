@@ -22,6 +22,7 @@ import { FerryView } from "./ferry";
 import { FrontView } from "./front";
 import { Fx } from "./fx";
 import { Hud } from "./hud";
+import type { Found } from "./hud";
 import { MothView } from "./moth";
 import { OutsideView, Raider } from "./outside";
 import { PlacesView } from "./places";
@@ -40,6 +41,10 @@ export interface ViewOpts {
   online: () => boolean;
  
   again: () => number;
+  /** The end: how far along to the next thing to find (saved.ts), and what this run found. */
+  found: () => Found;
+  /** The ship is on show before a run (hangar.ts): make room for the words round it. */
+  showing: () => "pick" | "found" | null;
   shake: boolean;
   /** Helper trails on the floor (default on). */
   helpers?: boolean;
@@ -665,7 +670,7 @@ export class GameView {
     const cam = this.camera;
     this.hud.update(s, {
       robot: this.o.robot, joinUrl: this.o.joinUrl(), online: this.o.online(), camera: cam,
-      goal: this.goal, flash: this.flash, again: this.o.again(),
+      goal: this.goal, flash: this.flash, again: this.o.again(), found: this.o.found(),
       fork: s.twist ? (() => { const p = this.stagePx(this.ship.inner.localToWorld(P(SHIP_BOX.nose.x, SHIP_BOX.nose.y, 1.2))); return { icon: p, nose: p }; })() : s.fork && this.space.forkBest ? { icon: this.stagePx(this.space.forkBest), nose: this.stagePx(this.ship.inner.localToWorld(P(SHIP_BOX.nose.x, SHIP_BOX.nose.y, 1.2))) } : null,
       toScreen: (x, y, h = 0.4) => {
         const v = this.w(x, y, h).project(cam);
@@ -774,6 +779,8 @@ export class GameView {
       dist = Math.max(32, fh * 0.053, fw * (0.032 + card * 0.006)) * (1 + this.gunCarry * 0.4);
       target = P((F.x0 + F.x1) / 2 + card * dist * 3.2, (F.y0 + F.y1) / 2 - 8 - dist * 1.6);
     }
+    // On show: the whole ship clear of the row of ships along the foot.
+    else if (ph === "lobby" && this.o.showing()) { dist = Math.max(40, B.h * 0.095, B.w * 0.07); target = P(B.cx, B.cy + dist * 50 * (this.o.showing() === "found" ? 0.01 : 0.09)); }
     else if (ph === "lobby") { target = P(B.cx, B.cy - H * 0.22); dist = clamp(H * 0.062, 36, 60); } // the dream planet above
     else if (ph === "fork" || ph === "twist") {
       // The ship low on the screen, its nose always clear of the lanes' cards (map.ts: fixed, over

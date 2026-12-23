@@ -353,8 +353,10 @@ export class ShipView {
     const style: HullStyle = s?.hull.style ?? "barge";
     const st = STYLES[style];
     const r = rng(seed ^ 0x51ed);
-    const pick = <V>(a: V[]) => a[Math.floor(r() * a.length)];
+    const any = <V>(a: V[]) => a[Math.floor(r() * a.length)];
     // (A little faded: she was left lying about for years.)
+    // (The barge is painted however she was found; the ones they pick look like their pictures.)
+    const own = !!s?.opts.ship && s.opts.ship !== "barge", pick = <V>(a: V[]) => { const v = any(a); return own ? a[0] : v; };
     const hullC = mix(mix(pick(st.hull), 0xffffff, (r() - 0.5) * 0.12), 0x86796a, 0.2), trimC = pick(st.trim), accC = pick(st.accent);
     this.look = { hull: hullC, trim: trimC, accent: accC, belly: st.belly };
     const hullMat = toon(hullC), trimMat = toon(trimC), accMat = toon(accC);
@@ -868,7 +870,7 @@ export class ShipView {
     // Rebuild when the plan changed (a module bolted on, a new run); a room still sliding in is left out.
     this.updateBolts(s, dt);
     const sliding = this.bolts.filter((b) => b.t <= slideEnd && !(b.landed && b.t > 0.62)).map((b) => b.mod);
-    const want = `${s.hull.key}|${s.hull.seed}|${sliding.map((m) => m.id).join(",")}`;
+    const want = `${s.hull.key}|${s.hull.style}|${s.hull.seed}|${sliding.map((m) => m.id).join(",")}`;
     if (want !== this.key) { this.key = want; this.rebuild(s, sliding); }
     this.drawAttach(s, t, dt);
     this.drawCanGo(s, t, dt);

@@ -1741,6 +1741,12 @@ export interface GameOptions {
   /** What the last crew's lost ship left for this one (0 nothing, 1 scrap, 2 a helper arm, 3 both):
    *  the further they got, the better (`giftFor`). */
   gift: number;
+  /** The ship they picked (ships.ts); null: any old one, plain, its looks from the seed. */
+  ship: HullStyle | null;
+  /** How hard a trip, 1..TRIPS: each past the first sets off with one more twist on, and more moths. */
+  trip: number;
+  /** The special kinds of gun that can turn up. */
+  guns: ThingTrait[];
 }
 
 export interface CrewSpec {

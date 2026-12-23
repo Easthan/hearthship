@@ -4,10 +4,11 @@ import { bareShip } from "./build.ts";
 import { syncCompat } from "./compat.ts";
 import { PAD_TILES, nearestWalkable, tileCenter, useHull } from "./grid.ts";
 import { makeHull, refreshAttach } from "./hull.ts";
+import { fitShip, tripTwists } from "./ships.ts";
 import { seedRng } from "./rng.ts";
 import { T } from "./tuning.ts";
 import { POWER_KINDS, SOCKET_IDS, STATION_IDS } from "./types.ts";
-import type { Crew, CrewSpec, CrewStats, GameOptions, GameState, PowerKind, Socket, SocketId, Station, StationId } from "./types.ts";
+import type { Crew, CrewSpec, CrewStats, GameOptions, GameState, HullStyle, PowerKind, Socket, SocketId, Station, StationId } from "./types.ts";
 import { makeMap } from "./map.ts";
 import { dealMissions } from "./missions.ts";
 import { makeFlavour } from "./variety.ts";
@@ -50,7 +51,7 @@ export function newGame(o: NewGameOptions): GameState {
   for (const id of SOCKET_IDS) sockets[id] = { id, x: -999, y: -999, cell: null };
   const s: GameState = {
     version: 2, seed: o.seed, rng: seedRng(o.seed), tick: 0, time: 0, phase: "lobby", phaseTime: 0, nextId: 10,
-    crew: [], hull: makeHull(seedRng(o.seed ^ 0x5eed5), Math.max(1, o.crew.length)), things: [], boxes: [], blocked: [], items: [], cargo: [], parts: [],
+    crew: [], hull: makeHull(seedRng(o.seed ^ 0x5eed5), Math.max(1, o.crew.length), o.ship), things: [], boxes: [], blocked: [], items: [], cargo: [], parts: [],
     ship: {
       hull: T.startHull, maxHull: T.startHull, scrap: T.startScrap, pos: { x: T.startX, y: T.sysH / 2 }, vel: { x: 0, y: 0 },
       stick: { x: 0, y: 0 }, burning: false, thrust: 0, heat: T.heatStart, needle: 0.1, needleHot: 0, sight: T.sight, inNebula: false, inStorm: false, streak: 0, furnace: 0,
@@ -59,7 +60,7 @@ export function newGame(o: NewGameOptions): GameState {
     },
     core: { bank: [], sinceSurge: 0, autoAt: T.autoSurge, cap: T.coreCap },
     beads: [], surge: null, jump: { gauge: 0, target: 1, full: false }, devourer: { dist: 0, timeLeft: 0, total: 0, warning: false, warn: 0, clock: 0, clockTotal: 0 },
-    stop: null, system: null, build: null, twists: [], twist: null, twistPay: null, enemies: [], shots: [], flotsam: [], damage: [], passengers: [], moth: null,
+    stop: null, system: null, build: null, twists: tripTwists(o.seed, o.trip ?? 1), twist: null, twistPay: null, enemies: [], shots: [], flotsam: [], damage: [], passengers: [], moth: null,
     map: { nodes: [], current: -1, visited: [], stretches: 0 }, fork: null,
     director: { hotNow: 0, hotTarget: 2, trouble: 0, troubleCap: T.troubleCap(Math.max(1, o.crew.length)), choreIn: 4, nextIn: 0, passengersLeft: 0, rockIn: 0, flotsamIn: 0 },
     events: [],
@@ -71,13 +72,14 @@ export function newGame(o: NewGameOptions): GameState {
       systems: [], placesDone: 0, placed: 0, boxesBought: 0, buildTime: 0, raiderChase: 0, raiderOut: 0,
     },
     startHold: 0,
-    opts: { legendaries: o.legendaries ?? false, cozy: o.cozy ?? false, gift: o.gift ?? 0 },
+    opts: { legendaries: o.legendaries ?? false, cozy: o.cozy ?? false, gift: o.gift ?? 0, ship: o.ship ?? null, trip: o.trip ?? 1, guns: o.guns ?? ["quick", "long", "scatter", "boom"] },
     run: { flavour: makeFlavour(o.seed) },
     stations, sockets, cells: [], rocks: [], dock: null, shop: null,
   };
   useHull(s);
   bareShip(s);
   refreshAttach(s);
+  fitShip(s);
   s.map = makeMap(s);
   for (const spec of o.crew) addCrew(s, spec, false);
   dealMissions(s);
@@ -89,19 +91,29 @@ export function newGame(o: NewGameOptions): GameState {
  * (Re)make the starting ship for the crew size (lobby only: the floor plan depends on how many
  * are aboard; it's fixed once the run starts). Crew go back to their lobby spots.
  */
-export function remakeShip(s: GameState) {
+export function remakeShip(s: GameState, afresh = false) {
   if (s.phase !== "lobby") return;
-  const h = makeHull(s.hull.seed, Math.max(1, s.crew.length));
-  if (h.key === s.hull.key) return;
+  const h = makeHull(s.hull.seed, Math.max(1, s.crew.length), s.opts.ship);
+  if (!afresh && h.key === s.hull.key) return;
   s.hull = h;
   useHull(s);
   bareShip(s);
   refreshAttach(s);
+  fitShip(s);
   for (const c of s.crew) {
     const [dx, dy] = LOBBY_TILES[c.id % LOBBY_TILES.length];
     const at = nearestWalkable(s, tileCenter(PAD_TILES[1].tx + dx, PAD_TILES[1].ty + dy).x, tileCenter(PAD_TILES[1].tx + dx, PAD_TILES[1].ty + dy).y);
     c.x = at.x; c.y = at.y;
   }
+}
+
+/** Pick another ship, or a harder or easier trip (lobby only). */
+export function chooseShip(s: GameState, ship: HullStyle, trip: number) {
+  if (s.phase !== "lobby") return;
+  s.opts.ship = ship;
+  s.opts.trip = trip;
+  s.twists = tripTwists(s.seed, trip);
+  remakeShip(s, true);
 }
 
 /** Add a crew member (lobby only; up to 8). Returns the new crew index, or -1. */

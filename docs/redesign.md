@@ -204,3 +204,20 @@ for good.
   safe in their pods, how far we got, one thing to
   do next time, and what's saved for the next ship.
 - **Rocks** come less often and hit softer, so the waves are the main danger.
+
+## 22 December: things to find between runs
+
+- **Every run counts, won or lost.** Each stretch flown is a step; getting home is worth two more.
+  The end screen shows the steps to the next find. In order: the Dart (4 steps), scatter guns (10),
+  the Hauler (17), rare parts (25), the Tinker (33), mortars (42), the Gunship (51). A run is 8
+  stretches, so the first few runs each open about one thing. (`src/game/saved.ts`)
+- **Five ships, each good at one thing and bad at one.** Dart: faster, thinner hull. Hauler: much
+  thicker hull, slower. Tinker: starts with a helper arm, guns hold fewer shells. Gunship: starts with
+  a gun room, bigger swarms. (`src/game/sim/ships.ts`)
+- **Winning opens a harder trip**, up to trip 5: each starts with one more twist already on, and
+  12% more moths. In 24 bot games each (four aboard, the Barge, basic guns) trips 2 to 5 were won 83%,
+  63%, 71% and 42% of the time; the five ships on trip 1, 81 to 94% (16 games each). A flag on each ship shows the hardest trip it has come home from.
+- **Which ship?** After everyone's ready, if there's a choice, the crew pick the ship and the trip
+  with the real ship in the middle of the screen. Nobody sees it before there's something to choose.
+- Saved in the browser on the computer that runs the game, and only for runs with real people in them.
+  For reviews, `&open=60&trips=3` pretends without saving.
