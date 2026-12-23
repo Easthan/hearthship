@@ -15,7 +15,9 @@ import { writeFileSync } from "node:fs";
 import { availableParallelism } from "node:os";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { makeTeam, teamInputs } from "./bots.ts";
-import { canPlace, newBox, placeBoxAt, starterKit, suggestTile } from "./sim/build.ts";
+import { MODULE_KINDS, attachModule, engineBoost, suggestAttach } from "./sim/hull.ts";
+import { mothPace, updateMachines, wellFed, wind } from "./sim/machines.ts";
+import { canPlace, makeThing, newBox, placeBoxAt, starterKit, suggestTile } from "./sim/build.ts";
 import { GRID_H, GRID_W, HELM_SEAT, idx, isFloor, reachableTiles, tileKind } from "./sim/grid.ts";
 import { PARTS, PART_IDS } from "./sim/parts.ts";
 import type { PartId } from "./sim/parts.ts";
@@ -650,6 +652,30 @@ export function selfCheck(): string[] {
       t.boxes.push(box);
       if (!tile || !placeBoxAt(t, box, tile.tx, tile.ty, -1)) fails.push(`${ship}, kit for ${n}: nowhere for a ${kind}`);
     }
+  }
+  // The rooms' machines (machines.ts): one in the middle of every room, always reachable, and each does
+  // its job while it's wound, only then, and runs down.
+  for (const kind of MODULE_KINDS) for (let seed = 1; seed <= 6; seed++) {
+    const t = newGame({ seed, crew: [0, 1, 2].map((i) => ({ name: `P${i}`, color: i, control: "human" as const })) });
+    startRun(t);
+    for (const k of [kind, ...MODULE_KINDS]) { const a = suggestAttach(t, k); if (a) attachModule(t, a.id, k, seed, 0); }
+    const reach = reachableTiles(t.blocked, HELM_SEAT.tx, HELM_SEAT.ty), ms = t.things.filter((x) => x.kind === "machine"), it = ms[0];
+    if (ms.length !== t.hull.modules.length || it.room !== kind) fails.push(`machines, ${kind}, seed ${seed}: ${ms.length} for ${t.hull.modules.length} rooms`);
+    for (const m of ms) if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, y]) => reach[idx(m.tx + x, m.ty + y)])) fails.push(`machines, ${kind}, seed ${seed}: can't get to the one in the ${m.room}`);
+    for (const m of ms) m.load = 0;
+    const boost = engineBoost(t), at = suggestTile(t, "gun")!, gun = makeThing(t, "gun", at.tx, at.ty);
+    gun.gun!.ammo = 0; t.things.push(gun);
+    const d = { id: 9999, kind: "fire", x: it.x, y: it.y, progress: 0, holders: 0, age: 1, thing: -1, chore: false, spreadIn: 99, needsYou: true } as unknown as GameState["damage"][number];
+    t.damage = [d];
+    const did = () => (kind === "engine" ? engineBoost(t) > boost : kind === "lounge" ? wellFed(t) > 1 : kind === "mast" ? mothPace(t) < 1 : kind === "hold" ? gun.gun!.ammo > 0 : kind === "deck" ? d.progress > 0 : true);
+    updateMachines(t, T.dt);
+    if (kind !== "gunBay" && kind !== "hatchBay" && did()) fails.push(`machines: the ${kind}'s works without being wound`);
+    for (let k = 0; k * T.dt < T.machineWind + 0.1; k++) wind(t, it, 0, T.dt);
+    if (it.load < 1) fails.push(`machines: the ${kind}'s doesn't wind up`);
+    for (let k = 0; k < 40; k++) updateMachines(t, T.dt);
+    if (!did()) fails.push(`machines: the ${kind}'s does nothing`);
+    for (let k = 0; k * T.dt < T.machineRun[3] + 0.1; k++) updateMachines(t, T.dt);
+    if (it.load !== 0) fails.push(`machines: the ${kind}'s never runs down`);
   }
   // What carries over (saved.ts): runs add up, each thing opens once, winning opens a harder trip.
   {

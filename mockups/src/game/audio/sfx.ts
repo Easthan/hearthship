@@ -453,6 +453,15 @@ export class Sfx {
     });
   }
 
+  /** A room's machine runs down: a small falling whirr. */
+  windDown(pan: number) {
+    const e = this.eng;
+    e.play({ key: "winddown", pri: PRI.normal, dur: 0.8, gain: 0.5, pan, cap: 2, wet: 0.15 }, (b) => {
+      tone(b, b.out, { f: 420, to: 110, glide: 0.6, type: "triangle", d: 0.7, g: 0.16 });
+      burst(e, b, b.out, { f: 900, q: 4, d: 0.03, g: 0.15 });
+    });
+  }
+
   /** A crank click (while cranking the reactor). k = 0..1, higher as the needle comes back. */
   crankClick(k: number, pan: number) {
     const e = this.eng;

@@ -16,6 +16,7 @@
 import { attachFor, attachModule, maxShells } from "./hull.ts";
 import { canPut, dropBox, isWallKind, nearThing, pickUpThing, placeBoxAt, placeTileFor, takeBox, roomChosen } from "./build.ts";
 import { finishRepair, holdFor } from "./damage.ts";
+import { wellFed, wind } from "./machines.ts";
 import { hatchWork, doHatch, serve } from "./ferry.ts";
 import { HELM_SEAT, NEIGHBORS4, nearestWalkable, tileAt, tileCenter, walkable } from "./grid.ts";
 import { addBead, startSurge } from "./power.ts";
@@ -146,6 +147,7 @@ export function contextOf(s: GameState, c: Crew): { icon: ButtonIcon; act: Act; 
       case "lever": if (s.system?.leverOpen) offer(t, "lever", job("lever", t), "lever"); break;
       case "core": offer(t, "bolt", job("core", t), "surge"); break;
       case "crank": offer(t, "crank", job("crank", t), "crank"); break;
+      case "machine": if (t.load < 0.92 || c.job?.id === t.id) offer(t, "crank", job("crank", t), "wind"); break;
       case "helm": if (free(t)) offer(t, "wheel", { k: "take", thing: t.id }, "take-helm"); break;
       case "gun": if (free(t)) offer(t, "gun", { k: "take", thing: t.id }, "take-gun"); break;
       case "hatch": if (hatchWork(s, t) !== null) offer(t, "hatch", job("hatch", t), "hatch"); break;
@@ -315,7 +317,7 @@ function shout(s: GameState, c: Crew, inp: Input, dt: number) {
 
 function walk(s: GameState, c: Crew, sx: number, sy: number, dt: number) {
   const loaded = c.carrying !== null || c.carryBox !== null;
-  const speed = T.walkSpeed * (loaded ? T.carrySlow : 1);
+  const speed = T.walkSpeed * (loaded ? T.carrySlow : 1) * (s.phase === "system" ? wellFed(s) : 1);
   c.walking = sx !== 0 || sy !== 0;
   if (!c.walking) return;
   c.facing = Math.atan2(sy, sx);
@@ -541,13 +543,14 @@ function workRate(s: GameState, c: Crew) {
 /** One tick of holding the button on a job. */
 function work(s: GameState, c: Crew, sx: number, sy: number, dt: number) {
   const job = c.job!;
-  const rate = workRate(s, c) * dt;
+  const rate = workRate(s, c) * wellFed(s) * dt;
   const thing = () => s.things.find((t) => t.id === job.id) ?? null;
   switch (job.kind) {
     case "crank": {
       const t = thing();
       if (!t || !nearThing(c, t) || t.shorted || s.phase !== "system") return;
       t.user = c.id;
+      if (t.kind === "machine") { if (t.load < 1) { wind(s, t, c.id, rate); c.working = true; } return; }
       if (s.ship.needle <= 0.02) return;
       s.ship.needle = Math.max(0, s.ship.needle - T.needleCrank * (t.trait === "smooth" ? 1.2 : 1) * rate);
       t.progress += rate / T.tuneEvery;

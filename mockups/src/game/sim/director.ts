@@ -11,6 +11,7 @@
 import { canPut, nearThing, placeTileFor, suggestTile } from "./build.ts";
 import { hatchWork } from "./ferry.ts";
 import { tileCenter } from "./grid.ts";
+import { machineWanted } from "./machines.ts";
 import { gunTargets } from "./threats.ts";
 import { T } from "./tuning.ts";
 import type { Crew, GameState, Helper, HelperKind, Thing } from "./types.ts";
@@ -40,6 +41,7 @@ export function updateHeat(s: GameState) {
       case "lamp": h = ((m?.dust ?? 0) > 0 || ship.inNebula) ? 0.6 : 0; break;
       default: h = 0;
     }
+    if (t.kind === "machine") h = t.load > 0 ? 0 : machineWanted(s, t) ? 1 : 0.4;
     if (t.shorted) h = 1;
     t.heat = h;
     t.hot = h >= 0.5;
@@ -102,6 +104,7 @@ export function openJobs(s: GameState): JobSpot[] {
       // (Two can hold a hatch's line: it comes in faster. The second only once nothing better's open.)
       case "hatch": if (t.heat > 0) add("hatch", t.ax, t.ay, t.id, v + 0.5, t.heat >= 1 ? 2 : 1); break;
       case "crank": if (s.ship.needle > 0.25) add("crank", t.x, t.y, t.id, 2 + s.ship.needle * 6); break;
+      case "machine": if (t.load < 0.25) add("crank", t.x, t.y, t.id, t.hot ? 6 : 3); break;
       case "core": if (t.hot) add("core", t.x, t.y, t.id, 6); break;
       case "lever": if (t.hot) add("lever", t.x, t.y, t.id, 9.5); break;
       case "ammo": if (t.hot) add("ammo", t.x, t.y, t.id, 6); break;
@@ -149,7 +152,7 @@ function ongoing(s: GameState, c: Crew): Helper | null {
     const t = s.things.find((x) => x.id === c.job!.id);
     const d = s.damage.find((x) => x.id === c.job!.id);
     if (d) return { kind: "repair", x: d.x, y: d.y, thing: d.id };
-    if (t) return { kind: (t.kind === "hatch" ? "hatch" : t.kind === "crank" ? "crank" : t.kind === "lever" ? "lever" : "core") as HelperKind, x: t.x, y: t.y, thing: t.id };
+    if (t) return { kind: (t.kind === "hatch" ? "hatch" : t.kind === "crank" || t.kind === "machine" ? "crank" : t.kind === "lever" ? "lever" : "core") as HelperKind, x: t.x, y: t.y, thing: t.id };
   }
   return null;
 }

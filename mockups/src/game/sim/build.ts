@@ -21,6 +21,7 @@ import { chance, int, pick, pickWeighted } from "./rng.ts";
 import { inArmReach } from "./arms.ts";
 import { newCover } from "./reach.ts";
 import { coversSide, nextStretch, waveSides } from "./waves.ts";
+import { machineOver } from "./machines.ts";
 import { shipOf } from "./ships.ts";
 import { T } from "./tuning.ts";
 import type { Box, Crew, GameState, GearKind, Input, ModuleKind, Recap, Thing, ThingKind, ThingTrait } from "./types.ts";
@@ -52,7 +53,7 @@ export function makeThing(s: GameState, kind: ThingKind, tx: number, ty: number,
   }
   const slot = kind === "part" ? LINE_TILES.findIndex((t) => t.tx === tx && t.ty === ty) : -1;
   return {
-    id: id ?? s.nextId++, kind, tx, ty, x: c.x, y: c.y, facing, ax, ay, fixed: kind === "helm" || kind === "core" || kind === "lever",
+    id: id ?? s.nextId++, kind, tx, ty, x: c.x, y: c.y, facing, ax, ay, fixed: kind === "helm" || kind === "core" || kind === "lever" || kind === "machine",
     part, slot,
     gun: kind === "gun" ? { yaw: facing, ammo: T.ammoPerBox + shipOf(s).shells, maxAmmo: T.ammoPerBox + shipOf(s).shells, cooldown: 0, fired: false, want: facing, trigger: false } : null,
     dark: false, powered: false, user: null, progress: 0, shorted: false, heat: 0, hot: false, needsYou: false, look, trait, arm: null, works: null, load: 0,
@@ -237,13 +238,13 @@ export function suggestTile(s: GameState, kind: ThingKind, moving: number | null
         // ...and most of all where it covers what the guns aboard can't reach yet.
         const guns = near("gun");
         return 10 - up * 3 - ty * 0.3 + Math.min(4, minDist(tx, ty, guns.map((g) => ({ x: g.x, y: g.y }))) * 0.8) + balance(tx)
-          + newCover(s, tx, ty, guns) * (guns.length ? 22 : 8) + bareSides(s, tx, ty, guns) * 9;
+          + (machineOver(s, { tx, ty }, "gunBay") ? 4 : 0) + newCover(s, tx, ty, guns) * (guns.length ? 22 : 8) + bareSides(s, tx, ty, guns) * 9;
       }
       case "hatch": {
         // A side of the hold, away from other hatches and guns.
         const side = Math.abs(Math.cos(w!.facing)) > 0.9 ? 3 : 0;
         return 10 + side - Math.abs(ty - holdRow()) * 0.6 + Math.min(4, minDist(tx, ty, near("hatch").map((g) => ({ x: g.x, y: g.y }))) * 0.8)
-          - (near("gun").some((g) => Math.abs(g.tx - tx) + Math.abs(g.ty - ty) <= 1) ? 3 : 0) + balance(tx);
+          - (near("gun").some((g) => Math.abs(g.tx - tx) + Math.abs(g.ty - ty) <= 1) ? 3 : 0) + balance(tx) + (machineOver(s, { tx, ty }, "hatchBay") ? 5 : 0);
       }
       case "part": return 10 - LINE_TILES.findIndex((t) => t.tx === tx && t.ty === ty);
       case "ammo": return 10 - minDist(tx, ty, near("gun").map((g) => ({ x: g.ax, y: g.ay }))) - 0.2 * near("ammo").length;
@@ -264,7 +265,7 @@ export function suggestTile(s: GameState, kind: ThingKind, moving: number | null
         const by = others.filter((t) => inArmReach({ tx, ty }, t)), has = (k: ThingKind) => by.some((t) => t.kind === k);
         const taken = (t: Thing) => others.some((a) => a.kind === "arm" && inArmReach(a, t));
         let v = has("socket") ? 1.5 : 0;
-        for (const t of by) if (!taken(t)) v += t.kind === "gun" ? (has("ammo") ? 5 : 2.5) : t.kind === "hatch" ? 3.5 : t.kind === "crank" ? 2.5 : t.kind === "snacks" ? 1 : 0;
+        for (const t of by) if (!taken(t)) v += t.kind === "gun" ? (has("ammo") ? 5 : 2.5) : t.kind === "hatch" ? 3.5 : t.kind === "crank" ? 2.5 : t.kind === "machine" ? 4 : t.kind === "snacks" ? 1 : 0;
         return v - dist(tx, ty, hold.x, hold.y) * 0.05;
       }
       default: return 0;

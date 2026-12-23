@@ -18,6 +18,7 @@ import { blocks, isWallKind, makeThing, newBox, refreshLayout } from "./build.ts
 import {
   CORE_TILE, GRID_H, GRID_W, HELM_SEAT, PAD_TILES, WALL_SPOTS, idx, loadPlan, reachableTiles, tileCenter, useHull, wallSpot,
 } from "./grid.ts";
+import { running } from "./machines.ts";
 import { shipOf } from "./ships.ts"; // (these two import each other: never call across at load time)
 import { T } from "./tuning.ts";
 import type { AttachPoint, Box, GameState, Hull, HullStyle, ModuleKind, Room, ShipModule, ThingKind } from "./types.ts";
@@ -141,7 +142,7 @@ const floorCh = (ch: string | undefined) => ch !== undefined && ch !== " " && ch
 
 /** The plan with a room merged in at an attach point (`slotCh`: its part-slot char, or null to leave it
  *  out): wherever its hull ring has floor on both sides, the wall goes and the floor runs on. */
-function merged(rows: readonly string[], a: AttachPoint, slotCh: string | null, variant: number): { rows: string[]; tiles: { tx: number; ty: number }[]; opened: { tx: number; ty: number }[]; slot: { tx: number; ty: number } } {
+function merged(rows: readonly string[], a: AttachPoint, slotCh: string | null): { rows: string[]; tiles: { tx: number; ty: number }[]; opened: { tx: number; ty: number }[]; slot: { tx: number; ty: number } } {
   const g = rows.map((r) => [...r]);
   const tiles: { tx: number; ty: number }[] = [], ring: { tx: number; ty: number }[] = [], opened: { tx: number; ty: number }[] = [];
   for (let ty = a.ty; ty < a.ty + a.h; ty++) for (let tx = a.tx; tx < a.tx + a.w; tx++) {
@@ -154,9 +155,9 @@ function merged(rows: readonly string[], a: AttachPoint, slotCh: string | null, 
     const f = (dx: number, dy: number) => floorCh(g[t.ty + dy]?.[t.tx + dx]);
     if ((f(-1, 0) && f(1, 0)) || (f(0, -1) && f(0, 1))) { g[t.ty][t.tx] = "."; opened.push(t); }
   }
-  // Its part slot: in the middle of the room, or out toward its far side.
+  // Its part slot: out toward its far side (its machine stands in the middle).
   const mid = { tx: a.tx + 2, ty: a.ty + 2 }, ux = a.side === "right" ? 1 : a.side === "left" ? -1 : 0, uy = a.side === "stern" ? 1 : 0;
-  const slot = variant === 0 ? mid : { tx: mid.tx + ux, ty: mid.ty + uy };
+  const slot = { tx: mid.tx + ux, ty: mid.ty + uy };
   if (slotCh !== null) g[slot.ty][slot.tx] = slotCh;
   return { rows: g.map((r) => r.join("")), tiles, opened, slot };
 }
@@ -194,14 +195,16 @@ function wallMoves(s: GameState): { id: number; tx: number; ty: number }[] | nul
 function blockedWhy(s: GameState, a: AttachPoint): AttachPoint["why"] {
   // A gun or hatch on a wall tile that opens up, or whose outside gets covered, moves out onto
   // the new room's wall (critic v4 §4); only if one has nowhere to go is the spot blocked.
-  const { rows, tiles } = merged(s.hull.rows, a, "9", 0);
+  const { rows, tiles } = merged(s.hull.rows, a, "9");
   loadPlan(rows, "trial");
   let why: AttachPoint["why"] = "";
   if (!wallMoves(s)) why = "wallThing";
   if (!why) {
     // Everything still reachable on foot (a crate in the way could cut the room off).
-    const seen = reachableTiles(s.blocked, HELM_SEAT.tx, HELM_SEAT.ty);
-    for (const t of tiles) if (!seen[idx(t.tx, t.ty)]) { why = "doorway"; break; }
+    const blocked = s.blocked.slice(), mid = idx(a.tx + 2, a.ty + 2);
+    blocked[mid] = 1; // (its machine)
+    const seen = reachableTiles(blocked, HELM_SEAT.tx, HELM_SEAT.ty);
+    for (const t of tiles) if (idx(t.tx, t.ty) !== mid && !seen[idx(t.tx, t.ty)]) { why = "doorway"; break; }
   }
   useHull(s);
   return why;
@@ -222,7 +225,7 @@ export const freeAttach = (s: GameState) => s.hull.attach.filter((a) => a.ok).le
 export function attachModule(s: GameState, attachId: number, kind: ModuleKind, look: number, variant: number): ShipModule | null {
   const a = s.hull.attach.find((x) => x.id === attachId);
   if (!a || !a.ok) return null;
-  const m = merged(s.hull.rows, a, String.fromCharCode(49 + Math.min(8, s.hull.modules.length)), variant);
+  const m = merged(s.hull.rows, a, String.fromCharCode(49 + Math.min(8, s.hull.modules.length)));
   const mod: ShipModule = {
     id: s.nextId++, kind, look, variant, side: a.side, tx: a.tx, ty: a.ty, w: a.w, h: a.h, rot: a.rot,
     door: a.door.map((d) => ({ ...d })), tiles: m.tiles, slot: m.slot,
@@ -241,13 +244,17 @@ export function attachModule(s: GameState, attachId: number, kind: ModuleKind, l
     if (t.gun) { t.gun.yaw = n.facing; t.gun.want = n.facing; }
     s.events.push({ type: "thingMoved", thing: t.id, kind: t.kind, tx: t.tx, ty: t.ty });
   }
+  const machine = makeThing(s, "machine", a.tx + 2, a.ty + 2, null, undefined, look);
+  machine.room = kind;
+  machine.load = 1;
+  s.things.push(machine);
   refreshLayout(s);
   refreshAttach(s);
   // What it brings, inside it.
   const brings = MODULE_BRINGS[kind];
   if (brings) {
     const box: Box = newBox(s, brings, "kit");
-    const mid = mod.tiles[Math.floor(mod.tiles.length / 2)], c = tileCenter(mid.tx, mid.ty);
+    const by = mod.tiles[mod.tiles.length - 1], c = tileCenter(by.tx, by.ty);
     box.x = c.x; box.y = c.y;
     s.boxes.push(box);
   }
@@ -266,7 +273,7 @@ export function moduleBox(s: GameState, kind: ModuleKind, look: number, from: Bo
 }
 
 /** Extra engine pods: the ship's top and cruise speed x this. */
-export const engineBoost = (s: GameState) => shipOf(s).speed + T.engineModule * s.hull.modules.filter((m) => m.kind === "engine").length;
+export const engineBoost = (s: GameState) => shipOf(s).speed + T.engineModule * s.hull.modules.filter((m) => m.kind === "engine").length + T.engineRun * running(s, "engine");
 
 /** The attach point a crew member carrying a room would use: the nearest one within reach, one that's
  *  free first; null if none is near. */

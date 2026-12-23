@@ -221,3 +221,22 @@ for good.
   with the real ship in the middle of the screen. Nobody sees it before there's something to choose.
 - Saved in the browser on the computer that runs the game, and only for runs with real people in them.
   For reviews, `&open=60&trips=3` pretends without saving.
+
+## 23 December: a machine in every room
+
+Ethan: "Fill the back rooms." By the end of a run a grown ship was mostly empty floor and everyone stood
+round the fire.
+
+- **One big machine per room, one rule** (`src/game/sim/machines.ts`): hold the button beside it to wind it
+  up, and it does its room's job by itself until it runs down. Gun room: its guns fire themselves.
+  Magazine: fills the emptiest gun. Airlock: its hatches work themselves. Workshop: fixes damage anywhere.
+  Engine room: a faster ship. Bunk room: everyone's quicker. Lookout: moths come slower.
+- **A ring of light shows what's left.** Once it's empty the handle hangs down and flashes; an arrow comes
+  only when there's a job waiting for it. Every stretch starts with them all wound.
+- **Helper arms** beside a machine keep it wound, so a well laid out ship runs itself.
+- **Upkeep fits the crew:** about 2.5 seconds of winding lasts 45 seconds with two aboard, 32 with four and
+  26 with six or more.
+- **The moths got heavier** from stretch 3 on (a third more by stretch 7), since a grown ship can do more.
+- In bot games, 84% of 128 first trips were won (79% before), and 79%, 92%, 58% and 38% of trips 2 to 5
+  (24 each, four aboard).
+- Empty part slots only show in breaks now; in flight there's nothing to do with them.

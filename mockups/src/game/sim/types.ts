@@ -209,7 +209,7 @@ export type ButtonIcon =
 /** What the button does right now, in words (for the phone app and the helper). */
 export type ButtonAction =
   | "none" | "take-helm" | "take-gun" | "steer" | "aim" | "load" | "serve" | "return" | "drop" | "pick-item" | "grab"
-  | "crank" | "surge" | "lever" | "hatch" | "fire" | "weld" | "fix" | "prise"
+  | "crank" | "wind" | "surge" | "lever" | "hatch" | "fire" | "weld" | "fix" | "prise"
   | "pick-box" | "buy" | "place" | "drop-box" | "pick-up-thing"
   /** Carrying cargo at the Core: feed it in. */
   | "feed"
@@ -258,10 +258,12 @@ export type ThingKind =
   | "helm" | "core" | "lever" // fixed: the ship starts with these
   | "gun" | "hatch" // on wall tiles
   | "crank" | "ammo" | "snacks" | "patches" | "socket" | "lamp" | "bunk" | "arm" // on floor tiles
+  /** The big one in the middle of every bolted-on room (machines.ts); it comes and stays with the room. */
+  | "machine"
   /** Only ever a Box's item (a bolt-on room, `box.module`): placed at an attach point, never a Thing. */
   | "module"
   | "part"; // on power-line tiles
-export const THING_KINDS: readonly ThingKind[] = ["helm", "core", "lever", "gun", "hatch", "crank", "ammo", "snacks", "patches", "socket", "lamp", "bunk", "arm", "part"];
+export const THING_KINDS: readonly ThingKind[] = ["helm", "core", "lever", "gun", "hatch", "crank", "ammo", "snacks", "patches", "socket", "lamp", "bunk", "arm", "machine", "part"];
 
 /** A gun's state (on Thing.gun for guns). Angles are screen angles = world angles. */
 export interface Gun {
@@ -348,7 +350,11 @@ export interface Thing {
   arm: number | null;
   /** Arms only: the thing it's working on (id), and how far it is with fetching shells or a snack, 0..1. */
   works: number | null;
+  /** (Machines: how wound up it is, 1 = full, 0 = stopped.) */
   load: number;
+  /** Machines only: the kind of room it's in, and a magazine's shell on its way up, 0..1. */
+  room?: ModuleKind;
+  feed?: number;
 }
 
 export type ThingTrait = "quick" | "long" | "smooth" | "scatter" | "boom";
@@ -1472,6 +1478,9 @@ export type GameEvent =
   | { type: "moduleOn"; module: number; kind: ModuleKind; side: AttachPoint["side"] }
   /** A module box salvaged (it lands on the delivery pad, to place in the next build break). */
   | { type: "salvage"; kind: ModuleKind }
+  /** A room's machine is fully wound (crew -1: an arm did it), or has run down. */
+  | { type: "wound"; thing: number; crew: number }
+  | { type: "stopped"; thing: number }
   /** The ship reached the jump beacon at the end of the route. */
   | { type: "beacon" }
   /** A stray larva shed by the Devourer, coming up from behind (WORLD FRAME). */

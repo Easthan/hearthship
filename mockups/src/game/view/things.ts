@@ -9,11 +9,13 @@ import { glow, lit, mesh, onLayer1, PAL, shade, toon } from "../../three/kit";
 import { tileCenter, wallSpot } from "../sim/grid.ts";
 import { PARTS } from "../sim/parts.ts";
 import { gunArc } from "../sim/threats.ts";
+import { wellFed } from "../sim/machines.ts";
 import type { PartId } from "../sim/parts.ts";
 import { T } from "../sim/tuning.ts";
-import type { GameState, Thing, ThingKind, ThingTrait } from "../sim/types.ts";
+import type { GameState, ModuleKind, Thing, ThingKind, ThingTrait } from "../sim/types.ts";
 import { NO_BREAK } from "./breakup";
 import { P, clamp, damp, smooth } from "./common";
+import { animateMachine, machineModel } from "./machines";
 import type { Fx } from "./fx";
 import { partModel, snack } from "./props";
 import { FLOOR_Y, WALL_H } from "./ship";
@@ -70,7 +72,7 @@ export interface ThingModel {
 }
 
 /** A thing's model, standing on the origin (wall things: on the wall top, facing +Z = out). */
-export function thingModel(kind: ThingKind, part: PartId | null = null, look = 0, trait: ThingTrait | null = null, level = 1): ThingModel {
+export function thingModel(kind: ThingKind, part: PartId | null = null, look = 0, trait: ThingTrait | null = null, level = 1, room: ModuleKind = "deck"): ThingModel {
   const root = new THREE.Group();
   const bits: Record<string, THREE.Object3D> = {};
   const mats: Record<string, THREE.Material> = {};
@@ -260,6 +262,7 @@ export function thingModel(kind: ThingKind, part: PartId | null = null, look = 0
       bits.area = add(reachSquare(0xf0a63c));
       break;
     }
+    case "machine": machineModel(room, root, bits, mats); break;
     case "part": {
       const m = partModel(part ?? "sparkPlug");
       const base = PART_SCALE * (part && PARTS[part].rarity === "legendary" ? 1.15 : 1);
@@ -379,6 +382,8 @@ class ThingView {
   root = new THREE.Group();
   model: ThingModel;
   level = 1;
+  /** Its full size (a joined gun and a room's machine are drawn bigger). */
+  size = 1;
   /** Pop-in (0..1 after it's placed). */
   pop = 0;
   /** The "needs you" pulse on the floor where you'd stand (see beckon.ts). */
@@ -391,7 +396,8 @@ class ThingView {
   reach = { x: 0.35, y: 0.95, z: 0.5 };
   constructor(public t: Thing, fresh: boolean) {
     this.level = t.level ?? 1;
-    this.model = thingModel(t.kind, t.part, t.look ?? 0, t.trait ?? null, this.level);
+    this.model = thingModel(t.kind, t.part, t.look ?? 0, t.trait ?? null, this.level, t.room);
+    this.size = this.model.root.scale.x;
     this.root.add(this.model.root);
     this.root.userData[NO_BREAK] = t.kind === "part";
     const wall = t.kind === "gun" || t.kind === "hatch";
@@ -402,7 +408,7 @@ class ThingView {
     this.pop = fresh ? 0 : 1;
     // The "use me" pulse sits on the floor where you'd stand (the Core's gets an arrow too: the
     // surge is the whole ship's job).
-    this.beckon = new Beckon(t.kind === "core" ? 0x86f4ff : 0xffc24d, t.kind === "core");
+    this.beckon = new Beckon(t.kind === "core" ? 0x86f4ff : 0xffc24d, t.kind === "core" || t.kind === "machine", 1, t.kind === "machine");
     this.ring = this.beckon.root;
   }
 }
@@ -456,12 +462,12 @@ export class ThingsView {
   update(s: GameState, t: number, dt: number, frozen: boolean) {
     const seen = new Set<number>();
     for (const th of s.things) {
-      if (th.fixed) continue;
+      if (th.fixed && th.kind !== "machine") continue;
       seen.add(th.id);
       let v = this.views.get(th.id);
       // (A new run can reuse an id for a different kind of thing: build it afresh.)
       if (v && v.level !== (th.level ?? 1)) this.fresh.add(th.id); // (joined by another: it pops back in, bigger)
-      if (v && (v.t.kind !== th.kind || v.level !== (th.level ?? 1) || (th.kind === "part" && v.t.part !== th.part))) { this.group.remove(v.root, v.ring); this.views.delete(th.id); v = undefined; }
+      if (v && (v.t.kind !== th.kind || v.t.room !== th.room || v.level !== (th.level ?? 1) || (th.kind === "part" && v.t.part !== th.part))) { this.group.remove(v.root, v.ring); this.views.delete(th.id); v = undefined; }
       if (!v) {
         v = new ThingView(th, this.fresh.has(th.id));
         this.fresh.delete(th.id);
@@ -475,6 +481,12 @@ export class ThingsView {
     for (const [id, v] of this.views) if (!seen.has(id)) { this.group.remove(v.root, v.ring); this.views.delete(id); }
 
     this.reaches(s, t);
+
+    // A stove's going: everyone on the move has a little puff of steam at their heels.
+    if (!frozen && s.phase === "system" && wellFed(s) > 1) for (const c of s.crew) if (c.walking && Math.random() < dt * 7) {
+      const p = P(c.x, c.y, FLOOR_Y + 0.12);
+      this.fx.burst({ x: p.x, y: p.y, z: p.z, n: 1, color: 0xfff1dc, speed: 0.3, size: 0.3, life: 0.5, grow: 0.8, drag: 3, solid: true });
+    }
 
     // Lifting: up, shrink, toward the carrier's hands.
     this.lifting = this.lifting.filter((l) => {
@@ -525,9 +537,9 @@ export class ThingsView {
       v.pop = Math.min(1, v.pop + dt / 0.45);
       const k = v.pop;
       const s1 = k < 0.5 ? smooth(k * 2) * 1.2 : 1.2 - 0.2 * smooth((k - 0.5) * 2);
-      v.model.root.scale.set(s1 * (1 + Math.sin(k * Math.PI) * 0.1), s1, s1 * (1 + Math.sin(k * Math.PI) * 0.1));
+      v.model.root.scale.set(s1 * (1 + Math.sin(k * Math.PI) * 0.1), s1, s1 * (1 + Math.sin(k * Math.PI) * 0.1)).multiplyScalar(v.size);
       v.model.root.position.y = Math.sin(k * Math.PI) * 0.35;
-    } else { v.model.root.scale.setScalar(1); v.model.root.position.y = 0; }
+    } else { v.model.root.scale.setScalar(v.size); v.model.root.position.y = 0; }
 
     if (b.area) b.area.visible = s.phase === "build" && s.crew.some((c) => c.carryBox !== null);
 
@@ -577,6 +589,7 @@ export class ThingsView {
         b.beam.position.z = reach * 0.45;
         break;
       }
+      case "machine": animateMachine(th, b, m, t, dt, s); break;
       case "crank": {
         if (busy) b.wheel.rotation.y += (th.user !== null ? 9 : 5) * dt;
         b.needle.rotation.z = 1.2 - s.ship.needle * 2.4;

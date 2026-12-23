@@ -28,15 +28,18 @@ ship with wings of rooms, and no two runs end with the same one. Along the way: 
 first port (three rooms to choose from), the dream again, harder country, the second port, then the
 Moth in front of the planet.
 
-| Room | Brings | Always | Good for a run where |
-|---|---|---|---|
-| Gun room | a gun | guns in it fire faster | you shoot your way through |
-| Magazine | a shell crate | every gun holds more shells | you have more guns than hands |
-| Airlock | a hatch | hatches in it reach further | you live off salvage |
-| Bunk room | a bunk | everyone you take home pays more | you're the ferry |
-| Workshop | a helper arm | the hull is mended more in every break | you take the hits |
-| Engine room | | the ship flies faster (at the back only) | you outrun the dark |
-| Lookout | a lamp | you see further ahead | you pick your way |
+| Room | Brings | Its machine, while it's wound up | Always | Good for a run where |
+|---|---|---|---|---|
+| Gun room | a gun | **Gun works**: guns in the room fire themselves | guns in it fire faster | you shoot your way through |
+| Magazine | a shell crate | **Shell hoist**: fills the emptiest gun | every gun holds more shells | you have more guns than hands |
+| Airlock | a hatch | **Winch**: hatches in the room work themselves | hatches in it reach further | you live off salvage |
+| Bunk room | a bunk | **Stove**: everyone walks and works faster | everyone you take home pays more | you're the ferry |
+| Workshop | a helper arm | **Mender**: fixes damage anywhere aboard | the hull is mended more in every break | you take the hits |
+| Engine room | | **Big engine**: the ship flies faster still | the ship flies faster (at the back only) | you outrun the dark |
+| Lookout | a lamp | **Searchlight**: moths come slower | you see further ahead | you pick your way |
+
+Every machine works the same way: hold the button beside it to wind it up, and it runs by itself for a
+while. The ring of light round it shows how much is left. A helper arm beside one keeps it wound.
 
 Rooms have no walls between them: the ship is one open floor inside one low outer rim, and each room is a
 quiet tint on the floor, so things can go right up against each other. Each also makes the hull tougher

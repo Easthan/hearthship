@@ -14,6 +14,7 @@ import { updateFlight, updateFront } from "./flight.ts";
 import { endBuild, endTwist, updateFork, updateJump, updateLaunch, updateLobby, updateSystem } from "./flow.ts";
 import { useHull } from "./grid.ts";
 import { updateGoal, updatePlaces } from "./places.ts";
+import { updateMachines } from "./machines.ts";
 import { updateMission } from "./missions.ts";
 import { updatePower } from "./power.ts";
 import { updateWaves } from "./waves.ts";
@@ -59,6 +60,7 @@ export function step(s: GameState, inputs: readonly Input[], dt: number = T.dt) 
       updateConditions(s, dt);
       updateGoal(s);
       updateArms(s, dt);
+      updateMachines(s, dt);
       updateGuns(s, dt);
       updateShots(s, dt);
       updateWaves(s, dt);

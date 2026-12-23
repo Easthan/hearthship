@@ -7,6 +7,7 @@
 // Three sorts: mite (1 hit, quick, in flocks), flit (3 hits), hulk (slow, 9 hits, and it bursts into
 // three mites). They grow up into the last thing in the way: Mother Moth.
 
+import { machineOver, mothPace } from "./machines.ts";
 import { shipOf } from "./ships.ts";
 import { T } from "./tuning.ts";
 import { hullHit, hurt } from "./damage.ts";
@@ -46,7 +47,7 @@ export function gunPower(g: Thing) {
   return (p.bolts * p.damage * (p.splash ? 1.3 : 1)) / p.interval;
 }
 
-const armed = (s: GameState, g: Thing) => s.things.some((a) => a.kind === "arm" && Math.max(Math.abs(a.tx - g.tx), Math.abs(a.ty - g.ty)) <= 1);
+const armed = (s: GameState, g: Thing) => s.things.some((a) => a.kind === "arm" && Math.max(Math.abs(a.tx - g.tx), Math.abs(a.ty - g.ty)) <= 1) || !!machineOver(s, g, "gunBay");
 const HOW_FAR = 640;
 /** Does this gun cover that side of the ship (a screen angle)? */
 export const coversSide = (s: GameState, g: Thing, a: number) => gunReaches(s, g, s.ship.pos.x + Math.cos(a) * HOW_FAR, s.ship.pos.y + Math.sin(a) * HOW_FAR);
@@ -178,7 +179,7 @@ export function updateWaves(s: GameState, dt: number) {
 export function flySwarm(s: GameState, e: Enemy, dt: number) {
   const k = SWARM[e.kind as SwarmKind], ship = s.ship.pos;
   const dx = ship.x - e.x, dy = ship.y - e.y, d = Math.hypot(dx, dy) || 1;
-  const sp = k.speed * (s.twists.includes("swift") ? 1.3 : 1);
+  const sp = k.speed * (s.twists.includes("swift") ? 1.3 : 1) * mothPace(s);
   const w = Math.sin(s.time * (e.kind === "hulk" ? 1.4 : 3.1) + e.id * 1.7) * (e.kind === "hulk" ? 0.2 : 0.3);
   e.vx = (dx / d) * sp - (dy / d) * sp * w + s.ship.vel.x;
   e.vy = (dy / d) * sp + (dx / d) * sp * w + s.ship.vel.y;

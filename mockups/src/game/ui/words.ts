@@ -3,7 +3,7 @@
 // it"). The TV (view/guide.ts) and the phones (net/host.ts sends `say`) both read from here.
 import { PARTS } from "../sim/parts.ts";
 import type { PartId } from "../sim/parts.ts";
-import type { HappeningKind, HullStyle, TwistKind, TwistReward, Box, ButtonAction, ItemKind, MissionKind, MissionOffer, MissionReward, ModuleKind, PowerKind, ThingKind } from "../sim/types.ts";
+import type { HappeningKind, HullStyle, TwistKind, TwistReward, Box, ButtonAction, ItemKind, MissionKind, MissionOffer, MissionReward, ModuleKind, PowerKind, Thing, ThingKind } from "../sim/types.ts";
 
 export interface Words { name: string; what: string }
 
@@ -21,19 +21,33 @@ export const THING_WORDS: Record<ThingKind, Words> = {
   lamp: { name: "Lamp", what: "Lights the room and shows more of what's outside." },
   bunk: { name: "Bunk", what: "A bed for a passenger. They tip more." },
   arm: { name: "Helper arm", what: "Works whatever is right next to it, all by itself." },
+  machine: { name: "Machine", what: "Hold the button to wind it up. Then it works by itself." },
   module: { name: "Room", what: "Bolts on to the outside of the ship." },
   part: { name: "Part", what: "Goes on the power line above the Hearth." },
 };
 
 export const MODULE_WORDS: Record<ModuleKind, Words> = {
-  deck: { name: "Workshop", what: "Comes with a helper arm. The hull mends more in every break." },
-  gunBay: { name: "Gun room", what: "Comes with a gun. Guns in here fire faster." },
-  hatchBay: { name: "Airlock", what: "Comes with a hatch. Hatches in here reach further." },
-  hold: { name: "Magazine", what: "Comes with a shell crate. Every gun holds more shells." },
-  lounge: { name: "Bunk room", what: "Comes with a bunk. Everyone you take home pays more." },
-  engine: { name: "Engine room", what: "The ship flies faster." },
-  mast: { name: "Lookout", what: "Comes with a lamp. You see further ahead." },
+  deck: { name: "Workshop", what: "Comes with a helper arm. Its mender fixes damage by itself." },
+  gunBay: { name: "Gun room", what: "Comes with a gun. Wound up, guns in here fire themselves." },
+  hatchBay: { name: "Airlock", what: "Comes with a hatch. Wound up, hatches in here work themselves." },
+  hold: { name: "Magazine", what: "Comes with a shell crate. Its hoist fills the guns by itself." },
+  lounge: { name: "Bunk room", what: "Comes with a bunk. Its stove makes everyone quicker." },
+  engine: { name: "Engine room", what: "The ship flies faster, and faster still while it's wound up." },
+  mast: { name: "Lookout", what: "Comes with a lamp. Moths slow down in its searchlight." },
 };
+
+/** The machine in each room (sim/machines.ts). */
+export const MACHINE_WORDS: Record<ModuleKind, Words> = {
+  gunBay: { name: "Gun works", what: "Wind it up and the guns in this room fire themselves." },
+  hold: { name: "Shell hoist", what: "Wind it up and it fills the guns for you." },
+  hatchBay: { name: "Winch", what: "Wind it up and the hatches in this room work themselves." },
+  deck: { name: "Mender", what: "Wind it up and it fixes damage, wherever it is." },
+  engine: { name: "Big engine", what: "Wind it up and the ship flies faster." },
+  lounge: { name: "Stove", what: "Wind it up: a hot meal makes everyone quicker." },
+  mast: { name: "Searchlight", what: "Wind it up and moths slow down in its light." },
+};
+/** The words for a thing aboard. */
+export const wordsOf = (t: Pick<Thing, "kind" | "room">): Words => (t.kind === "machine" && t.room ? MACHINE_WORDS[t.room] : THING_WORDS[t.kind]);
 
 /** What's in a box. */
 export function boxWords(b: Pick<Box, "item" | "part" | "module">): Words {
@@ -59,6 +73,7 @@ export function actionWords(a: ButtonAction, ctx: { item?: ItemKind | null; pric
     case "pick-item": return "Pick it up";
     case "grab": return ctx.item ? `Take ${ITEM[ctx.item]}` : "Take one";
     case "crank": return "Hold to cool";
+    case "wind": return "Hold to wind it up";
     case "surge": return "Hold to send";
     case "lever": return "Hold to jump";
     case "hatch": return ctx.grab ? "Hold to cut her off" : "Hold to reel in";

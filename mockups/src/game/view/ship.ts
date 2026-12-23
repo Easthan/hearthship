@@ -21,6 +21,7 @@ import {
 } from "../sim/grid.ts";
 import { T } from "../sim/tuning.ts";
 import { canPlace, isWallKind } from "../sim/build.ts";
+import { running } from "../sim/machines.ts";
 import type { AttachPoint, GameState, HullStyle, PowerKind, RoomKind, ShipModule, ThingKind } from "../sim/types.ts";
 import { MISC, THING_ICONS } from "../ui/icons.ts";
 import { MODULE_WORDS } from "../ui/words.ts";
@@ -428,11 +429,12 @@ export class ShipView {
       g.add(dark, edge);
     }
     // The power line: a lit groove in the floor from the Hearth to the helm, and a dark round plate
-    // everywhere a part can sit.
-    const plateMat = new THREE.MeshBasicMaterial({ color: 0x1a1722, transparent: true, opacity: 0.42, depthWrite: false });
+    // everywhere a part can sit (in breaks: in flight there's nothing to do there).
+    const plateMat = new THREE.MeshBasicMaterial({ color: 0x1a1722, transparent: true, opacity: 0, depthWrite: false }), rimMat = new THREE.MeshBasicMaterial({ color: 0x7fd4ff, transparent: true, opacity: 0, depthWrite: false });
+    this.signs.push(plateMat, rimMat);
     for (const t of LINE_TILES) {
       if (hidden.has(idx(t.tx, t.ty)) || shut.has(idx(t.tx, t.ty))) continue;
-      const c = tileCenter(t.tx, t.ty), d = onLayer1(new THREE.Mesh(new THREE.CircleGeometry(0.4, 32), plateMat)), e = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.4, 0.44, 32), this.lineGlow));
+      const c = tileCenter(t.tx, t.ty), d = onLayer1(new THREE.Mesh(new THREE.CircleGeometry(0.4, 32), plateMat)), e = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.4, 0.44, 32), rimMat));
       for (const o of [d, e]) { o.rotation.x = -Math.PI / 2; o.position.copy(P(c.x, c.y, FLOOR_Y + (o === d ? 0.007 : 0.01))); g.add(o); }
     }
     const lineTop = SPOTS.drive.y + 8, lineBot = SPOTS.core.y - 20, len = Math.max(0.1, (lineBot - lineTop) / 50);
@@ -938,7 +940,7 @@ export class ShipView {
     const base = s.phase === "lobby" || s.phase === "build" ? 0.18 : flying ? 0.3 + ship.thrust * 0.45 : 0.3;
     // An empty tank: the burn is weak and the flames cough and sputter.
     const dry = ship.fuel <= 0.05;
-    const flame = (base + up * 0.9) * (ship.burning ? (dry ? 1.12 : 1.7) : 1) + this.boost * 1.6 + (flying ? 0.25 : 0);
+    const flame = (base + up * 0.9) * (ship.burning ? (dry ? 1.12 : 1.7) : 1) + this.boost * 1.6 + (flying ? 0.25 : 0) + (inSystem ? Math.min(2, running(s, "engine")) * 0.4 : 0); // (a big engine going: longer)
     PLUME_TIME.value = t;
     this.engines.forEach((e, i) => {
       const cough = dry && ship.burning && flying ? 0.55 + (noise1(t * 22 + i * 5, 7) > 0.55 ? 0 : 0.45) : 1;

@@ -230,6 +230,8 @@ export class GameAudio {
       case "swarmBite": x.gnaw(panX(ev.x), ev.kind !== "mite"); return;
       case "waveDone": if (ev.bitten) x.tip(1); else { x.tip(3); x.buy(false); } return;
       case "boom": x.hullHit(1.5, panX(ev.x)); return;
+      case "wound": x.plated(panX(s.things.find((t) => t.id === ev.thing)?.x ?? 880)); return;
+      case "stopped": x.windDown(panX(s.things.find((t) => t.id === ev.thing)?.x ?? 880)); return;
       case "gunUp": x.buy(true); x.plated(crewPan(ev.crew)); return;
       case "happening": if (ev.kind === "shadow") x.wing(1, 0); else if (ev.kind === "hiccup") x.zap(0, 1); else if (ev.kind === "gravity") x.creak(1); else x.lane(); return;
       case "twist": x.buy(true); return;
@@ -304,7 +306,8 @@ export class GameAudio {
       this.crankT -= dt;
       if (this.crankT <= 0) {
         this.crankT = 0.11;
-        if (live) x.crankClick(clamp01(1 - s.ship.needle / 0.6), panX(s.stations.crank.x));
+        const at = s.things.find((t) => t.id === cranker.job?.id && t.kind === "machine");
+        if (live) x.crankClick(at ? at.load : clamp01(1 - s.ship.needle / 0.6), panX(at ? at.x : s.stations.crank.x));
       }
     } else this.crankT = 0;
 

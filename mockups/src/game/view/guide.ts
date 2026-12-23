@@ -8,7 +8,7 @@
 // Reads the state and its events, never changes them. Every word comes from ui/words.ts or here.
 import type { Box, ButtonAction, Crew, GameEvent, GameState, PowerKind, Thing, ThingKind } from "../sim/types.ts";
 import { MISC, MOTHLET, SETPIECE_ICONS, PLACE_ICONS, THING_ICONS } from "../ui/icons.ts";
-import { HAPPENING_WORDS, FED_WORDS, GIFT_WORDS, MISSION_HOW, REWARD_WORDS, THING_WORDS, actionWords, boxWords, missionWords } from "../ui/words.ts";
+import { HAPPENING_WORDS, FED_WORDS, GIFT_WORDS, MISSION_HOW, REWARD_WORDS, THING_WORDS, actionWords, boxWords, missionWords, wordsOf } from "../ui/words.ts";
 import { clamp, hexStr } from "./common";
 import { SHIP_BOX } from "./ship";
 import { waveOn } from "../sim/waves.ts";
@@ -64,7 +64,7 @@ body.manual .goal, body.manual .tip { transition: none; }`;
 const FED_COLOR: Record<PowerKind, string> = { hit: "#ffc94d", dodge: "#7cc8ff", repair: "#ff9a52", delivery: "#63d97a", tune: "#3fe0c6", catch: "#f4f4f4", clutch: "#ff8fb2" };
 /** Which kinds of thing a button action is about (the rest are about damage or what's in hand). */
 const ABOUT: Partial<Record<ButtonAction, ThingKind[] | "any">> = {
-  "take-helm": ["helm"], "take-gun": ["gun"], load: ["gun"], crank: ["crank"], surge: ["core"], feed: ["core"], lever: ["lever"], hatch: ["hatch"],
+  "take-helm": ["helm"], "take-gun": ["gun"], load: ["gun"], crank: ["crank"], wind: ["machine"], surge: ["core"], feed: ["core"], lever: ["lever"], hatch: ["hatch"],
   grab: ["ammo", "snacks", "patches"], return: ["ammo", "snacks", "patches"], "pick-up-thing": "any",
 };
 /** How many times a person sees the label for one action before it stops showing. */
@@ -128,6 +128,7 @@ export class Guide {
         if (s.moth && e.kind === "dodge") continue; // (the Moth's own marks say "Dodged!")
         // One label per spot and kind at a time: steady work doesn't stutter.
         if (this.fed.some((f) => f.kind === e.kind && f.t < 1.1 && Math.hypot(f.x - e.x, f.y - e.y) < 90)) continue;
+        if (e.kind === "tune" && s.things.some((t) => t.kind === "machine" && t.x === e.x && t.y === e.y)) continue; // (its ring says so)
         // Said the first couple of times each, so it's clear what feeds the fire; then the sparks say it.
         const n = this.often.get(e.kind) ?? 0;
         if (n >= 2) continue;
@@ -298,21 +299,22 @@ export class Guide {
       // In a stretch: the name and the button, the first few times this person comes to each kind.
       const words = actionWords(c.action, { item: c.carrying, grab: !!s.moth?.grab });
       const thing = this.thingBy(s, c);
-      const key = words ? `${c.id}:${c.action}:${thing?.kind ?? ""}${s.moth?.grab ? ":grab" : ""}` : "";
+      const key = words ? `${c.id}:${c.action}:${thing?.room ?? thing?.kind ?? ""}${s.moth?.grab ? ":grab" : ""}` : "";
       let a = this.at.get(c.id);
       if (!a || a.key !== key) {
         if (a?.show && a.t > 0.8) this.seen.set(a.key, (this.seen.get(a.key) ?? 0) + 1); // (walking past doesn't count)
         a = { key, t: 0, show: !!key && (this.seen.get(key) ?? 0) < LABEL_TIMES };
         // (What it's for is a tip, once for the whole crew, so the deck stays in view.)
-        if (thing && thing.kind !== "part" && this.queue.length < 2) this.say(`what-${thing.kind}`, (THING_ICONS as Record<string, string>)[thing.kind] ?? MISC.star, `${THING_WORDS[thing.kind].name}. ${THING_WORDS[thing.kind].what}`);
+        if (thing && thing.kind !== "part" && this.queue.length < 2) this.say(`what-${thing.room ?? thing.kind}`, (THING_ICONS as Record<string, string>)[thing.kind === "machine" ? "crank" : thing.kind] ?? MISC.star, `${wordsOf(thing).name}. ${wordsOf(thing).what}`);
         this.at.set(c.id, a);
       }
       a.t += dt;
       if (!a.show || a.t < 0.15 || a.t > 6) continue;
-      const name = thing ? THING_WORDS[thing.kind].name : "";
+      const name = thing ? wordsOf(thing).name : "";
       const op = Math.min(1, (a.t - 0.15) * 6, (6 - a.t) * 2).toFixed(2);
       tags.push({
-        x: feet.x, y: feet.y + 26, w: 32 + Math.max(name.length * 9, (words ?? "").length * 12), h: 8 + (name ? 56 : 36),
+        // (Behind a machine: over their head instead, so it doesn't cover the machine.)
+        x: feet.x, y: thing?.kind === "machine" && c.y < thing.y - 10 ? head.y - 66 : feet.y + 26, w: 32 + Math.max(name.length * 9, (words ?? "").length * 12), h: 8 + (name ? 56 : 36),
         html: (y) => `<div class="near" style="--pc:${pc};left:${feet.x}px;top:${y}px;opacity:${op}">${name ? `<small>${name}</small>` : ""}${words}</div>`,
       });
     }

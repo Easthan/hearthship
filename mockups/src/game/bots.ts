@@ -64,7 +64,7 @@ export const PROFILES: Record<BotLevel, BotProfile> = {
 // ------------------------------------------------------------------ brains
 
 type Task =
-  | { k: "helm" } | { k: "gun"; id: number } | { k: "hatch"; id: number } | { k: "crank" } | { k: "core" } | { k: "lever" }
+  | { k: "helm" } | { k: "gun"; id: number } | { k: "hatch"; id: number } | { k: "crank" } | { k: "wind"; id: number } | { k: "core" } | { k: "lever" }
   | { k: "ammo"; id: number } | { k: "snack"; id: number } | { k: "patch"; id: number } | { k: "repair"; id: number }
   | { k: "prise"; id: number } | { k: "buy"; id: number } | { k: "place" } | { k: "idle" }
   /** Cargo: fetch crate `id` (or, -1, feed the one in hand to the Core). */
@@ -204,6 +204,7 @@ function valid(s: GameState, t: Task, c: Crew): boolean {
     case "prise": return s.enemies.some((e) => e.id === t.id && e.mode === "latched" && e.hp > 0);
     case "lever": return !!s.system && (s.system.leverOpen || s.system.goalFor === "jump");
     case "crank": return s.ship.needle > 0.03 && !!s.things.find((x) => x.kind === "crank" && !x.shorted);
+    case "wind": { const m = thing(s, t.id); return !!m && (m.load < 0.5 || m.progress > 0); } // (till it's full)
     case "ammo": { const g = thing(s, t.id); return !!g?.gun && g.gun.ammo < g.gun.maxAmmo; }
     case "buy": return s.boxes.some((x) => x.id === t.id && x.state === "offered" && s.ship.scrap >= x.price);
     case "place": return c.carryBox !== null;
@@ -264,6 +265,9 @@ function candidates(s: GameState, c: Crew, b: Brain, team: Team): [Task, number]
     if (canHaul(s, h.id, c)) out.push([{ k: "haul", id: h.id }, 30]);
   }
   if (s.things.some((t) => t.kind === "crank" && !t.shorted) && ship.needle > 0.3) out.push([{ k: "crank" }, 18 + ship.needle * 55 - (s.things.some((t) => t.kind === "crank" && t.arm !== null) ? 25 : 0)]);
+  for (const t of s.things) if (t.kind === "machine" && t.load < 0.3 && c.job?.id !== t.id && t.arm === null) out.push([{ k: "wind", id: t.id }, t.hot ? 70 : t.load > 0 ? 34 : 60]);
+    // (Started one: finish it.)
+    else if (t.kind === "machine" && t.progress > 0 && b.task.k === "wind" && b.task.id === t.id && c.job?.id === t.id) out.push([{ k: "wind", id: t.id }, 70]);
   if (m?.here && m.eyesOpen > 0 && s.core.bank.length && rand(b) < b.p.timesSurges) out.push([{ k: "core" }, 55]);
   for (const p of s.passengers) if (p.want === "snack" && p.mode === "seated" && s.things.some((t) => t.kind === "snacks")) out.push([{ k: "snack", id: p.id }, 44]);
   for (const d of s.damage) {
@@ -319,7 +323,7 @@ function goalOf(s: GameState, t: Task, c: Crew): Vec | null {
   const spot = (x: Thing | null) => (x ? useSpot(s, x, c) : null);
   switch (t.k) {
     case "helm": return spot(k("helm"));
-    case "gun": case "hatch": return spot(thing(s, t.id));
+    case "gun": case "hatch": case "wind": return spot(thing(s, t.id));
     case "haul": { const h = thing(s, t.id); return h ? besideSpot(s, h) : null; }
     case "crank": return spot(k("crank"));
     case "core": return spot(k("core"));
@@ -467,6 +471,7 @@ function act(s: GameState, b: Brain, team: Team, c: Crew, dt: number): Input {
       return tapIn(s, b, c, (a) => a.k === "job" && a.job.id === h.id, { x: h.ax, y: h.ay }, dt);
     }
     case "crank": return c.carrying ? dropHere(s, b, c, dt) : holdAt(s, b, c, s.things.find((x) => x.kind === "crank" && !x.shorted) ?? null, dt, s.ship.needle > 0.02);
+    case "wind": return c.carrying ? dropHere(s, b, c, dt) : holdAt(s, b, c, thing(s, t.id), dt, true);
     case "core": return c.carrying ? dropHere(s, b, c, dt) : holdAt(s, b, c, s.things.find((x) => x.kind === "core") ?? null, dt, s.core.bank.length > 0 && !s.surge);
     case "lever": return c.carrying ? dropHere(s, b, c, dt) : holdAt(s, b, c, s.things.find((x) => x.kind === "lever") ?? null, dt, true);
     case "ammo": {

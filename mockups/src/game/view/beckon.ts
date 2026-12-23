@@ -29,7 +29,7 @@ export class Beckon {
   private edge: THREE.Mesh;
   private arrow: THREE.Mesh | null = null;
   private k = 0;
-  constructor(color: number, urgent: boolean, size = 1) {
+  constructor(color: number, urgent: boolean, size = 1, arrowOnly = false) {
     // A dark rim under a bright band, so it reads on a pale deck and a dark one alike.
     this.edge = onLayer1(new THREE.Mesh(edgeGeo, paint(0x140f1c)));
     this.edge.rotation.x = -Math.PI / 2;
@@ -45,6 +45,7 @@ export class Beckon {
       this.arrow.rotation.x = -0.55; // lean toward the camera
       this.root.add(this.arrow);
     }
+    this.ring.visible = this.edge.visible = !arrowOnly;
     this.root.scale.setScalar(size);
     this.root.visible = false;
   }

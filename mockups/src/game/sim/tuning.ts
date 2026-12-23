@@ -438,7 +438,7 @@ export const T = {
   // ---- WAVES of little moths (waves.ts; Ethan, 22 Dec: like a tower defence, all round the ship)
   /** Waves in each stretch, and how many hits the first one takes to clear for four people. */
   waveCount: { 1: 1, 2: 2, 3: 2, 4: 3, 5: 3, 6: 3, 7: 3 } as Record<number, number>,
-  waveHits: { 1: 5, 2: 8, 3: 13, 4: 18, 5: 25, 6: 33, 7: 42, 8: 18 } as Record<number, number>,
+  waveHits: { 1: 5, 2: 8, 3: 14, 4: 21, 5: 31, 6: 43, 7: 56, 8: 20 } as Record<number, number>,
   waveCrew: { 1: 0.4, 2: 0.55, 3: 0.78, 4: 1, 5: 1.03, 6: 1.07, 7: 1.22, 8: 1.38 } as Record<number, number>,
   /** The first comes this long into a stretch (stretch 1: after the calm minute), then one every so
    *  often; the warning runs this long before it; they set out this far off (px), over this long (s). */
@@ -493,6 +493,13 @@ export const T = {
   // ---- helper arms (arms.ts)
   /** How fast an arm works against a person (a socket beside it: full speed), and what its work is worth. */
   armSpeed: 0.5,
+  /** The rooms' machines (machines.ts): seconds to wind one right up, and how long it then
+   *  runs, by crew size (few hands: fewer trips). */
+  machineWind: 2.4,
+  machineRun: { 1: 50, 2: 45, 3: 38, 4: 32, 5: 29, 6: 26, 7: 26, 8: 26 } as Record<number, number>,
+  /** What each does while it runs: speed added by an engine and by a stove, the moths' pace x in a
+   *  searchlight, shells a second up a hoist, and how fast a mender fixes (x a person). */
+  engineRun: 0.08, stove: 0.2, searchlight: 0.87, hoist: 2, mender: 0.3,
   armPower: 0.5,
   /** Seconds (at full speed) to fetch shells or a snack, and how far (px) it can hand a snack over. */
   armLoad: 1.6,
