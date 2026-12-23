@@ -8,11 +8,14 @@
 // (The character select is select.ts.) Icons and pictures, not text.
 import * as THREE from "three";
 import type { Crew, GameState } from "../sim/types.ts";
-import { MISC, SETPIECE_ICONS, PLACE_ICONS, SYSTEM_ICONS, BUTTON_ICONS } from "../ui/icons.ts";
+import { MISC, MOTHLET, MOTHLET_BIG, SETPIECE_ICONS, PLACE_ICONS, SYSTEM_ICONS, BUTTON_ICONS } from "../ui/icons.ts";
 import { giftFor } from "../sim/build.ts";
 import { GIFT_WORDS } from "../ui/words.ts";
 import { qrSvg } from "../ui/qr.ts";
 import { portraitOf } from "./cast.ts";
+import { nextStretch, sideReady, waveOn } from "../sim/waves.ts";
+import { SHIP_CENTER, hullDistance } from "../sim/grid.ts";
+import { TWIST_CSS, TWIST_ICONS, twistHtml, twistTick } from "./twist.ts";
 import { clamp, hexStr } from "./common";
 import { forkCardsHtml, forkCardsTick, mapHtml, mapStyles } from "./map";
 
@@ -89,6 +92,8 @@ export class Hud {
   private end: HTMLDivElement;
   private fade: HTMLDivElement;
   private forkUi: HTMLDivElement;
+  private twistUi: HTMLDivElement;
+  private powerUi: HTMLDivElement;
   private lastKey = new Map<string, string>();
   private gauge = 0;
   private gaugeVel = 0;
@@ -98,21 +103,23 @@ export class Hud {
 
   constructor(parent: HTMLElement) {
     mapStyles();
+    { const st = document.createElement("style"); st.textContent = TWIST_CSS; document.head.appendChild(st); }
     const el = this.el = div("hud");
     el.innerHTML = `
       <div class="plate"><div class="bars">
         <div class="gauge"><b class="hearthname">Hearth</b><div class="track"><div class="fill"></div><div class="jump"></div></div></div>
-        <div class="gauge"><b>Hull</b><div class="track hullbar"><div class="lost"></div><div class="left"></div></div></div></div></div>
+        <div class="gauge"><b>Hull</b><div class="track hullbar"><div class="lost"></div><div class="left"></div></div></div></div><div class="waves"></div></div>
       <div class="fade"></div><div class="markers"></div>
       <div class="join"><div class="qr"></div><div class="addr"></div></div>
       <div class="build"></div><div class="jbar"><svg viewBox="0 0 60 800"></svg></div><div class="map"></div><div class="end"></div>
-      <div class="forkui"></div><div class="jflash"></div>`;
+      <div class="forkui"></div><div class="twist"></div><div class="power"></div><div class="jflash"></div>`;
     parent.appendChild(el);
     const q = (s: string) => el.querySelector(s) as HTMLDivElement;
     this.plate = q(".plate"); this.fill = q(".fill");
     this.hearthName = q(".hearthname"); this.hullBar = q(".hullbar"); this.hullLeft = q(".hullbar .left"); this.hullLost = q(".hullbar .lost");
     this.join = q(".join"); this.markers = q(".markers"); this.jflash = q(".jflash");
     this.build = q(".build"); this.jbar = q(".jbar"); this.map = q(".map"); this.end = q(".end"); this.fade = q(".fade"); this.forkUi = q(".forkui");
+    this.twistUi = q(".twist"); this.powerUi = q(".power");
   }
 
   /** Only touch the DOM when something visible changed. */
@@ -150,9 +157,11 @@ export class Hud {
       const most = Math.max(1, ...nodes.map((n) => n.target));
       const here = s.map.nodes[s.stop!.node];
       const boss = s.stop!.system === "boss";
-      const len = boss ? 420 : 150 + 450 * clamp((here?.target ?? most) / most);
+      const len = boss ? 420 : 150 + 300 * clamp((here?.target ?? most) / most);
       this.trackLen += (len - this.trackLen) * Math.min(1, dt * 4);
-      const width = this.trackLen + 150;
+      const waves = boss ? [] : s.system!.waves;
+      this.set("waves", this.plate.querySelector(".waves")!, waves.map((w) => `<i class="${w.state === "warn" ? "on" : w.state === "done" && !w.bitten ? "done clean" : w.state}">${svg(MOTHLET)}${w.state !== "done" ? "" : `<b>${w.bitten ? `<svg viewBox="-60 -60 120 120"><circle r="46" fill="#d8402c" stroke="#16120e" stroke-width="8"/><path d="M-20 -20 L20 20 M20 -20 L-20 20" stroke="#fff" stroke-width="14" stroke-linecap="round"/></svg>` : svg(MISC.check)}</b>`}</i>`).join(""));
+      const width = this.trackLen + 150 + waves.length * 62;
       this.plate.style.width = `${width}px`;
       const over = s.jump.gauge > s.jump.target;
       this.plate.classList.toggle("ready", s.jump.full && !boss);
@@ -172,14 +181,19 @@ export class Hud {
       this.hullBar.classList.toggle("worn", hull < 0.6 && hull >= 0.3);
       this.hullBar.classList.toggle("bad", hull < 0.3);
     }
+    // ---- a twist to choose: two cards, and everyone's pull at the nose
+    this.twistUi.classList.toggle("on", ph === "twist");
+    if (ph === "twist" && s.twist) { this.set("twist", this.twistUi, twistHtml(s)); twistTick(this.twistUi, s); }
+    // ---- in a break: the sides the next stretch's moths come from, and how ready we are on each
+    this.powerUi.classList.toggle("on", ph === "build" && !!s.build && s.build.kind !== "kit");
+    if (ph === "build") this.drawPower(s, ctx);
     // ---- the fork: a card for each lane (map.ts), the time left along the chosen one's foot, and
     // everyone's pull as their mitten tugging left or right at the nose (straight on wins a tie).
-    if (ph === "fork" && s.fork && ctx.fork) {
+    if (((ph === "fork" && s.fork) || (ph === "twist" && s.twist)) && ctx.fork) {
       const f = ctx.fork;
       if (!this.forkUi.firstElementChild) this.forkUi.innerHTML = `<div class="lanecards"></div><div class="tugs"></div>`;
       const cards = this.forkUi.firstElementChild as HTMLElement;
-      this.set("lanecards", cards, forkCardsHtml(s));
-      forkCardsTick(cards, s);
+      if (s.fork) { this.set("lanecards", cards, forkCardsHtml(s)); forkCardsTick(cards, s); } else this.set("lanecards", cards, "");
       const pullers = s.crew.filter((c) => c.control === "human");
       (this.forkUi.lastElementChild as HTMLElement).innerHTML = pullers.map((c, i) => {
         const pull = clamp(c.pointer.x, -1, 1);
@@ -219,7 +233,7 @@ export class Hud {
     this.end.classList.toggle("on", over && s.phaseTime > (ph === "lost" ? 4.2 : 3.8));
     this.end.classList.toggle("won", ph === "won");
     if (over) this.drawEnd(s, ctx);
-    this.fade.style.opacity = ph === "lost" ? String(clamp((s.phaseTime - 2.6) / 1.6) * 0.55) : "0";
+    this.fade.style.opacity = ph === "lost" ? String(clamp((s.phaseTime - 2.6) / 1.6) * 0.12) : "0";
     void dt;
   }
 
@@ -239,7 +253,8 @@ export class Hud {
     for (const p of sys.places) {
       if (p.state === "done" || p.state === "eaten") continue;
       // Only the goal gets a marker, and only while it's off screen (on screen: its halo).
-      if (p.id !== ctx.goal) continue;
+      // (And not while a wave's on: that's the one thing to look at.)
+      if (p.id !== ctx.goal || waveOn(s)) continue;
       const sp = ctx.toScreen(p.x, p.y, 0.5);
       if (sp.on) continue;
       const e = edge(sp);
@@ -253,6 +268,16 @@ export class Hud {
       if (!p.on) {
         const e = edge(p);
         out += `<i class="pm goal" style="left:${e.x}px;top:${e.y}px"><b style="transform:rotate(${e.a}deg) translateX(48px)"></b><span>${svg(SETPIECE_ICONS.derelict)}</span></i>`;
+      }
+    }
+    // A wave: which sides it's coming from, pulsing while it's on its way and as long as any on that side are out of sight.
+    for (const w of sys.waves) {
+      if (w.state !== "warn" && w.state !== "on") continue;
+      const mine = w.state === "on" ? s.enemies.filter((e) => e.wave === w.id && e.hp > 0) : [];
+      for (const d of w.dirs) {
+        if (w.state === "on" && !w.units.length && !mine.some((e) => { const a = Math.atan2(e.y - s.ship.pos.y, e.x - s.ship.pos.x); return Math.cos(a - d) > 0.7 && !ctx.toScreen(e.x, e.y, 0.6).on; })) continue;
+        const p = this.besideHull(s, ctx, d, 170);
+        out += `<i class="wv" style="left:${p.x.toFixed(0)}px;top:${p.y.toFixed(0)}px"><b style="transform:rotate(${(Math.atan2(p.uy, p.ux) * 180 / Math.PI).toFixed(0)}deg) translateX(64px)"></b><span>${svg(w.units.includes("hulk") ? MOTHLET_BIG : MOTHLET)}</span></i>`;
       }
     }
     for (const en of s.enemies) {
@@ -320,8 +345,33 @@ export class Hud {
       `<i class="who${b.ready[c.id] ? " ok" : ""}" style="--pc:${hexStr(c.color)}">${portrait(c, ctx.robot(c))}${b.ready[c.id] ? `<b>${svg(MISC.check)}</b>` : ""}</i>`).join("");
     const gifts = b.freeLeft > 0 ? `<div class="gifts">${Array.from({ length: Math.min(8, b.freeLeft) }, () => `<i class="gift">${svg(MISC.gift)}</i>`).join("")}</div>` : "";
     const port = b.kind === "port" ? `<i class="porticon">${svg(SYSTEM_ICONS.port)}</i>` : "";
-    const html = `<div class="bar">${port}<div class="scrap">${nuts(s.ship.scrap)}</div>${gifts}<div class="readyrow">${who}</div></div>`;
+    const html = `<div class="bar">${port}<div class="scrap">${nuts(s.ship.scrap)}</div>${gifts}${s.twists.length ? `<div class="twisted">${s.twists.map((k) => `<i>${svg(TWIST_ICONS[k])}</i>`).join("")}</div>` : ""}<div class="readyrow">${who}</div></div>`;
     this.set("build", this.build, html);
+  }
+
+  /** A break: the sides the next stretch's moths come from, each a badge just off the hull whose ring
+   *  fills as the guns there get strong enough for it (green and ticked: we're set on that side). */
+  private drawPower(s: GameState, ctx: HudCtx) {
+    const n = nextStretch(s), pic = n >= 5 && n < s.map.stretches ? MOTHLET_BIG : MOTHLET;
+    this.set("power", this.powerUi, sideReady(s, n).map(({ a, ready }) => {
+      const p = this.besideHull(s, ctx, a, 150), k = Math.min(1, ready), c = k >= 1 ? "#7be08e" : k >= 0.5 ? "#ffc94d" : "#ff6a4a";
+      return `<i class="side${k >= 1 ? " ok" : ""}" style="left:${p.x.toFixed(0)}px;top:${p.y.toFixed(0)}px"><svg viewBox="-60 -60 120 120"><circle r="50" fill="#4a3c5c" stroke="rgba(246,236,210,.25)" stroke-width="9"/>${k > 0.03 ? ring(50, k, c, 10) : ""}<g transform="scale(.74)">${pic}</g></svg>
+        <b style="transform:rotate(${(Math.atan2(p.uy, p.ux) * 180 / Math.PI + 180).toFixed(0)}deg) translateX(58px);border-left-color:${c}"></b>${k >= 1 ? `<u>${svg(MISC.check)}</u>` : ""}</i>`;
+    }).join(""));
+  }
+
+  /** A stage point just off the hull on that side (a screen angle), always on the screen and clear of
+   *  the cards in its corners. */
+  private besideHull(s: GameState, ctx: HudCtx, a: number, off: number) {
+    const cx = Math.cos(a), cy = Math.sin(a);
+    let r = 1500;
+    while (r > 60 && hullDistance(SHIP_CENTER.x + cx * r, SHIP_CENTER.y + cy * r) > off) r -= 30;
+    const p = ctx.toScreen(s.ship.pos.x + cx * r, s.ship.pos.y + cy * r, 0), o = ctx.toScreen(s.ship.pos.x, s.ship.pos.y, 0);
+    const l = Math.hypot(p.x - o.x, p.y - o.y) || 1;
+    let x = clamp(p.x, 130, 1790), y = clamp(p.y, 215, 1000);
+    if (x > 1420 && y < 290) y = 290;
+    if (x < 700 && y > 870) { if (x < 420) y = 870; else x = 760; }
+    return { x, y, ux: (p.x - o.x) / l, uy: (p.y - o.y) / l };
   }
 
   // ------------------------------------------------------------------ the sector map
@@ -330,51 +380,48 @@ export class Hud {
 
   // ------------------------------------------------------------------ end cards
 
+  /**
+   * The end, laid over the picture itself (no card): lost, the wreck drifts in the middle of the
+   * screen with a headline over it, how far we got, and one thing to do better; won, the dream planet.
+   */
   private drawEnd(s: GameState, ctx: HudCtx) {
-    const L = s.log, won = s.phase === "won", took = lossOf(s);
-    const path = s.map.visited.map((id) => `<i class="pnode">${svg(SYSTEM_ICONS[s.map.nodes[id].system])}</i>`).join(`<i class="dash"></i>`);
-    const row = (icon: string, what: string, n: number) => n > 0 ? `<div class="row">${svg(icon)}<span>${what}</span><b>${n}</b></div>` : "";
-    // Won: what the crew did. Lost: what took the hull, worst first, so it's plain what to do next time.
-    const rows = won ? [
-      row(MISC.kill, "Shot down", L.kills), row(MISC.flame, "Fires put out", L.firesOut), row(MISC.hull, "Holes closed", L.breachesWelded),
-      row(MISC.passenger, "Passengers fed", L.passengersServed), row(MISC.nut, "Scrap found", Math.round(L.scrapEarned)),
-    ].join("") : took.slice(0, 3).map((x) => `<div class="took"><span>${x.what}</span><i><b style="width:${Math.round(x.k * 100)}%"></b></i></div>`).join("");
-    const left = won ? 0 : giftFor(s);
-    const gift = left ? `<div class="left">${svg(MISC.gift)}<span>We saved ${GIFT_WORDS[left]} for our next ship.</span></div>` : "";
-    const crew = s.crew.map((c) => `<i class="who" style="--pc:${hexStr(c.color)}">${portrait(c, ctx.robot(c))}</i>`).join("");
-    const hold = ctx.again;
-    // What happened, in words, and the picture: the dream world, or the wreck and what did it.
-    const dark = L.endReason === "devourer" || L.endReason === "bite", moth = !!s.moth;
-    const why = dark ? MISC.devourer : MISC.hullZero;
-    const done = s.map.visited.filter((id) => s.map.nodes[id].system !== "port").length;
-    const title = won ? "We made it" : dark ? "The dark caught us" : took[0] && took[0].k > 0.3 ? `${took[0].what} broke us` : "The ship broke up";
-    const line = won ? "The world from the dream was real." : moth ? "We fell to the Moth, right at the end." : `We got to stretch ${done} of ${s.map.stretches}.`;
-    const next = won || !took[0] || dark ? (won ? "" : "Feed the Hearth sooner, so the jump fills before the dark comes.") : took[0].tip;
-    const hero = won
-      ? `<div class="hero won">${svg(DREAM_PLANET)}</div>`
-      : `<div class="hero">${svg(MISC.wreck)}<i class="why">${svg(why)}</i></div>`;
-    const html = `<div class="card">
-      ${hero}
-      <div class="title">${title}</div><div class="line">${line}</div>${next ? `<div class="next">Next time: ${next}</div>` : ""}
-      ${won ? `<div class="path">${path}</div>` : ""}
-      <div class="rows${won ? "" : " lost"}">${rows}</div>${gift}
-      <div class="crew">${crew}</div>
-      <div class="again"><svg viewBox="-60 -60 120 120"><circle r="50" class="bg"/>${ring(50, hold, "#f6ecd2", 10)}<g class="cicon" transform="scale(.9)">${BUTTON_ICONS.ready}</g></svg><span>Hold to fly again</span></div></div>`;
-    this.set("end", this.end, html);
+    const L = s.log, won = s.phase === "won", took = lossOf(s)[0];
+    const dark = L.endReason === "devourer" || L.endReason === "bite";
+    const again = `<div class="again"><span>Hold to fly again</span><svg viewBox="-60 -60 120 120"><circle r="50" class="bg"/>${ring(50, ctx.again, "#f6ecd2", 10)}<g class="cicon" transform="scale(.9)">${BUTTON_ICONS.ready}</g></svg></div>`;
+    if (won) {
+      const stat = (icon: string, n: number, what: string) => n > 0 ? `<div class="stat">${svg(icon)}<b>${n}</b><span>${what}</span></div>` : "";
+      const crew = s.crew.map((c) => `<i class="who" style="--pc:${hexStr(c.color)}">${portrait(c, ctx.robot(c))}</i>`).join("");
+      const beat = s.twists.map((k) => `<i>${svg(TWIST_ICONS[k])}</i>`).join("");
+      this.set("end", this.end, `<div class="title">We made it</div><div class="line">The world from the dream is real.</div>
+        <div class="foot"><div class="crew">${crew}</div><div class="stats">${stat(MOTHLET, L.kills, "shot down")}${stat(MISC.flame, L.firesOut, "fires out")}</div>${beat ? `<div class="twisted">${beat}</div>` : ""}${again}</div>`);
+      return;
+    }
+    const cause = dark ? { title: "The dark caught us", icon: MISC.devourer, tip: "Feed the Hearth faster." }
+      : took ? { title: took.title, icon: took.icon, tip: took.tip } : { title: "The ship broke up", icon: MISC.hullZero, tip: "Fix holes fast." };
+    // How far we got: a stop for each stretch, lit up to here, and the dream at the far end.
+    const n = s.map.stretches, at = clamp(s.map.nodes[s.map.current]?.stretch ?? 1, 1, n), STEP = 118, x = (i: number) => 60 + (i - 1) * STEP, end = x(n) + STEP * 1.15;
+    const way = `<svg class="way" viewBox="0 0 ${end + 70} 130"><path d="M${x(1)} 70 H${x(at)}" class="on"/><path d="M${x(at)} 70 H${end - 46}" class="off"/>
+      ${Array.from({ length: n }, (_, i) => `<circle cx="${x(i + 1)}" cy="70" r="${i + 1 === at ? 30 : 13}" class="${i + 1 < at ? "on" : i + 1 === at ? "here" : ""}"/>`).join("")}
+      <g transform="translate(${x(at)} 70) scale(.44)">${cause.icon}</g><g transform="translate(${end} 66) scale(1.15)">${DREAM_PLANET}</g></svg>`;
+    const left = giftFor(s);
+    this.set("end", this.end, `<div class="title">${cause.title}</div>${way}
+      <div class="foot"><div class="next">${svg(cause.icon)}<span><small>Next time</small>${cause.tip}</span></div>
+      ${left ? `<div class="next left">${svg(MISC.gift)}<span><small>Saved for our next ship</small>${GIFT_WORDS[left][0].toUpperCase()}${GIFT_WORDS[left].slice(1)}</span></div>` : ""}${again}</div>`);
   }
 }
 
-/** What took the hull this run, worst first: each cause, its share, and what to do about it. */
+/** What took the hull this run, worst first: how to say it, its picture, and what to do about it. */
 function lossOf(s: GameState) {
   const d = s.log.damageBy;
-  const of = [
-    { what: "Rocks", n: d.rock, tip: "steer round the rocks ringed in red, or shoot them." },
-    { what: "Raiders", n: d.shot + d.gnaw, tip: "get a gun on every side, and keep them loaded." },
-    { what: "Fires and leaks", n: d.fire + d.breach, tip: "drop everything for a fire or a hole. Fixing mends the hull." },
-    { what: "The dark", n: d.bite, tip: "feed the Hearth sooner, so the jump fills before it comes." },
-    { what: "The Moth", n: d.moth, tip: "watch her marks, and steer off them." },
-  ], all = Math.max(1, of.reduce((a, x) => a + x.n, 0));
-  return of.map((x) => ({ ...x, k: x.n / all })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
+  return [
+    { n: d.rock, title: "Rocks broke us", icon: PLACE_ICONS.rock, tip: "Steer round the ones ringed in red." },
+    { n: d.shot, title: "Raiders broke us", icon: PLACE_ICONS.pirates, tip: "Shoot the one that's glowing first." },
+    { n: d.gnaw, title: "The moths got in", icon: MOTHLET, tip: "Put guns where the moths come from." },
+    { n: d.fire + d.breach, title: "She burned out", icon: MISC.flame, tip: "Fix fires and holes first." },
+    { n: d.bite, title: "The dark caught us", icon: MISC.devourer, tip: "Feed the Hearth faster." },
+    // (Beaten in her own system, it's Mother Moth, whatever else wore us down.)
+    { n: s.moth ? 9999 : d.moth, title: "Mother Moth got us", icon: SETPIECE_ICONS.moth, tip: "Do what her red marks say." },
+  ].filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
 }
 
 const MITT = `<svg viewBox="-40 -40 80 80"><path d="M-14 26 C-30 14 -30 -4 -22 -9 C-17 -12 -12 -9 -11 -5 L-11 -24 C-11 -31 -2 -31 -2 -24 L-2 -10 L-2 -28 C-2 -35 7 -35 7 -28 L7 -10 L7 -24 C7 -31 16 -31 16 -24 L16 6 C16 18 8 28 -3 28 Z" fill="var(--pc)" stroke="#16120e" stroke-width="5" stroke-linejoin="round"/></svg>`;

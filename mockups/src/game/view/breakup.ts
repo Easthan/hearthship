@@ -145,11 +145,13 @@ export class BreakUp {
       if (u < 0) continue;
       launched++;
       if (!p.root.visible) { p.root.visible = true; this.fx.smoke(p.from, 4, 0xd8d0c8); this.fx.sparks(p.from, 0xffd27a, 10, 3); }
-      p.root.position.copy(p.from).addScaledVector(p.vel, u);
-      p.root.position.y = p.from.y + 0.5 + p.vel.y * u * 0.6;
-      p.root.rotation.set(p.spin.x * u, p.spin.y * u, p.spin.z * u);
-      p.root.scale.setScalar(Math.max(0.2, 1 - u * 0.12));
-      if (Math.random() < dt * 14) this.fx.burst({ x: p.root.position.x, y: p.root.position.y, z: p.root.position.z, n: 1, color: 0xffb04a, speed: 0.5, size: 0.3, life: 0.5, drag: 1 });
+      // (They coast to a stop round the wreck, still in the picture: everyone got out.)
+      const far = (1 - Math.exp(-u * 0.55)) * 2.6;
+      p.root.position.copy(p.from).addScaledVector(p.vel, far);
+      p.root.position.y = p.from.y + 0.5 + p.vel.y * far * 0.6 + Math.sin(u * 1.3 + p.delay * 9) * 0.15;
+      p.root.rotation.set(p.spin.x * far * 0.4, p.spin.y * far * 0.4 + u * 0.15, p.spin.z * far * 0.3);
+      p.root.scale.setScalar(1.35);
+      if (u < 2.5 && Math.random() < dt * 14) this.fx.burst({ x: p.root.position.x, y: p.root.position.y, z: p.root.position.z, n: 1, color: 0xffb04a, speed: 0.5, size: 0.3, life: 0.5, drag: 1 });
     }
     return launched;
   }

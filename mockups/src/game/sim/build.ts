@@ -17,9 +17,10 @@ import {
 } from "./grid.ts";
 import { MODULE_KINDS, ROOM_POWERS, roomsOf, attachModule, holdRow, moduleBox, refreshAttach, suggestAttach } from "./hull.ts";
 import { finishPlace } from "./places.ts"; // (these files import each other: never call across at load time)
-import { chance, int, pickWeighted } from "./rng.ts";
+import { chance, int, pick, pickWeighted } from "./rng.ts";
 import { inArmReach } from "./arms.ts";
 import { newCover } from "./reach.ts";
+import { coversSide, nextStretch, waveSides } from "./waves.ts";
 import { T } from "./tuning.ts";
 import type { Box, Crew, GameState, GearKind, Input, ModuleKind, Recap, Thing, ThingKind, ThingTrait } from "./types.ts";
 
@@ -138,6 +139,15 @@ export function canPlace(s: GameState, kind: ThingKind, tx: number, ty: number, 
   return layoutWorks(blocked, others);
 }
 
+/** Could a gun (box) go onto the gun already on this tile, and join it (twin barrels, then triple)? */
+export function canJoin(s: GameState, kind: ThingKind, tx: number, ty: number, level = 1): boolean {
+  if (kind !== "gun") return false;
+  const g = s.things.find((t) => t.kind === "gun" && t.tx === tx && t.ty === ty);
+  return !!g && (g.level ?? 1) + level <= T.gunLevels;
+}
+/** Could it go here at all, on its own or joining what's there? */
+export const canPut = (s: GameState, kind: ThingKind, tx: number, ty: number, level = 1) => canPlace(s, kind, tx, ty) || canJoin(s, kind, tx, ty, level);
+
 /** Every open floor tile connected, and every thing usable from an open tile. */
 function layoutWorks(blocked: number[], things: readonly Thing[]): boolean {
   const start = tileAt(tileCenter(HELM_SEAT.tx, HELM_SEAT.ty).x, tileCenter(HELM_SEAT.tx, HELM_SEAT.ty).y);
@@ -161,7 +171,7 @@ function layoutWorks(blocked: number[], things: readonly Thing[]): boolean {
  * The tile a crew member carrying a box would place it on: the neighboring tile they face (the
  * best-facing valid one within 100 degrees), or the faced one marked not ok.
  */
-export function placeTileFor(s: GameState, c: Crew, kind: ThingKind, moving: number | null): { tx: number; ty: number; ok: boolean } {
+export function placeTileFor(s: GameState, c: Crew, kind: ThingKind, moving: number | null, level = 1): { tx: number; ty: number; ok: boolean } {
   const me = tileAt(c.x, c.y);
   const dirs = isWallKind(kind) || kind === "part" ? NEIGHBORS4 : [...NEIGHBORS4, [1, 1], [1, -1], [-1, 1], [-1, -1]] as const;
   let best: { tx: number; ty: number; ok: boolean } | null = null, bd = Infinity;
@@ -172,7 +182,7 @@ export function placeTileFor(s: GameState, c: Crew, kind: ThingKind, moving: num
     const a = Math.atan2(c2.y - c.y, c2.x - c.x);
     const diff = Math.abs(Math.atan2(Math.sin(a - c.facing), Math.cos(a - c.facing)));
     if (diff < fd) { fd = diff; faced = { tx, ty }; }
-    if (diff < 1.75 && diff < bd && canPlace(s, kind, tx, ty, moving)) { bd = diff; best = { tx, ty, ok: true }; }
+    if (diff < 1.75 && diff < bd && (canPlace(s, kind, tx, ty, moving) || canJoin(s, kind, tx, ty, level))) { bd = diff; best = { tx, ty, ok: true }; }
   }
   return best ?? { tx: faced!.tx, ty: faced!.ty, ok: false };
 }
@@ -182,8 +192,21 @@ export function placeTileFor(s: GameState, c: Crew, kind: ThingKind, moving: num
  * short runs between things that work together (ammo by the gun, snacks by the hatch, the crank
  * by the Core, a socket where it boosts the most). Returns null if there's nowhere.
  */
+/** How many of the sides the next stretch's moths come from this wall spot would cover, and no gun does yet. */
+function bareSides(s: GameState, tx: number, ty: number, guns: readonly Thing[]) {
+  const w = wallSpot(tx, ty), c = tileCenter(tx, ty);
+  if (!w) return 0;
+  const g = { tx, ty, facing: w.facing, trait: null, x: c.x, y: c.y } as Thing;
+  return waveSides(s, nextStretch(s)).filter((a) => coversSide(s, g, a) && !guns.some((o) => coversSide(s, o, a))).length;
+}
+
 export function suggestTile(s: GameState, kind: ThingKind, moving: number | null = null): { tx: number; ty: number } | null {
   const others = s.things.filter((t) => t.id !== moving);
+  // (Enough guns for the hands aboard: the next one makes the weakest of them stronger.)
+  if (kind === "gun") {
+    const guns = others.filter((t) => t.kind === "gun"), weak = guns.filter((g) => canJoin(s, "gun", g.tx, g.ty)).sort((a, b) => (a.level ?? 1) - (b.level ?? 1))[0];
+    if (weak && guns.length >= gunsWanted(s)) return { tx: weak.tx, ty: weak.ty };
+  }
   const near = (k: ThingKind) => others.filter((t) => t.kind === k);
   const hold = { x: SHIP_CENTER.x, y: tileCenter(0, holdRow()).y };
   let cands: { tx: number; ty: number }[];
@@ -213,7 +236,7 @@ export function suggestTile(s: GameState, kind: ThingKind, moving: number | null
         // ...and most of all where it covers what the guns aboard can't reach yet.
         const guns = near("gun");
         return 10 - up * 3 - ty * 0.3 + Math.min(4, minDist(tx, ty, guns.map((g) => ({ x: g.x, y: g.y }))) * 0.8) + balance(tx)
-          + newCover(s, tx, ty, guns) * (guns.length ? 22 : 8);
+          + newCover(s, tx, ty, guns) * (guns.length ? 22 : 8) + bareSides(s, tx, ty, guns) * 9;
       }
       case "hatch": {
         // A side of the hold, away from other hatches and guns.
@@ -269,7 +292,7 @@ function padSpot(i: number, n: number) {
 export function newBox(s: GameState, item: Box["item"], from: Box["from"], part: PartId | null = null, price = 0): Box {
   // Each new thing gets its own look; guns and cranks sometimes a small trait.
   const look = item === "repair" ? 0 : int(s, 1, 0x7fffffff);
-  const trait: ThingTrait | null = item === "gun" && chance(s, T.traitChance) ? (chance(s, 0.5) ? "quick" : "long")
+  const trait: ThingTrait | null = item === "gun" && from !== "kit" && chance(s, T.gunTraitChance) ? pick(s, ["quick", "long", "scatter", "boom"] as ThingTrait[])
     : item === "crank" && chance(s, T.traitChance) ? "smooth" : null;
   return {
     id: s.nextId++, item, part, price, state: from === "kit" || from === "moved" ? "owned" : "offered", from, x: 0, y: 0, carriedBy: null,
@@ -347,6 +370,9 @@ export function starterKit(crew: number, gear: GearKind | null = null): ThingKin
   return kit;
 }
 
+/** Guns worth having aboard for this many hands. */
+export const gunsWanted = (s: GameState) => Math.min(4, Math.max(1, Math.ceil(s.crew.length / 2)));
+
 /** Offer weights: more of what you lack, less of what you have plenty of. */
 function offerWeight(s: GameState, k: ThingKind | "part"): number {
   const n = (kind: ThingKind) => s.things.filter((t) => t.kind === kind).length + s.boxes.filter((b) => b.state === "owned" && b.item === kind).length;
@@ -355,7 +381,7 @@ function offerWeight(s: GameState, k: ThingKind | "part"): number {
   const most = s.hull.modules.length >= 4 ? 4 : 3;
   switch (k) {
     case "part": return s.parts.includes(null) ? 4 : 0.2;
-    case "gun": return n("gun") < (crew >= 5 ? 2 : 1) ? 1.5 : n("gun") < most ? 0.4 : 0;
+    case "gun": return n("gun") < gunsWanted(s) ? 2 : s.things.some((t) => t.kind === "gun" && (t.level ?? 1) < T.gunLevels) ? 1.3 : n("gun") < most ? 0.4 : 0;
     case "hatch": return n("hatch") < (crew >= 4 ? 2 : 1) ? 1.5 : n("hatch") < most ? 0.4 : 0;
     case "crank": return n("crank") ? 0.03 : 1.5;
     case "ammo": return n("ammo") < n("gun") ? 1.4 : 0.05;
@@ -382,6 +408,8 @@ export function makeOffers(s: GameState, n: number, from: "offer" | "trader", ar
     if (k === "part") addPart();
     else out.push(newBox(s, k, from, null, T.price[k]));
   }
+  // (The "dear" twist: everything costs one more.)
+  if (s.twists.includes("dear")) for (const b of out) b.price++;
   return out;
 }
 
@@ -390,6 +418,24 @@ export function makeOffers(s: GameState, n: number, from: "offer" | "trader", ar
 function breakUp(s: GameState) {
   s.ship.scrap += T.salvageScrap; s.log.scrapEarned += T.salvageScrap;
   s.events.push({ type: "brokenUp", scrap: T.salvageScrap });
+}
+
+/** A twist's reward, on the pad and already yours (scrap and hull are paid on the spot). */
+function payTwist(s: GameState): Box | null {
+  const r = s.twistPay;
+  s.twistPay = null;
+  let box: Box | null = null;
+  switch (r) {
+    case "gun": case "arm": box = newBox(s, r, "offer"); break;
+    case "part": box = newBox(s, "part", "offer", drawPart(s, [])); break;
+    case "room": if (s.hull.attach.some((a) => a.ok)) { box = moduleBox(s, pickModule(s), int(s, 1, 0x7fffffff), "offer"); break; }
+    // (Nowhere to bolt it on: scrap instead.) falls through
+    case "scrap": s.ship.scrap += T.twistScrap; s.log.scrapEarned += T.twistScrap; break;
+    case "plate": s.ship.maxHull += T.twistPlate; s.ship.hull += T.twistPlate; break;
+    default: return null;
+  }
+  if (box) { box.state = "owned"; box.reward = true; }
+  return box;
 }
 
 /** How the stretch just left went (its log entry), for the break's card. */
@@ -462,6 +508,8 @@ export function startBuild(s: GameState, kind: "kit" | "break" | "port") {
     // (Everyone gets the chance of a helper arm by the second stop.)
     const armed = s.things.some((t) => t.kind === "arm") || s.boxes.some((b) => b.item === "arm");
     if (got) fresh.push(got);
+    const extra = payTwist(s);
+    if (extra) fresh.push(extra);
     fresh.push(...makeOffers(s, kind === "port" ? T.portOffers : T.offers(s.crew.length), "offer", !armed && s.log.systems.length >= T.armFrom));
     // (A repair's always worth having: past full it thickens the hull. The port has two.)
     for (let i = 0; i < (kind === "port" ? 2 : 1); i++) fresh.push(newBox(s, "repair", "offer", null, kind === "port" ? T.portRepairPrice : T.repairBoxPrice));
@@ -570,8 +618,21 @@ export function dropBox(s: GameState, c: Crew) {
 export function placeBoxAt(s: GameState, box: Box, tx: number, ty: number, by: number): Thing | null {
   if (box.item === "repair") return null;
   const kind = box.item;
+  const join = kind === "gun" && canJoin(s, kind, tx, ty, box.level ?? 1) ? s.things.find((x) => x.kind === "gun" && x.tx === tx && x.ty === ty) : undefined;
+  if (join) {
+    join.level = (join.level ?? 1) + (box.level ?? 1);
+    join.trait ??= box.trait;
+    if (join.gun) join.gun.ammo = join.gun.maxAmmo;
+    s.boxes = s.boxes.filter((b) => b !== box);
+    const m = s.crew[by];
+    if (m) { m.carryBox = null; m.placeTile = null; m.stats.placed++; }
+    s.log.placed++;
+    s.events.push({ type: "gunUp", thing: join.id, level: join.level, crew: by });
+    return join;
+  }
   if (!canPlace(s, kind, tx, ty)) return null;
   const t = makeThing(s, kind, tx, ty, box.part, box.thing ?? undefined, box.look, box.trait);
+  if ((box.level ?? 1) > 1) t.level = box.level;
   s.things.push(t);
   s.boxes = s.boxes.filter((b) => b !== box);
   const c = s.crew[by];
@@ -591,7 +652,7 @@ export function pickUpThing(s: GameState, c: Crew, t: Thing) {
   if (t.fixed) return;
   s.things = s.things.filter((x) => x !== t);
   const box = newBox(s, t.kind, "moved", t.part);
-  box.thing = t.id; box.look = t.look; box.trait = t.trait;
+  box.thing = t.id; box.look = t.look; box.trait = t.trait; box.level = t.level;
   box.carriedBy = c.id;
   box.x = c.x; box.y = c.y;
   s.boxes.push(box);

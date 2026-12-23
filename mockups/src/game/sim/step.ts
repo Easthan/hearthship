@@ -11,12 +11,15 @@ import { updateDamage } from "./damage.ts";
 import { updateDirector, updateHeat, updateHelpers } from "./director.ts";
 import { updateCargo, updateFlotsam, updatePassengers } from "./ferry.ts";
 import { updateFlight, updateFront } from "./flight.ts";
-import { endBuild, updateFork, updateJump, updateLaunch, updateLobby, updateSystem } from "./flow.ts";
+import { endBuild, endTwist, updateFork, updateJump, updateLaunch, updateLobby, updateSystem } from "./flow.ts";
 import { useHull } from "./grid.ts";
 import { updateGoal, updatePlaces } from "./places.ts";
 import { updateMission } from "./missions.ts";
 import { updatePower } from "./power.ts";
+import { updateWaves } from "./waves.ts";
+import { updateHappening } from "./happenings.ts";
 import { updateEnemies, updateGuns, updateShots } from "./threats.ts";
+import { updateTwist } from "./twists.ts";
 import { updateHazards } from "./hazards.ts";
 import { updateConditions } from "./conditions.ts";
 import { T } from "./tuning.ts";
@@ -58,7 +61,9 @@ export function step(s: GameState, inputs: readonly Input[], dt: number = T.dt) 
       updateArms(s, dt);
       updateGuns(s, dt);
       updateShots(s, dt);
+      updateWaves(s, dt);
       updateEnemies(s, dt);
+      updateHappening(s, dt);
       updateHazards(s, dt);
       updateFlotsam(s, dt);
       updatePassengers(s, dt);
@@ -75,6 +80,9 @@ export function step(s: GameState, inputs: readonly Input[], dt: number = T.dt) 
     case "jump":
       updateCrew(s, inputs, dt);
       updateJump(s);
+      break;
+    case "twist":
+      if (updateTwist(s, inputs, dt)) endTwist(s);
       break;
     case "fork":
       updateFork(s, inputs, dt);

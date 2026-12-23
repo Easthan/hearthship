@@ -8,6 +8,7 @@
 // sockets' cells. The Hearth flies the ship: fed, she runs at full speed; cold, she's slow
 // (power.ts hearthSpeed). The Devourer's front advances across the system at a steady pace.
 
+import { windSpeed } from "./happenings.ts";
 import { refreshPowered } from "./build.ts";
 import { HULL_REACH, clearOfHull, hullGap, toShip } from "./grid.ts";
 import { engineBoost } from "./hull.ts";
@@ -23,7 +24,7 @@ export function updateFlight(s: GameState, dt: number) {
   const manned = !!helm && helm.user !== null && !helm.shorted;
   const stick = Math.min(1, Math.hypot(ship.stick.x, ship.stick.y));
   const hot = ship.needle >= T.needleRed;
-  const eng = engineBoost(s) * hearthSpeed(s);
+  const eng = engineBoost(s) * hearthSpeed(s) * windSpeed(s);
   // The burn runs on fuel (cargo fed to the Core); dry, it's weaker.
   const fuelled = ship.fuel > 0;
   if (ship.burning && manned) ship.fuel = Math.max(0, ship.fuel - dt);
@@ -171,7 +172,7 @@ export function updateFlight(s: GameState, dt: number) {
 
   // The reactor heats with effort (and faster in a nebula); the crank brings it back.
   if ((s.stop?.t ?? 0) >= T.arrival) {
-    const heat = (T.needleDrift + T.needleThrust * ship.thrust) * (ship.inNebula ? T.nebulaNeedle : 1) * (ship.inStorm ? T.stormNeedle : 1);
+    const heat = (T.needleDrift + T.needleThrust * ship.thrust) * (ship.inNebula ? T.nebulaNeedle : 1) * (ship.inStorm ? T.stormNeedle : 1) * (s.twists.includes("hot") ? T.hotEngines : 1);
     ship.needle = Math.min(1, ship.needle + heat * dt);
   }
   if (ship.needle >= T.needleGreen) {
@@ -194,7 +195,7 @@ export function cruiseVel(s: GameState): { x: number; y: number } {
   if (!sys) return { x: 0, y: 0 };
   const at = onRoute(sys, s.ship.pos.x, s.ship.pos.y);
   const hot = s.ship.needle >= T.needleRed;
-  const k = Math.max(0, Math.min(1, (sys.route.length - at.d) / 400)), eng = engineBoost(s) * hearthSpeed(s) * (hot ? T.sputter : 1);
+  const k = Math.max(0, Math.min(1, (sys.route.length - at.d) / 400)), eng = engineBoost(s) * hearthSpeed(s) * windSpeed(s) * (hot ? T.sputter : 1);
   const v = T.cruiseSpeed * eng * k;
   let x = at.tx * v, y = at.ty * v;
   // At the beacon with the gauge still short, it flies a slow holding circle (never just sits);

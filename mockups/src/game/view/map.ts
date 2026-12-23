@@ -13,7 +13,7 @@ import { REWARD_WORDS, missionWords } from "../ui/words.ts";
 import { biomeLook } from "./biomes";
 import { clamp } from "./common";
 
-export const KIND_WORDS: Record<SystemKind, string> = { calm: "Calm", pirate: "Raiders", nebula: "Nebula", port: "Port", boss: "The Moth" };
+export const KIND_WORDS: Record<SystemKind, string> = { calm: "Calm", pirate: "Raiders", nebula: "Nebula", port: "Port", boss: "Mother Moth" };
 export const CONDITION_WORDS: Record<ConditionKind, string> = {
   clear: "Clear skies", meteors: "Meteors", ionStorm: "Ion storm", graveyard: "Wrecks", whales: "Whales", convoy: "Traders", pirates: "Patrols",
 };
@@ -24,7 +24,7 @@ const JOB_ICONS: Record<MissionKind, string> = {
   rescue: PLACE_ICONS.pod, hunt: MISC.kill, salvage: SETPIECE_ICONS.derelict, mine: PLACE_ICONS.rock, outrun: MISC.devourer, catch: THING_ICONS.hatch,
 };
 /** A room: a little bolt-on cabin with a door and a lit window. */
-const ROOM = `<g stroke="#16120e" stroke-width="5" stroke-linejoin="round"><rect x="-38" y="-28" width="76" height="58" rx="12" fill="#b8bcc4"/>
+export const ROOM = `<g stroke="#16120e" stroke-width="5" stroke-linejoin="round"><rect x="-38" y="-28" width="76" height="58" rx="12" fill="#b8bcc4"/>
   <rect x="-44" y="-12" width="12" height="28" rx="3" fill="#e9b43a"/><circle cx="12" cy="-2" r="14" fill="#ffd27a"/><path d="M-26 30 V38 M26 30 V38" stroke-linecap="round"/></g>`;
 const REWARD_ICONS: Record<MissionReward, string> = {
   room: ROOM, gun: THING_ICONS.gun, hatch: THING_ICONS.hatch, part: MISC.star, repair: SHOP_ICONS.repair, scrap: MISC.nut,

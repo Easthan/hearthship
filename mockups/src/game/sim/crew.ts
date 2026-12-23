@@ -14,7 +14,7 @@
 // - Cargo crates (in through a hatch): tap one to pick it up, tap at the Core to feed it in.
 
 import { attachFor, attachModule, maxShells } from "./hull.ts";
-import { canPlace, dropBox, isWallKind, nearThing, pickUpThing, placeBoxAt, placeTileFor, takeBox, roomChosen } from "./build.ts";
+import { canPut, dropBox, isWallKind, nearThing, pickUpThing, placeBoxAt, placeTileFor, takeBox, roomChosen } from "./build.ts";
 import { finishRepair, holdFor } from "./damage.ts";
 import { hatchWork, doHatch, serve } from "./ferry.ts";
 import { HELM_SEAT, NEIGHBORS4, nearestWalkable, tileAt, tileCenter, walkable } from "./grid.ts";
@@ -283,7 +283,7 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
         const a = attachFor(s, c.x, c.y);
         c.placeAttach = a ? a.id : null;
         c.placeTile = a ? { ...tileAt(a.x, a.y), ok: a.ok && s.phase === "build" } : null;
-      } else if (box && box.item !== "repair") { box.x = c.x; box.y = c.y; c.placeTile = placeTileFor(s, c, box.item, null); }
+      } else if (box && box.item !== "repair") { box.x = c.x; box.y = c.y; c.placeTile = placeTileFor(s, c, box.item, null, box.level); }
       else c.placeTile = null;
     } else c.placeTile = null;
 
@@ -397,7 +397,7 @@ function press(s: GameState, c: Crew, sx: number, sy: number) {
     c.facing = Math.atan2(sy, sx);
     if (c.carryBox !== null) {
       const box = s.boxes.find((b) => b.id === c.carryBox);
-      if (box && box.item !== "repair" && box.item !== "module") c.placeTile = placeTileFor(s, c, box.item, null);
+      if (box && box.item !== "repair" && box.item !== "module") c.placeTile = placeTileFor(s, c, box.item, null, box.level);
     }
   }
   const { act } = contextOf(s, c);
@@ -477,7 +477,7 @@ function press(s: GameState, c: Crew, sx: number, sy: number) {
         s.log.placed++;
         return;
       }
-      if (!canPlace(s, b.item, pt.tx, pt.ty)) return;
+      if (!canPut(s, b.item, pt.tx, pt.ty, b.level)) return;
       placeBoxAt(s, b, pt.tx, pt.ty, c.id);
       return;
     }

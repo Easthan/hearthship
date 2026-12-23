@@ -137,7 +137,7 @@ export function updateHazards(s: GameState, dt: number) {
   const calm1 = s.stop.index === 1, calmWait = calm1 && s.stop.t < T.calmFirst - 5;
   while (!calmWait && sys.hazardNext < me.d + T.hazardAhead && sys.hazardNext < sys.route.length - T.hazardEnd) {
     if (sys.hazardNext > me.d + (calm1 ? 1200 : 700)) layField(s, sys, sys.hazardNext, me.lat);
-    sys.hazardNext += range(s, gaps[0], gaps[1]) * quiet / T.hazardCrew(s.crew.length);
+    sys.hazardNext += range(s, gaps[0], gaps[1]) * quiet * (s.twists.includes("rocky") ? T.rocky : 1) / T.hazardCrew(s.crew.length);
   }
   const helm = s.things.find((t) => t.kind === "helm");
   for (const h of sys.hazards) {

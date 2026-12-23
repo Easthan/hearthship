@@ -225,6 +225,14 @@ export class GameAudio {
       case "missionFailed": x.nope(); return;
       case "hearthLow": x.creak(1); return;
       case "lane": x.lane(); return;
+      // A wave: wings coming in and an alarm, then a coin or two when it's seen off.
+      case "waveWarn": x.countdown(true); x.wing(1, Math.cos(ev.dirs[0] ?? 0) * 0.7); return;
+      case "swarmBite": x.gnaw(panX(ev.x), ev.kind !== "mite"); return;
+      case "waveDone": if (ev.bitten) x.tip(1); else { x.tip(3); x.buy(false); } return;
+      case "boom": x.hullHit(1.5, panX(ev.x)); return;
+      case "gunUp": x.buy(true); x.plated(crewPan(ev.crew)); return;
+      case "happening": if (ev.kind === "shadow") x.wing(1, 0); else if (ev.kind === "hiccup") x.zap(0, 1); else if (ev.kind === "gravity") x.creak(1); else x.lane(); return;
+      case "twist": x.buy(true); return;
       case "won": this.music!.setMood("none"); x.won(); return;
       case "lost": this.music!.setMood("none"); x.lost(); return;
       default: return; // bead (its sound plays when it lands), surge bookkeeping etc.
@@ -434,7 +442,7 @@ function moodOf(s: GameState): MusicMood {
     case "stop": case "system": return s.stop?.kind === "boss" ? "boss" : "stop";
     case "shop": case "build": return "shop";
     case "port": return "port";
-    case "fork": return "fork";
+    case "fork": case "twist": return "fork";
     case "jump": return "none";
     case "won": case "lost": return "none";
   }

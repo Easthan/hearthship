@@ -3,7 +3,7 @@
 // it"). The TV (view/guide.ts) and the phones (net/host.ts sends `say`) both read from here.
 import { PARTS } from "../sim/parts.ts";
 import type { PartId } from "../sim/parts.ts";
-import type { Box, ButtonAction, ItemKind, MissionKind, MissionOffer, MissionReward, ModuleKind, PowerKind, ThingKind } from "../sim/types.ts";
+import type { HappeningKind, TwistKind, TwistReward, Box, ButtonAction, ItemKind, MissionKind, MissionOffer, MissionReward, ModuleKind, PowerKind, ThingKind } from "../sim/types.ts";
 
 export interface Words { name: string; what: string }
 
@@ -107,3 +107,18 @@ export const REWARD_WORDS: Record<MissionReward, string> = {
 
 /** What a lost ship leaves for the next one (`GameOptions.gift`). */
 export const GIFT_WORDS = ["", "a bag of scrap", "a helper arm", "a helper arm and a bag of scrap"];
+
+
+/** The little moths' names, and Mother Moth's. */
+export const TWIST_WORDS: Record<TwistKind, string> = {
+  swarm: "Bigger swarms", swift: "Faster moths", sides: "They come from more sides", hungry: "The dark flies faster",
+  hot: "The engine runs hotter", rocky: "More rocks ahead", dear: "Everything costs 1 more",
+};
+export const TWIST_PAY: Record<TwistReward, string> = {
+  gun: "A new gun", arm: "A helper arm", scrap: "10 scrap", room: "A new room", part: "A new part", plate: "A thicker hull",
+};
+export const HAPPENING_WORDS: Record<HappeningKind, string> = {
+  shadow: "Something huge just passed over. It wants our fire.", parcels: "Lost post! Hook it in with a hatch.",
+  stars: "Shooting stars! Hook them for power.", gravity: "The floor's tipping. Hold on!",
+  tailwind: "A tailwind! We're flying.", hiccup: "The Hearth hiccupped. Fix what tripped out.",
+};

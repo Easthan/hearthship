@@ -230,7 +230,7 @@ export const T = {
   socketFireRate: 1.5,
   shotSpeed: 950,
   shotLife: 1.25,
-  ammoPerBox: 20,
+  ammoPerBox: 30,
   gunTurn: 6, // rad/s
   /** A gun swings this far (rad) either side of straight out... */
   gunSwing: 2.18,
@@ -279,11 +279,9 @@ export const T = {
   cloudPieces: [9, 12] as [number, number],
   /** A scrap cloud is done once this share of its pieces is caught. */
   cloudDone: 0.75,
-  /** Strays (crews of 4+): one larva per this many seconds per crew member over 3, from this long after arriving. */
-  strayEvery: 45,
   /** Hazard fields across the route (systems 1-2): route distance between fields by system, the
    *  first one's distance, laid this far ahead of the ship, none in the last stretch. */
-  hazardGap: { 1: [650, 950], 2: [550, 800] } as Record<1 | 2, [number, number]>,
+  hazardGap: { 1: [850, 1200], 2: [720, 1020] } as Record<1 | 2, [number, number]>,
   /** A hazard passing this close to the hull (px) without touching is a dodge (half Dodge power). */
   hazardDodge: 110,
   hazardFirst: 1500,
@@ -293,7 +291,7 @@ export const T = {
   /** Bigger crews meet hazard fields more often (more guns to shoot them): the gap / this. */
   hazardCrew: (crew: number) => 1 + 0.18 * Math.max(0, crew - 2),
   /** Hull lost to a hazard hit (mines +1), so losses are spread, not all in the Moth's system (critic v4 §2). */
-  hazardHit: 1.3,
+  hazardHit: 1.15,
   /** Hazards alone never take the hull below this share of max (0: they can end a run). */
   hazardFloor: 0,
   /** Share of a field's pieces laid: a + b x crew (capped at 1). */
@@ -303,7 +301,6 @@ export const T = {
   mineWake: 380,
   mineSpeed: 70,
   iceCrack: 520,
-  strayAfter: 15,
   /** Pods drift across the route at this speed, swinging out this far either side; traders sail on up it at this speed. */
   podDrift: 38,
   podSwing: 1500,
@@ -438,6 +435,30 @@ export const T = {
   buildMin: 8,
   buildMinKit: 14,
 
+  // ---- WAVES of little moths (waves.ts; Ethan, 22 Dec: like a tower defence, all round the ship)
+  /** Waves in each stretch, and how many hits the first one takes to clear for four people. */
+  waveCount: { 1: 1, 2: 2, 3: 2, 4: 3, 5: 3, 6: 3, 7: 3 } as Record<number, number>,
+  waveHits: { 1: 5, 2: 8, 3: 13, 4: 18, 5: 25, 6: 33, 7: 42, 8: 18 } as Record<number, number>,
+  waveCrew: { 1: 0.4, 2: 0.55, 3: 0.78, 4: 1, 5: 1.03, 6: 1.07, 7: 1.22, 8: 1.38 } as Record<number, number>,
+  /** The first comes this long into a stretch (stretch 1: after the calm minute), then one every so
+   *  often; the warning runs this long before it; they set out this far off (px), over this long (s). */
+  waveFirst: 21, waveFirst1: 66, waveEvery: 23, waveWarn: 7, waveFrom: 1250, waveSpread: 5,
+  /** Their bites, x, by stretch. */
+  waveBite: { 1: 0.7, 2: 0.8, 3: 0.9, 4: 1.05, 5: 1.1, 6: 1.2, 7: 1.3 } as Record<number, number>,
+  /** Seconds of steady, on-target fire a wave gives you (waves.ts sideReady: set from bot games). */
+  waveReach: 1.9,
+  /** Guns join up to this level (twin, then triple barrels). */
+  gunLevels: 3,
+
+  // ---- little things that happen on the way (happenings.ts)
+  happenAt: [40, 62] as [number, number],
+  tailwind: 1.55, slide: 95, parcels: 6, starShower: 8,
+
+  // ---- twists (twists.ts): after these stretches; seconds to choose; what each does
+  twistAfter: [2, 4, 6] as number[],
+  twistTime: 11,
+  hungry: 1.12, hotEngines: 1.45, rocky: 0.72, twistScrap: 10, twistPlate: 8,
+
   // ---- build breaks (redesign §1, like PlateUp's night)
   /** Boxes for sale on the delivery pad, by crew size (nothing is free but the mission's reward). */
   offers: (crew: number) => (crew >= 5 ? 5 : 4),
@@ -462,6 +483,7 @@ export const T = {
   magnetMax: 3,
   /** A new gun or crank has a small trait this often ("quick"/"long" gun, "smooth" crank). */
   traitChance: 0.35,
+  gunTraitChance: 0.6,
   attachReach: 110,
   /** At most this many engine rooms. */
   maxEngines: 2,

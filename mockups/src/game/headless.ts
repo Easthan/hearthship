@@ -245,10 +245,13 @@ const NOTES = `
   reaches 1400 px. Bots put fires, breaches and shorts ahead of catching.
 - **Ship growth (§4).** Guns and hatches in a room's way move to the nearest free wall spot, rooms
   go amidships to aft, engines stop at two.
+- **Waves (22 Dec).** Little moths come in waves (sim/waves.ts): one in stretch 1, up to three later,
+  each bigger. Rocks come less often and hit softer to make room for them. A gun put on a gun joins
+  it (three levels); twists after stretches 2, 4 and 6 make the rest of the run harder for a reward.
 - The bullets below are from earlier passes; where a number differs, the tables above are right.
 - **The trouble budget (critic v3 §1).** \`director.trouble\` is the crew's hull hits per minute
   lately (a 30 s running average) and \`director.troubleCap\` their share (0.4 + 1 per crew
-  member). Past 80% of it raiders hold fire (keeping their standoff), meteors, patrols, strays
+  member). Past 80% of it raiders hold fire (keeping their standoff), meteors, patrols
   and the Moth's larvae wait, mines sleep, hazard fields come thinner, and the Moth's blows land
   at 60%. At most one raider per two crew chases at once; they hold off 320 px from the hull's
   edge, spread evenly round the ship, and never overlap the hull or each other; a patrol gives

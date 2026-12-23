@@ -6,11 +6,12 @@
 // - in a build break: a card for the box or thing you're standing by or holding;
 // - tips: one short line at the bottom, the first time something comes up;
 // Reads the state and its events, never changes them. Every word comes from ui/words.ts or here.
-import type { Box, ButtonAction, Crew, GameEvent, GameState, MothAttack, PowerKind, Thing, ThingKind } from "../sim/types.ts";
-import { MISC, PLACE_ICONS, THING_ICONS } from "../ui/icons.ts";
-import { FED_WORDS, GIFT_WORDS, MISSION_HOW, REWARD_WORDS, THING_WORDS, actionWords, boxWords, missionWords } from "../ui/words.ts";
+import type { Box, ButtonAction, Crew, GameEvent, GameState, PowerKind, Thing, ThingKind } from "../sim/types.ts";
+import { MISC, MOTHLET, SETPIECE_ICONS, PLACE_ICONS, THING_ICONS } from "../ui/icons.ts";
+import { HAPPENING_WORDS, FED_WORDS, GIFT_WORDS, MISSION_HOW, REWARD_WORDS, THING_WORDS, actionWords, boxWords, missionWords } from "../ui/words.ts";
 import { clamp, hexStr } from "./common";
 import { SHIP_BOX } from "./ship";
+import { waveOn } from "../sim/waves.ts";
 
 export interface GuideCtx {
   /** Crew a person is playing (labels are for them). */
@@ -46,6 +47,7 @@ const CSS = `
 .card2 .c { margin-top: 6px; font-size: 23px; color: #ffd27a; }
 .tip { position: absolute; left: 50%; bottom: 112px; max-width: 1100px; transform: translateX(-50%); display: flex; align-items: center; gap: 20px; padding: 14px 30px 16px 22px; border-radius: 20px;
   background: rgba(246,236,210,.97); color: #16120e; font-size: 33px; line-height: 1.2; box-shadow: 0 6px 0 rgba(0,0,0,.35); opacity: 0; transition: opacity .3s; }
+.tip.low { left: 40px; bottom: 34px; transform: none; max-width: 640px; }
 .tip.up { bottom: auto; top: 26px; left: 810px; max-width: 1180px; width: max-content; }
 .tip.on { opacity: 1; }
 .tip i { flex: none; width: 60px; height: 60px; }
@@ -60,13 +62,6 @@ body.manual .choose { transition: none; }
 body.manual .goal, body.manual .tip { transition: none; }`;
 
 const FED_COLOR: Record<PowerKind, string> = { hit: "#ffc94d", dodge: "#7cc8ff", repair: "#ff9a52", delivery: "#63d97a", tune: "#3fe0c6", catch: "#f4f4f4", clutch: "#ff8fb2" };
-const MOTH_TIPS: Partial<Record<MothAttack, string>> = {
-  gust: "She's drawing back her wings. Steer away from the mark!",
-  lunge: "She's about to charge. Steer out of her way!",
-  grab: "She's grabbing us! Burn at the helm and cut at a hatch.",
-  larvae: "Her young are coming. Shoot them before they land.",
-  dust: "Her dust puts the lights out. Work near a lamp.",
-};
 /** Which kinds of thing a button action is about (the rest are about damage or what's in hand). */
 const ABOUT: Partial<Record<ButtonAction, ThingKind[] | "any">> = {
   "take-helm": ["helm"], "take-gun": ["gun"], load: ["gun"], crank: ["crank"], surge: ["core"], feed: ["core"], lever: ["lever"], hatch: ["hatch"],
@@ -148,7 +143,6 @@ export class Guide {
       } else if (e.type === "frontWarn") this.say("front", MISC.devourer, "The dark is right behind us. Hold the burn at the helm!", true);
       else if (e.type === "gaugeFull" && !s.moth) this.say("full", MISC.bolt, "The jump is charged. Fly to the gate!", true);
       else if (e.type === "hearthLow") this.say("low", MISC.flame, "The Hearth is low, so the ship is slow. Any good work feeds it.", true);
-      else if (e.type === "tell" && MOTH_TIPS[e.attack]) this.say(`moth-${e.attack}`, MISC.hull, MOTH_TIPS[e.attack]!, true);
       else if (e.type === "board") this.say("board", MISC.passenger, "A passenger! Bring them a snack and they'll tip you.");
       else if (e.type === "reward" && e.box >= 0) this.say("reward", MISC.gift, "The box with the ribbon is yours, for doing the job.");
       else if (e.type === "cargoAboard") this.say("crate", MISC.flame, "Crates ride the rail to the Hearth and feed it.");
@@ -167,8 +161,8 @@ export class Guide {
     }
     this.drawGoal(s);
     this.watch(s, dt);
-    this.drawTip(dt);
-    this.tip.classList.toggle("up", s.phase === "system"); // (the ship sits low on the screen there)
+    this.drawTip(s, dt);
+    this.tip.classList.toggle("low", s.phase === "build"); this.tip.classList.toggle("up", s.phase === "system"); // (the ship sits low on the screen there)
     this.drawNear(s, dt, ctx);
     this.drawChoose(s);
     this.fed = this.fed.filter((f) => {
@@ -198,7 +192,7 @@ export class Guide {
     else if (Math.abs(dx) > 120) this.goal.classList.toggle("left", dx > 0);
     if (s.moth) {
       const long = s.phaseTime < 14;
-      this.set(this.goal, `<div class="st now"><b>1</b>Feed the Hearth</div>${long ? `<div class="more">Its beam burns the Moth.</div>` : ""}<div class="st now"><b>2</b>Dodge her blows</div>${long ? `<div class="more">Beat her and we're through.</div>` : ""}`);
+      this.set(this.goal, `<div class="st now"><b>1</b>Feed the Hearth</div>${long ? `<div class="more">Its beam burns her.</div>` : ""}<div class="st now"><b>2</b>Dodge her blows</div>${long ? `<div class="more">Beat her and we're through.</div>` : ""}`);
       return;
     }
     const full = s.jump.full, open = sys.leverOpen;
@@ -224,6 +218,8 @@ export class Guide {
       if (b.kind === "kit" && b.t > 1) this.say("kit", MISC.gift, "These boxes are yours. Pick one up and put it where you want it.");
       if (s.crew.some((c) => this.holds(s, c, "gun") || this.holds(s, c, "hatch"))) this.say("wall", MISC.hull, "Guns and hatches go on the ship's edge, where it's lit green.", true);
       if (b.t > 1.5 && s.boxes.some((x) => x.from === "pick")) this.say("pick", MISC.hull, "Loose rooms! Carry one to an arrow. We can only keep one.", true);
+      if (s.crew.some((c) => this.holds(s, c, "gun")) && b.kind !== "kit") this.say("join", THING_ICONS.gun, "Put a gun on another gun to make it stronger.", true);
+      if (b.kind !== "kit" && b.t > 4) this.say("power", MOTHLET, "Moths will come from these sides. Put guns there until the ring is full.", true);
       if (b.kind !== "kit" && b.t > 8) this.say("shop", MISC.nut, "Boxes cost scrap. Stand by one and hold the button to buy it.");
       if (b.minLeft <= 0 && b.t > 16) this.say("ready", MISC.check, "All set? Press Ready.");
       return;
@@ -231,7 +227,10 @@ export class Guide {
     const sys = s.phase === "system" ? s.system : null;
     if (!sys) return;
     const t = s.phaseTime;
-    if (s.moth) { if (t > 1.5) this.say("moth", MISC.flame, "The Moth guards the way. Feed the Hearth and its beam burns her."); return; }
+    if (s.moth) { if (t > 1.5) this.say("moth", MISC.flame, "Mother Moth! She's come for our fire. Feed the Hearth and its beam burns her."); return; }
+    if (waveOn(s)) this.say("wave", MOTHLET, "Moths! They're after our fire. Everyone who can, get on a gun.", true);
+    const hp = sys.happening;
+    if (hp && hp.t >= 0 && hp.t < 2) this.say(`hap-${s.seed}-${s.stop?.index}`, hp.kind === "shadow" ? SETPIECE_ICONS.moth : hp.kind === "hiccup" ? MISC.flame : MISC.star, HAPPENING_WORDS[hp.kind], true);
     if (t > 1.5) this.say("goal", MISC.flame, "Feed the Hearth to charge the jump. The dark is coming!");
     const m = sys.mission;
     if (m && m.state === "open" && t > 9) this.say(`job-${m.kind}`, MISC.star, `${missionWords(m)}. ${MISSION_HOW[m.kind]}`);
@@ -251,7 +250,7 @@ export class Guide {
     return c.carryBox !== null && s.boxes.find((b) => b.id === c.carryBox)?.item === item;
   }
 
-  private drawTip(dt: number) {
+  private drawTip(s: GameState, dt: number) {
     if (this.showing > 0) {
       this.showing -= dt;
       if (this.showing <= 0) { this.tip.classList.remove("on"); this.gap = 1.2; }
@@ -259,6 +258,8 @@ export class Guide {
     }
     this.gap -= dt;
     if (this.gap > 0 || !this.queue.length) return;
+    // (While moths are coming, only a word about them: the rest can wait.)
+    if (waveOn(s) && this.queue[0].key !== "wave") { const i = this.queue.findIndex((x) => x.key === "wave"); if (i < 0) return; this.queue.unshift(...this.queue.splice(i, 1)); }
     const q = this.queue.shift()!;
     // Long enough to read twice, short enough not to linger.
     this.showing = 3.2 + q.text.length * 0.045;

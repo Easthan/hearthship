@@ -14,7 +14,7 @@ ahead of the dark, reach the planet, and carry the fire home.
 | Characters picked (once per sitting) | **The dream** | We all had the same dream. / Then the dark came for our home. / We ran to an old ship. / Its fire was still burning. / Keep it fed, and it'll take us there. | Feed the Hearth; the dark is chasing you |
 | First port | **The port** | A safe port, for now. / Others had the same dream. | Why there are people to carry, and why they pay |
 | Halfway, in a quiet break | **The dream again** | We slept by the fire. / The dream came back. It's closer now. | You're getting somewhere |
-| Arriving at the last stretch | **The Moth** | There it is. / Something else wants our fire. | Who the boss is, and what she's after |
+| Arriving at the last stretch | **Mother Moth** | There it is. / Mother Moth. She wants our fire. | Who the boss is, and what she's after |
 | Moth beaten | **Home** | We made it. / The dream was real. / Home. | The fire ends up on a hill like the one you left |
 | Ship lost | **One spark** | One spark got away. | The card after it says what broke us, and what we saved for the next ship |
 | Flying again after a loss | **Another ship** | It found another old ship. | Why every run has a different ship |

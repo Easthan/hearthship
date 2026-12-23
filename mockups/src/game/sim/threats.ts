@@ -14,12 +14,14 @@ import { missionStep } from "./missions.ts";
 import { spawnPiece } from "./ferry.ts";
 import { finishPlace, hitRock, markActive } from "./places.ts";
 import { shootHazard } from "./hazards.ts";
+import { flySwarm, gunSpec, isSwarm, swarmDown } from "./waves.ts";
 import { ARM, addBead } from "./power.ts";
 import { chance, pick, range } from "./rng.ts";
 import { T } from "./tuning.ts";
 import type { Enemy, EnemyKind, GameState, Place, StarSystem, Vec } from "./types.ts";
 
-const ENEMY_R: Record<EnemyKind, number> = { raider: 28, leech: 20, larva: 16 };
+const SWARM_R = { mite: 42, flit: 54, hulk: 76 }; // (kind to aim: a near miss is a hit)
+const ENEMY_R: Record<EnemyKind, number> = { raider: 28, leech: 20, larva: 16, mite: SWARM_R.mite, flit: SWARM_R.flit, hulk: SWARM_R.hulk };
 /** Shots hit her body: this far from her middle (px). */
 export const MOTH_R = T.mothBody;
 const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
@@ -81,12 +83,18 @@ export function updateGuns(s: GameState, dt: number) {
     const turn = T.gunTurn * dt;
     gun.yaw = g.facing + u + Math.max(-turn, Math.min(turn, wu - u));
     if (gun.trigger && gun.ammo > 0 && gun.cooldown <= 0) {
-      gun.cooldown = T.fireInterval * (g.trait === "quick" ? 0.8 : 1) / (g.powered ? T.socketFireRate : 1) / (g.user === null ? T.armSpeed : 1);
+      const p = gunSpec(g);
+      gun.cooldown = p.interval / (g.user === null ? T.armSpeed : 1);
       gun.ammo--;
       gun.fired = true;
       const x = from.x + Math.cos(gun.yaw) * 20, y = from.y + Math.sin(gun.yaw) * 20;
-      s.shots.push({ id: s.nextId++, from: "ship", x, y, vx: Math.cos(gun.yaw) * T.shotSpeed + s.ship.vel.x, vy: Math.sin(gun.yaw) * T.shotSpeed + s.ship.vel.y,
-        life: T.shotLife * (g.trait === "long" ? 1.25 : 1), damage: 1, closest: 999, by: g.user ?? ARM, gun: g.id });
+      // One shell: a bolt for each barrel, side by side (or fanned out, or one big one that bursts).
+      for (let i = 0; i < p.bolts; i++) {
+        const k = i - (p.bolts - 1) / 2, a = gun.yaw + k * p.spread, off = p.spread ? 0 : k * 22;
+        s.shots.push({ id: s.nextId++, from: "ship", x: x - Math.sin(gun.yaw) * off, y: y + Math.cos(gun.yaw) * off,
+          vx: Math.cos(a) * T.shotSpeed + s.ship.vel.x, vy: Math.sin(a) * T.shotSpeed + s.ship.vel.y,
+          life: p.life, damage: p.damage, closest: 999, by: g.user ?? ARM, gun: g.id, ...(p.splash ? { splash: p.splash } : {}) });
+      }
       s.events.push({ type: "shot", x, y, angle: gun.yaw });
     }
   }
@@ -105,11 +113,19 @@ export function updateShots(s: GameState, dt: number) {
         if (e.hp <= 0 || Math.hypot(e.x - sh.x, e.y - sh.y) > ENEMY_R[e.kind] + T.shotRadius) continue;
         sh.life = 0;
         const who = by();
-        e.hp--; e.hurt = 0;
+        const did = Math.min(e.hp, sh.damage);
+        e.hp -= sh.damage; e.hurt = 0;
         const g = s.things.find((t) => t.id === sh.gun);
-        addBead(s, "hit", who, g?.ax ?? 880, g?.ay ?? 300);
+        addBead(s, "hit", who, g?.ax ?? 880, g?.ay ?? 300, T.value.hit * (isSwarm(e.kind) ? 0.6 : 1) * Math.min(2, did));
         s.events.push({ type: "enemyHit", id: e.id, x: e.x, y: e.y });
         if (e.hp <= 0) killEnemy(s, e, who);
+        if (sh.splash) {
+          s.events.push({ type: "boom", x: e.x, y: e.y, r: sh.splash });
+          for (const o of [...s.enemies]) if (o !== e && o.hp > 0 && Math.hypot(o.x - e.x, o.y - e.y) < sh.splash + ENEMY_R[o.kind]) {
+            o.hp -= Math.max(1, Math.floor(sh.damage / 2)); o.hurt = 0;
+            if (o.hp <= 0) killEnemy(s, o, who);
+          }
+        }
         break;
       }
       if (sh.life > 0 && sys) for (const p of sys.places) {
@@ -130,7 +146,7 @@ export function updateShots(s: GameState, dt: number) {
         sh.life = 0;
         const who = by();
         const g = s.things.find((t) => t.id === sh.gun);
-        addBead(s, "hit", who, g?.ax ?? 880, g?.ay ?? 300, T.value.hit * (m.eyesOpen > 0 ? 2 : 1));
+        addBead(s, "hit", who, g?.ax ?? 880, g?.ay ?? 300, T.value.hit * (m.eyesOpen > 0 ? 2 : 1) * Math.min(2, sh.damage));
         s.events.push({ type: "enemyHit", id: -1, x: sh.x, y: sh.y });
       }
     } else {
@@ -160,7 +176,8 @@ function nearMiss(s: GameState, closest: number, x: number, y: number) {
 
 function killEnemy(s: GameState, e: Enemy, by: number) {
   const g = s.things.find((t) => t.user === by && t.kind === "gun");
-  addBead(s, "hit", by, g?.ax ?? 880, g?.ay ?? 300, T.killBonus);
+  addBead(s, "hit", by, g?.ax ?? 880, g?.ay ?? 300, T.killBonus * (e.kind === "mite" ? 0.25 : e.kind === "flit" ? 0.5 : 1));
+  if (isSwarm(e.kind)) swarmDown(s, e);
   s.log.kills++;
   const c = s.crew[by];
   if (c) c.stats.kills++;
@@ -226,24 +243,6 @@ export function spawnLarva(s: GameState, x: number, y: number) {
   return e;
 }
 
-/**
- * Strays: with 4 or more crew, the Devourer sheds larvae that chase the ship up the route (from
- * behind, off to a side), in systems 1-2 (the Moth brings her own). Gun work on the way in, a
- * gnawing breach to fix or a larva to prise off if one gets through.
- */
-function updateStrays(s: GameState, dt: number) {
-  const sys = s.system, extra = s.crew.length - 3;
-  if (!sys || extra <= 0 || s.moth || !s.stop || s.stop.t < T.arrival + T.strayAfter) return;
-  if ((s.stop.index === 1 && s.stop.t < T.calmFirst) || !troubleRoom(s)) return;
-  if (s.enemies.filter((e) => e.kind === "larva").length >= Math.ceil(extra / 2)) return;
-  if (!chance(s, (dt * extra) / T.strayEvery)) return;
-  const ahead = sys.ahead, side = chance(s, 0.5) ? 1 : -1;
-  const back = range(s, 900, 1300), off = range(s, 500, 900) * side;
-  const x = s.ship.pos.x - ahead.x * back - ahead.y * off, y = s.ship.pos.y - ahead.y * back + ahead.x * off;
-  spawnLarva(s, x, y);
-  s.events.push({ type: "stray", x, y });
-}
-
 /** At most one raider chasing per two crew (rounded up). */
 export const maxChasers = (s: GameState) => Math.max(1, Math.ceil(s.crew.length / T.raiderPerCrew));
 
@@ -302,7 +301,6 @@ function holdSpot(s: GameState, e: Enemy, all: Enemy[], armed: boolean): Vec {
 export function updateEnemies(s: GameState, dt: number) {
   const ship = s.ship.pos;
   const sys = s.system;
-  updateStrays(s, dt);
   const chasers = s.enemies.filter((e) => e.kind === "raider" && e.mode === "chase" && e.hp > 0);
   const armed = s.things.some((t) => t.kind === "gun");
   // (Too many chasing, say after a patrol joined in: the newest goes back to wait.)
@@ -314,6 +312,7 @@ export function updateEnemies(s: GameState, dt: number) {
   for (const e of s.enemies) {
     e.hurt += dt;
     e.aiming = false;
+    if (isSwarm(e.kind)) { flySwarm(s, e, dt); continue; }
     if (e.kind === "raider") {
       const p = sys?.places.find((x) => x.id === e.place);
       const home = p?.home ?? { x: e.x, y: e.y };

@@ -8,7 +8,7 @@
 //   a hint on their phone), worked out a few times a second by a greedy assignment.
 // Places, pirates and the Devourer are the real events now (places.ts, threats.ts, flow.ts).
 
-import { canPlace, nearThing, placeTileFor, suggestTile } from "./build.ts";
+import { canPut, nearThing, placeTileFor, suggestTile } from "./build.ts";
 import { hatchWork } from "./ferry.ts";
 import { tileCenter } from "./grid.ts";
 import { gunTargets } from "./threats.ts";
@@ -188,5 +188,5 @@ export function updateHelpers(s: GameState) {
 /** For bots: would placing this box kind on the tile the crew member faces be fine? */
 export const facingOk = (s: GameState, c: Crew, kind: Thing["kind"]) => {
   const p = placeTileFor(s, c, kind, null);
-  return p.ok && canPlace(s, kind, p.tx, p.ty);
+  return p.ok && canPut(s, kind, p.tx, p.ty);
 };

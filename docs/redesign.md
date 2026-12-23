@@ -177,3 +177,30 @@ feel like "time to try again"; and some of the automation got lost.
 
 **Still missing next to PlateUp:** nothing makes a run harder by the crew's own choice, and nothing is unlocked
 for good.
+
+## 22 December, latest: defend the fire (waves, twists, random events, a closer camera)
+
+- **Why Mother Moth is the last fight.** The Hearth is the brightest thing in the dark, and moths go
+  to light. Little moths come for it in waves all run long. Her shadow passes over in stretch 2 and
+  again near the end. She's their mother, and she's been following the fire the whole way.
+- **Waves (from Bloons).** One in stretch 1, two or three after that. A warning shows which side
+  they're coming from. Pale ones are small, orange ones tougher, big dark ones burst into small ones.
+  A moth that reaches the hull bites once and is gone; tougher ones bite harder. Stop them all for
+  extra scrap. (`sim/waves.ts`)
+- **Firepower you can see.** Put a gun on a gun and it grows: one barrel, two, three. In a break a
+  badge sits on each side the next moths will come from, and its ring fills as the guns covering that
+  side get strong enough (`sideReady`). So before every stretch there's a real question: move the
+  guns, join them, or buy another? In bot games a bare side lets about 43% of its moths through and
+  a well covered one about 15%.
+- **Mother Moth calls her young twice** in her fight, so what you learned on the way still counts.
+- **Twists (from PlateUp's cards).** After stretches 2, 4 and 6 the crew leans toward one of two
+  cards: something gets harder for the rest of the run, and it pays a gun, an arm, a room, a part,
+  scrap or a thicker hull. (`sim/twists.ts`)
+- **Random events.** At most one a stretch: lost post to hook, shooting stars, a tailwind, tipping
+  gravity, a Hearth hiccup, the great shadow. (`sim/happenings.ts`)
+- **Camera.** The ship fills most of the screen. What's further off is a mark at the screen's edge,
+  and the crew are drawn a little bigger as the ship grows.
+- **The end.** No card and no sad face: the wreck itself with whatever broke it still circling, the crew
+  safe in their pods, how far we got, one thing to
+  do next time, and what's saved for the next ship.
+- **Rocks** come less often and hit softer, so the waves are the main danger.

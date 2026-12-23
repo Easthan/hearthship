@@ -70,7 +70,7 @@ export interface ThingModel {
 }
 
 /** A thing's model, standing on the origin (wall things: on the wall top, facing +Z = out). */
-export function thingModel(kind: ThingKind, part: PartId | null = null, look = 0, trait: ThingTrait | null = null): ThingModel {
+export function thingModel(kind: ThingKind, part: PartId | null = null, look = 0, trait: ThingTrait | null = null, level = 1): ThingModel {
   const root = new THREE.Group();
   const bits: Record<string, THREE.Object3D> = {};
   const mats: Record<string, THREE.Material> = {};
@@ -277,7 +277,21 @@ export function thingModel(kind: ThingKind, part: PartId | null = null, look = 0
     default: break;
   }
   if (look || trait) vary(kind, root, bits, look, trait);
+  if (kind === "gun" && level > 1) grow(root, bits, level);
   return { root, bits, mats };
+}
+
+/** A gun joined by another: a barrel each side for level 2, big gold-banded ones and a fatter gun for 3. */
+function grow(root: THREE.Group, bits: Record<string, THREE.Object3D>, level: number) {
+  const yaw = bits.yaw as THREE.Group;
+  const n = level === 2 ? [-0.26, 0.26] : [-0.34, 0, 0.34];
+  for (const x of n) {
+    yaw.add(mesh(box(0.17, 0.17, level > 2 ? 1.25 : 1.05), toon(PAL.metalDark), x, 0.16, 0.6));
+    yaw.add(mesh(box(0.25, 0.25, 0.2), toon(level > 2 ? 0xe9b43a : PAL.metal), x, 0.16, level > 2 ? 1.2 : 1.08));
+  }
+  yaw.add(mesh(box(level > 2 ? 0.98 : 0.8, 0.2, 0.34), toon(level > 2 ? 0xe9b43a : 0x4aa0c8), 0, 0.14, 0.2));
+  if (bits.flash) bits.flash.position.z = 1.4;
+  root.scale.setScalar(level > 2 ? 1.34 : 1.16);
 }
 
 /** The 3x3 squares round a thing, as one outline on the floor (shown while the crew are building). */
@@ -321,6 +335,15 @@ function vary(kind: ThingKind, root: THREE.Group, bits: Record<string, THREE.Obj
         yaw.add(mesh(new THREE.BoxGeometry(0.11, 0.11, 0.85), toon(PAL.metalDark), 0.16, 0.12, 0.48));
         yaw.add(mesh(new THREE.BoxGeometry(0.11, 0.11, 0.85), toon(PAL.metalDark), -0.16, 0.12, 0.48));
         for (const z of [0.3, 0.55]) yaw.add(mesh(new THREE.BoxGeometry(0.5, 0.04, 0.06), toon(0xd24b3a), 0, 0.2, z));
+      } else if (trait === "scatter") {
+        // A wide flared mouth.
+        const bell = mesh(new THREE.CylinderGeometry(0.6, 0.16, 0.62, 16), toon(0x4aa06a), 0, 0.16, 0.95);
+        bell.rotation.x = Math.PI / 2; bell.scale.z = 0.55; yaw.add(bell);
+      } else if (trait === "boom") {
+        // A short fat mortar.
+        const pot = mesh(new THREE.CylinderGeometry(0.44, 0.34, 0.85, 18), toon(0x3a3e48), 0, 0.26, 0.55);
+        pot.rotation.x = Math.PI / 2; yaw.add(pot);
+        const lip = mesh(new THREE.TorusGeometry(0.43, 0.09, 8, 22), toon(0xe2743c), 0, 0.26, 0.98); yaw.add(lip);
       } else if (trait === "long") {
         yaw.add(mesh(new THREE.BoxGeometry(0.12, 0.12, 0.7), toon(PAL.metalDark), 0, 0.12, 1.25));
         yaw.add(mesh(new THREE.BoxGeometry(0.2, 0.2, 0.12), toon(PAL.metal), 0, 0.12, 1.58));
@@ -355,6 +378,7 @@ export function previewModel(kind: ThingKind, part: PartId | null, look = 0, tra
 class ThingView {
   root = new THREE.Group();
   model: ThingModel;
+  level = 1;
   /** Pop-in (0..1 after it's placed). */
   pop = 0;
   /** The "needs you" pulse on the floor where you'd stand (see beckon.ts). */
@@ -366,7 +390,8 @@ class ThingView {
   /** An arm's hand (its own frame, m). */
   reach = { x: 0.35, y: 0.95, z: 0.5 };
   constructor(public t: Thing, fresh: boolean) {
-    this.model = thingModel(t.kind, t.part, t.look ?? 0, t.trait ?? null);
+    this.level = t.level ?? 1;
+    this.model = thingModel(t.kind, t.part, t.look ?? 0, t.trait ?? null, this.level);
     this.root.add(this.model.root);
     this.root.userData[NO_BREAK] = t.kind === "part";
     const wall = t.kind === "gun" || t.kind === "hatch";
@@ -435,7 +460,8 @@ export class ThingsView {
       seen.add(th.id);
       let v = this.views.get(th.id);
       // (A new run can reuse an id for a different kind of thing: build it afresh.)
-      if (v && (v.t.kind !== th.kind || (th.kind === "part" && v.t.part !== th.part))) { this.group.remove(v.root, v.ring); this.views.delete(th.id); v = undefined; }
+      if (v && v.level !== (th.level ?? 1)) this.fresh.add(th.id); // (joined by another: it pops back in, bigger)
+      if (v && (v.t.kind !== th.kind || v.level !== (th.level ?? 1) || (th.kind === "part" && v.t.part !== th.part))) { this.group.remove(v.root, v.ring); this.views.delete(th.id); v = undefined; }
       if (!v) {
         v = new ThingView(th, this.fresh.has(th.id));
         this.fresh.delete(th.id);

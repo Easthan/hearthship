@@ -695,6 +695,20 @@ export const BUTTON_ICONS: Record<ButtonIcon, string> & { leave: string } = {
 
 // ------------------------------------------------------------------ misc bits
 
+/** A little moth, seen from above: pale (the small ones), orange, or dark and red-eyed. */
+const mothlet = (w: string, w2: string, body: string, eye: string) => {
+  const wing = `<path d="M4 -2 C12 -34 46 -36 46 -14 C46 4 24 8 5 5 Z" fill="${w}"/><path d="M4 5 C22 8 36 16 29 30 C22 40 8 26 4 12 Z" fill="${w2}"/>`;
+  return `<g stroke="#16120e" stroke-width="5" stroke-linejoin="round">${wing}<g transform="scale(-1 1)">${wing}</g>
+    <path d="M-5 -18 C-8 -28 -14 -32 -18 -32 M5 -18 C8 -28 14 -32 18 -32" fill="none" stroke-linecap="round"/><ellipse cy="4" rx="10" ry="25" fill="${body}"/></g>
+    <circle cx="-6" cy="-13" r="5.5" fill="${eye}"/><circle cx="6" cy="-13" r="5.5" fill="${eye}"/>`;
+};
+export const MOTHLET = mothlet("#d8c8f6", "#b9a4e6", "#f3ead8", "#ff8a2a");
+export const MOTHLET_BIG = mothlet("#8a5696", "#6a4078", "#3a2c48", "#ff4a2a");
+/** Mother Moth's shadow: nothing but the shape. */
+export const SHADOW_MOTH = `<svg viewBox="-50 -50 100 100"><g fill="#07040c"><path d="M2 -6 C10 -36 48 -44 49 -18 C49 2 24 8 4 6 Z"/><path d="M2 4 C24 8 40 20 32 36 C24 48 8 30 2 12 Z"/>
+  <path d="M-2 -6 C-10 -36 -48 -44 -49 -18 C-49 2 -24 8 -4 6 Z"/><path d="M-2 4 C-24 8 -40 20 -32 36 C-24 48 -8 30 -2 12 Z"/><ellipse cy="2" rx="6" ry="24"/></g>
+  <path d="M-3 -20 C-6 -32 -12 -36 -18 -36 M3 -20 C6 -32 12 -36 18 -36" fill="none" stroke="#07040c" stroke-width="2.5" stroke-linecap="round"/></svg>`;
+
 export const MISC: Record<string, string> = {
   // A hex scrap nut (currency pip).
   nut: ink(hexNut(0, 0, 36, BRASS, 5) + hl(-14, -18, 6, 3.5, -30)),

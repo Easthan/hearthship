@@ -949,7 +949,7 @@ export class ShipView {
     const fuelF = clamp(ship.fuel / T.fuelMax);
     this.fuelK = damp(this.fuelK, fuelF, 3, dt);
     this.fuelFlash = Math.max(0, this.fuelFlash - dt * 1.5);
-    if (this.fuelFill) { this.fuelFill.scale.x = Math.max(0.02, this.fuelK); this.fuelFill.visible = this.fuelK > 0.01; }
+    if (this.fuelFill) { this.fuelFill.scale.x = Math.max(0.02, this.fuelK); this.fuelFill.visible = this.fuelK > 0.01 && s.phase !== "lost"; }
     const low = fuelF < 0.2;
     this.fuelMat.color.setHex(this.fuelFlash > 0.05 ? 0xfff2c0 : low ? 0xff5a3a : 0xffb04a);
     // The ion storm's crackle.

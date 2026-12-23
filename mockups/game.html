@@ -70,11 +70,6 @@
     .pips { display: flex; gap: 6px; justify-content: center; }
     .pips i { width: 14px; height: 14px; border-radius: 50%; background: #86f4ff; border: 2.5px solid #16120e; }
     .pips i.off { background: rgba(232,220,192,.2); }
-    .end .again { position: absolute; width: 170px; height: 170px; opacity: .25; transition: opacity .3s; }
-    .again svg { width: 100%; height: 100%; }
-    .again .bg { fill: #ff6fae; stroke: #16120e; stroke-width: 5; }
-    .cicon { fill: none; stroke: #f6ecd2; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
-    .cicon .f { fill: #f6ecd2; }
 
     /* ---- build break: scrap, free picks and who's ready, along the top */
     .build { position: absolute; left: 0; right: 0; top: 18px; display: flex; justify-content: center; opacity: 0; transition: opacity .4s; }
@@ -137,42 +132,43 @@
     .map .node.gone { opacity: .25; }
     @keyframes here { to { stroke-width: 11; } }
 
-    /* ---- end cards */
-    .end { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; transition: opacity .8s; }
+    /* ---- the end, over the picture itself: a headline, how far we got, one thing to do better */
+    .end { position: absolute; inset: 0; opacity: 0; transition: opacity 1s; font: 600 34px/1.15 Fredoka, sans-serif; color: #f6ecd2; text-align: center;
+      background: linear-gradient(#08060c 0, rgba(8,6,12,.82) 22%, rgba(8,6,12,0) 42%, rgba(8,6,12,0) 66%, rgba(8,6,12,.85) 86%, #08060c 100%); }
     .end.on { opacity: 1; }
-    .end .card { position: relative; width: 1160px; height: 800px; border-radius: 28px; box-sizing: border-box; padding: 40px 60px;
-      background: radial-gradient(ellipse at 50% 20%, #2a2430, #141018); border: 4px solid #e8dcc0; text-align: center;
-      box-shadow: inset 0 0 0 9px rgba(20,16,24,.9), inset 0 0 0 11px rgba(232,220,192,.4), 0 30px 80px rgba(0,0,0,.7); }
-    .end.won .card { background: radial-gradient(ellipse at 50% 20%, #3a3424, #18140e); }
-    .end .big { font-size: 110px; line-height: 1; color: #f6ecd2; text-shadow: 0 6px 0 rgba(0,0,0,.5); }
-    .end.won .big { color: #ffe2a0; }
-    .end .title { font: 400 84px "IM Fell English SC", serif; line-height: 1; text-align: center; color: #f6ecd2; } .end.won .title { color: #ffe2a0; }
-    .end .line { margin: 6px 0 4px; font: 600 32px Fredoka, sans-serif; text-align: center; color: #f6ecd2; opacity: .9; }
-    .end .again span { position: absolute; right: 142px; top: 28px; width: 130px; text-align: right; line-height: 1.2; font: 600 30px Fredoka, sans-serif; color: #f6ecd2; }
-    .end .hero { position: relative; width: 230px; height: 230px; margin: 0 auto; } .end .hero svg { width: 100%; height: 100%; }
-    .end .hero .why { position: absolute; right: -150px; top: 70px; width: 150px; height: 150px; filter: drop-shadow(0 0 16px rgba(226,72,60,.55)); }
-    .end .hero.won { filter: drop-shadow(0 0 30px rgba(255,210,122,.45)); }
-    .end .path { display: flex; justify-content: center; align-items: center; gap: 6px; margin-top: 8px; }
-    .pnode { width: 70px; height: 70px; } .pnode svg { width: 100%; height: 100%; }
-    .dash { width: 30px; height: 6px; border-radius: 3px; background: #ffd27a; }
-    .end .rows { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 40px; margin: 24px 60px 0; text-align: left; }
-    .row { display: flex; align-items: center; gap: 8px; height: 60px; }
-    .end .row { height: 54px; gap: 16px; font: 600 28px Fredoka, sans-serif; color: #f6ecd2; } .end .row svg { width: 46px; height: 46px; flex: none; } .end .row b { margin-left: auto; color: #ffd27a; }
-    .row .ic { width: 58px; height: 58px; flex: none; } .row .ic svg { width: 100%; height: 100%; }
-    .pics { display: flex; align-items: center; }
-    .pic { width: 58px; height: 58px; flex: none; margin-right: -6px; } .pic svg { width: 100%; height: 100%; }
-    .pics.many .pic { width: 46px; height: 46px; margin-right: -10px; }
-    .pic.more { opacity: .55; transform: scale(.8); }
-    .end .next { margin: 4px 0; font: 600 30px Fredoka, sans-serif; text-align: center; color: #ffd27a; }
-    .end .rows.lost { grid-template-columns: 1fr; gap: 14px; margin: 22px 170px 0; }
-    .end .took { display: flex; align-items: center; gap: 20px; font: 600 28px Fredoka, sans-serif; color: #f6ecd2; }
-    .end .took span { width: 230px; text-align: right; } .end .took i { flex: 1; height: 20px; border-radius: 10px; background: rgba(0,0,0,.45); }
-    .end .took b { display: block; height: 100%; min-width: 20px; border-radius: 10px; background: #e2584a; }
-    .end .left { position: absolute; left: 60px; right: 60px; bottom: 138px; display: flex; justify-content: center; align-items: center; gap: 14px; font: 600 32px Fredoka, sans-serif; color: #8ff0a4; }
-    .end .left svg { width: 56px; height: 56px; }
-    .end .crew { position: absolute; left: 60px; bottom: 34px; display: flex; gap: 10px; }
-    .end .crew .who { opacity: 1; width: 80px; height: 92px; }
-    .end .again { right: 50px; bottom: 30px; width: 130px; height: 130px; opacity: 1; }
+    .end.won { background: linear-gradient(rgba(20,14,6,.75) 0, rgba(20,14,6,.35) 18%, rgba(20,14,6,0) 34%, rgba(20,14,6,0) 68%, rgba(20,14,6,.85) 86%, #140e06 100%); }
+    .end .title { padding-top: 44px; font: 400 138px/1 "IM Fell English SC", serif; text-shadow: 0 7px 0 rgba(0,0,0,.6); } .end.won .title { color: #ffe2a0; }
+    .end .line { margin-top: 10px; font-size: 38px; }
+    .end .way { display: block; width: 1060px; margin: 14px auto 0; }
+    .way > path { fill: none; stroke-width: 9; stroke-linecap: round; } .way > path.on { stroke: #ffd27a; } .way > path.off { stroke: rgba(246,236,210,.4); stroke-dasharray: 1 20; }
+    .way > circle { fill: #2a2430; stroke: rgba(246,236,210,.55); stroke-width: 5; } .way > circle.on { fill: #ffd27a; stroke: #16120e; } .way > circle.here { fill: #14101a; stroke: #ff6a4a; stroke-width: 6; }
+    .end .foot { position: absolute; left: 70px; right: 70px; bottom: 46px; display: flex; align-items: center; gap: 70px; text-align: left; }
+    .end .next { display: flex; align-items: center; gap: 20px; } .end .next svg { flex: none; width: 104px; height: 104px; }
+    .end .next small { display: block; font-size: 26px; color: #ffd27a; } .end .next.left small { color: #8ff0a4; }
+    .end .again { margin-left: auto; display: flex; align-items: center; gap: 22px; white-space: nowrap; font-size: 32px; } .end .again svg { width: 120px; height: 120px; }
+    .again .bg { fill: #ff6fae; stroke: #16120e; stroke-width: 5; }
+    .cicon { fill: none; stroke: #f6ecd2; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+    .cicon .f { fill: #f6ecd2; }
+    .end .crew { display: flex; gap: 10px; } .end .crew .who { opacity: 1; width: 104px; height: 120px; }
+    .end .stats { display: flex; gap: 54px; } .stat { display: flex; align-items: center; gap: 14px; } .stat svg { width: 76px; height: 76px; } .stat b { font-size: 48px; color: #ffd27a; }
+
+    /* ---- waves of little moths: which side they're on, and the stretch's waves on the plate */
+    .wv { position: absolute; width: 108px; height: 108px; margin: -54px 0 0 -54px; animation: wv .45s ease-in-out infinite alternate; }
+    .wv span { position: absolute; inset: 0; border-radius: 50%; background: #7a1f24; border: 6px solid #ff6a4a; box-sizing: border-box; box-shadow: 0 0 36px rgba(255,90,60,.8); display: grid; place-items: center; }
+    .wv span svg { width: 76%; height: 76%; }
+    .wv b { position: absolute; left: 50%; top: 50%; margin-top: -20px; border-top: 20px solid transparent; border-bottom: 20px solid transparent; border-left: 28px solid #ff6a4a; transform-origin: 0 50%; }
+    @keyframes wv { to { transform: scale(1.14); } }
+    .plate .waves { display: flex; gap: 6px; }
+    .waves i { position: relative; width: 56px; height: 56px; opacity: .4; } .waves svg { width: 100%; height: 100%; }
+    .waves i.on { opacity: 1; animation: wv .4s ease-in-out infinite alternate; filter: drop-shadow(0 0 8px #ff6a4a); } .waves i.done { opacity: .16; } .waves i.clean { opacity: 1; }
+    .waves b { position: absolute; right: -6px; bottom: -6px; width: 34px; height: 34px; }
+
+    /* ---- a break: the sides the next moths come from, and how ready each one is */
+    .power { position: absolute; inset: 0; opacity: 0; transition: opacity .4s; } .power.on { opacity: 1; }
+    .side { position: absolute; width: 124px; height: 124px; margin: -62px 0 0 -62px; } .side > svg { width: 100%; height: 100%; }
+    .side > b { position: absolute; left: 50%; top: 50%; margin-top: -13px; border-top: 13px solid transparent; border-bottom: 13px solid transparent; border-left: 20px solid; transform-origin: 0 50%; }
+    .side > u { position: absolute; right: -4px; bottom: -4px; width: 48px; height: 48px; } .side > u svg { width: 100%; height: 100%; }
+    .twisted { display: flex; gap: 6px; } .twisted i { width: 62px; height: 62px; border-radius: 14px; background: #5c2430; } .twisted svg { width: 100%; height: 100%; }
   </style>
 </head>
 <body>

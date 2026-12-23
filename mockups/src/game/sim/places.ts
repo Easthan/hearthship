@@ -42,7 +42,8 @@ function placeList(s: GameState, kind: SystemKind, index: number, cond: Conditio
       if (chance(s, 0.5)) L.push(either("trader", odd));
       break;
     case "boss":
-      L.push("whale", "pod", odd);
+      // (Nothing else big and alive in Mother Moth's sky: she's the only thing to look at.)
+      L.push("pod", odd);
       break;
     case "port":
       break;
@@ -57,7 +58,7 @@ function placeList(s: GameState, kind: SystemKind, index: number, cond: Conditio
   const n = (k: PlaceKind) => L.filter((x) => x === k).length;
   const boss = kind === "boss";
   switch (cond) {
-    case "whales": while (n("whale") < (boss ? 2 : 3)) L.push("whale"); break;
+    case "whales": while (!boss && n("whale") < 3) L.push("whale"); break;
     case "convoy": while (n("trader") < (boss ? 1 : 2)) L.push("trader"); break;
     case "pirates": if (!boss && index >= 2) L.push("pirates"); break;
     case "graveyard": L.push("cloud"); break;
@@ -241,7 +242,7 @@ export function makeSystem(s: GameState, node: MapNode, index: number): StarSyst
     w, h, kind: node.system, star, places, front: { nx, ny, edge: 0, speed: 0 }, start, nearSaid: false, goal: -1, goalFor: "none",
     route, beacon: { x: end.x, y: end.y, r: T.beaconR }, progress: 0, ahead: { x: 0, y: -1 }, atBeacon: false, leverOpen: false,
     biome: node.biome ?? s.run.flavour.biomes[(index - 1) % 4], look: int(s, 0, 0x7fffffff), scenery: makeScenery(s, R, L, cond === "graveyard"),
-    hazards: [], fields: [], hazardNext: 0,
+    hazards: [], fields: [], hazardNext: 0, waves: [], happening: null,
     condition: cond, setpiece, giants, storms: [], condIn: 4, driftIn: 3, driftSide: 0,
   };
   // Ion storms: cells drifting across the route.

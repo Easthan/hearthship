@@ -14,12 +14,12 @@
 //
 // Her x, y are WORLD FRAME; she moves on a sweep around the front half of the ship.
 
+import { callSwarm } from "./waves.ts";
 import { hurt, spawnDamage } from "./damage.ts";
 import { hullGap, HULL_REACH, SHIP_CENTER, clearOfHull, nearestHullPoint, shipTop, toShip, toWorld } from "./grid.ts";
 import { addBead, clutch } from "./power.ts";
 import { chance, pick, range } from "./rng.ts";
 import { anyGunReaches, spawnLarva } from "./threats.ts";
-import { troubleRoom } from "./damage.ts";
 import { T } from "./tuning.ts";
 import type { GameState, Moth, MothAttack } from "./types.ts";
 
@@ -112,8 +112,8 @@ const attackEvery = (s: GameState) => T.mothAttackEvery * (s.crew.length >= 6 ? 
 
 function chooseAttack(s: GameState, m: Moth): MothAttack {
   if (m.phase === 1) return chance(s, 0.5) ? "gust" : "lunge";
-  // (Larvae only while the crew have room for trouble: the trouble budget.)
-  if (m.phase === 2) return pick(s, (troubleRoom(s) ? ["lunge", "lunge", "dust", "larvae"] : ["lunge", "lunge", "dust"]) as MothAttack[]);
+  // (Her young come as waves now: callSwarm, as each phase starts.)
+  if (m.phase === 2) return pick(s, ["lunge", "lunge", "dust"] as MothAttack[]);
   return chance(s, 0.5) ? "grab" : "lunge";
 }
 
@@ -150,8 +150,8 @@ export function updateBoss(s: GameState, dt: number) {
   m.dark.cockpit = m.dark.hold = m.dust;
 
   const frac = m.hp / m.maxHp;
-  if (m.phase === 1 && frac <= 0.66) { m.phase = 2; s.events.push({ type: "mothPhase", phase: 2 }); }
-  if (m.phase === 2 && frac <= 0.33) { m.phase = 3; s.events.push({ type: "mothPhase", phase: 3 }); }
+  if (m.phase === 1 && frac <= 0.66) { m.phase = 2; callSwarm(s, 2); s.events.push({ type: "mothPhase", phase: 2 }); }
+  if (m.phase === 2 && frac <= 0.33) { m.phase = 3; callSwarm(s, 3); s.events.push({ type: "mothPhase", phase: 3 }); }
 
   // Where she is (worked out in the ship's frame, so she keeps up with it).
   const a = m.attack;

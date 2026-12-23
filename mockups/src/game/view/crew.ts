@@ -124,6 +124,8 @@ interface CrewMesh {
 }
 
 export class CrewView {
+  /** Drawn a bit bigger as the camera backs off from a grown ship, so they still read from the couch. */
+  grow = 1;
   group = new THREE.Group();
   private list: CrewMesh[] = [];
 
@@ -140,7 +142,7 @@ export class CrewView {
       if (cur) this.group.remove(cur.root, cur.trail.group);
       const bean = new Person(c.color, looksOf(c), c.color, robot);
       const root = new THREE.Group();
-      bean.root.scale.setScalar(BEAN_SCALE);
+      bean.root.scale.setScalar(BEAN_SCALE * this.grow);
       root.add(bean.root);
       // One thin ring on the floor in a lifted suit colour, so families find themselves.
       bean.ring.geometry.dispose();
@@ -180,6 +182,7 @@ export class CrewView {
       const m = this.list[i];
       const b = m.bean;
       m.root.position.copy(P(at[i].x, at[i].y, 0.06 + c.hop / 50));
+      b.root.scale.setScalar(BEAN_SCALE * this.grow);
       // In the lobby, anyone standing still dozes off under the dream planet: lies down, Zzz.
       m.idle = c.walking || c.carryBox !== null ? 0 : m.idle + dt;
       m.sleep = damp(m.sleep, (s.phase === "lobby" || this.doze) && m.idle > 1.2 ? 1 : 0, 3, dt);

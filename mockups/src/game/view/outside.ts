@@ -10,12 +10,14 @@ import { T } from "../sim/tuning.ts";
 import type { Enemy, Flotsam, GameState, Shot } from "../sim/types.ts";
 import { clamp, Keyed, P, additive, damp, rnd } from "./common";
 import { SHIP_BOX } from "./ship";
+import { isSwarm } from "../sim/waves.ts";
+import { Mothlet } from "./swarm";
 
 // ------------------------------------------------------------------ raider
 
 /** A pirate skiff built from parts: a round hull, a glass bubble, stubby wings with fins, a fat
  *  engine and a nose cannon. Rusty red with a cream stripe. Nothing leggy about it. */
-class Raider {
+export class Raider {
   root = new THREE.Group();
   body = new THREE.Group();
   private hullMat: THREE.MeshToonMaterial;
@@ -140,10 +142,12 @@ class ShotMesh {
   root = new THREE.Group();
   constructor(sh: Shot) {
     if (sh.from === "ship") {
-      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.02, 1.1, 6), additive(0xffd27a, 0.95));
+      // (A shell that bursts is a fat slow-looking ball; the rest are bright bolts.)
+      const big = !!sh.splash;
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(big ? 0.2 : 0.09, 0.03, big ? 1.6 : 1.4, 6), additive(big ? 0xff9a4a : 0xffd27a, 0.95));
       tr.rotation.x = Math.PI / 2;
       tr.position.z = -0.4;
-      this.root.add(tr, glow(0xffe2a0, 0.6, 0.9));
+      this.root.add(tr, glow(big ? 0xffa050 : 0xffe2a0, big ? 1.5 : 0.8, 0.95));
     } else {
       const ball = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 8), new THREE.MeshBasicMaterial({ color: 0xfff0e0 }));
       const tail = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.7, 8), additive(0xff5a3a, 0.8));
@@ -281,6 +285,8 @@ export class OutsideView {
   group = new THREE.Group();
   private raiders: Keyed<Raider>;
   private leeches: Keyed<Leech>;
+  private swarm: Keyed<Mothlet>;
+  private byId = new Map<number, Enemy>();
   private shots: Keyed<ShotMesh>;
   private flotsam: Keyed<FlotsamMesh>;
   private grapples: Keyed<Grapple>;
@@ -291,16 +297,18 @@ export class OutsideView {
     const g = this.group;
     this.raiders = new Keyed(g, (id) => new Raider(id));
     this.leeches = new Keyed(g, (id) => new Leech(id < 0));
+    this.swarm = new Keyed(g, (id) => new Mothlet(this.byId.get(id)!.kind as "mite", id));
     this.shots = new Keyed(g, (id) => new ShotMesh(this.shotsById.get(id)!));
     this.flotsam = new Keyed(g, (id) => new FlotsamMesh(this.flotById.get(id)!));
     this.grapples = new Keyed(g, () => new Grapple());
   }
 
   update(s: GameState, t: number, dt: number) {
-    const byId = new Map(s.enemies.map((e) => [e.id, e]));
+    const byId = this.byId = new Map(s.enemies.map((e) => [e.id, e]));
+    this.swarm.sync(s.enemies.filter((e) => isSwarm(e.kind)).map((e) => e.id), (v, id) => v.update(byId.get(id)!, t, dt));
     this.raiders.sync(s.enemies.filter((e) => e.kind === "raider").map((e) => e.id), (v, id) => v.update(byId.get(id)!, t, dt));
     // Larvae use negative keys so the factory knows which look to build.
-    this.leeches.sync(s.enemies.filter((e) => e.kind !== "raider").map((e) => (e.kind === "larva" ? -e.id : e.id)),
+    this.leeches.sync(s.enemies.filter((e) => e.kind !== "raider" && !isSwarm(e.kind)).map((e) => (e.kind === "larva" ? -e.id : e.id)),
       (v, key) => v.update(byId.get(Math.abs(key))!, s, t, dt));
     this.shotsById = new Map(s.shots.map((x) => [x.id, x]));
     this.shots.sync(s.shots.map((x) => x.id), (v, id) => v.update(this.shotsById.get(id)!));
@@ -318,5 +326,5 @@ export class OutsideView {
     });
   }
 
-  clear() { this.raiders.clear(); this.leeches.clear(); this.shots.clear(); this.flotsam.clear(); this.grapples.clear(); }
+  clear() { this.raiders.clear(); this.swarm.clear(); this.leeches.clear(); this.shots.clear(); this.flotsam.clear(); this.grapples.clear(); }
 }

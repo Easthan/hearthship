@@ -18,6 +18,9 @@ import { biteLands, sweepLeft } from "./flight.ts";
 import { makeSystem, settlePlaces } from "./places.ts";
 import { dealMissions, missionJump } from "./missions.ts";
 import { resetPower } from "./power.ts";
+import { planHappening } from "./happenings.ts";
+import { startTwist, twistDue } from "./twists.ts";
+import { planWaves } from "./waves.ts";
 import { clearOutside } from "./threats.ts";
 import { STOP_OF_SYSTEM, T, crewFactor } from "./tuning.ts";
 import type { GameState, Input, Phase, PlaceKind, SystemLog } from "./types.ts";
@@ -83,6 +86,8 @@ export function enterNode(s: GameState, node: number) {
   const sys = makeSystem(s, n, index);
   sys.mission = n.mission ? { ...n.mission, have: 0, state: "open" } : null;
   s.system = sys;
+  sys.waves = index >= s.map.stretches ? [] : planWaves(s, index, !!n.quiet);
+  sys.happening = planHappening(s, index);
   s.ship.heat = Math.max(s.ship.heat ?? 0, T.heatStart);
   s.stop = { node, kind: n.kind, system: n.system, index, t: 0, fumes: false };
   s.ship.pos = { ...sys.start };
@@ -92,7 +97,7 @@ export function enterNode(s: GameState, node: number) {
   s.ship.fuel = Math.max(s.ship.fuel, T.fuelStart);
   const boss = n.system === "boss";
   const proj = sys.start.x * sys.front.nx + sys.start.y * sys.front.ny;
-  sys.front.speed = boss ? T.bossFrontSpeed : T.frontSpeed[index];
+  sys.front.speed = (boss ? T.bossFrontSpeed : T.frontSpeed[index]) * (s.twists.includes("hungry") ? T.hungry : 1);
   const lead = (boss ? T.bossFrontLead : T.frontLead[index]) * (s.opts.cozy ? 1.4 : 1);
   sys.front.edge = proj - lead * sys.front.speed;
   s.devourer = { dist: lead * sys.front.speed, timeLeft: lead, total: lead, warning: false, warn: 0, clock: 0, clockTotal: 0 };
@@ -241,6 +246,12 @@ function leaveSystem(s: GameState) {
 /** After the jump flash: a build break (or the port, if it's next). */
 export function updateJump(s: GameState) {
   if (s.phaseTime < T.jumpTime) return;
+  if (twistDue(s)) { s.system = null; s.stop = null; startTwist(s); setPhase(s, "twist"); return; }
+  endTwist(s);
+}
+
+/** The jump's over (and any twist chosen): on to the break or the port. */
+export function endTwist(s: GameState) {
   const here = s.map.nodes[s.map.current];
   const next = here.next.map((id) => s.map.nodes[id]);
   if (next.length === 1 && next[0].system === "port") { enterNode(s, next[0].id); return; }

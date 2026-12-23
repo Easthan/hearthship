@@ -12,7 +12,8 @@
 
 import { PARTS } from "./sim/parts.ts";
 import type { PartId } from "./sim/parts.ts";
-import { canPlace, isWallKind, nearThing, suggestTile } from "./sim/build.ts";
+import { canPut, gunsWanted, isWallKind, nearThing, suggestTile } from "./sim/build.ts";
+import { waveOn } from "./sim/waves.ts";
 import { contextOf } from "./sim/crew.ts";
 import type { Act } from "./sim/crew.ts";
 import { gunWork } from "./sim/director.ts";
@@ -155,6 +156,7 @@ export function botInput(s: GameState, b: Brain, team: Team, dt: number): Input 
     case "system": return shipInput(s, b, team, c, dt);
     case "build": return buildInput(s, b, team, c, dt);
     case "fork": return forkInput(s, b);
+    case "twist": { const want = (s.seed + s.log.stopsCleared) % 2 ? 0.6 : -0.6; return { sx: Math.max(-1, Math.min(1, (want - s.twist!.nose) * 4)), sy: 0, btn: false, shout: false }; }
     case "jump": case "launch": b.task = { k: "idle" }; return c.station ? tapOut(b) : IDLE;
     default: return IDLE;
   }
@@ -214,6 +216,9 @@ function valid(s: GameState, t: Task, c: Crew): boolean {
   }
 }
 
+/** Can this gun swing to a side the wave on now comes from? */
+const gunFacesWave = (s: GameState, g: Thing) => !!s.system?.waves.some((w) => (w.state === "warn" || w.state === "on") && w.dirs.some((d) => gunCanAim(g, d)));
+
 /** Every job worth doing now, with a base score (before distance and noise). */
 function candidates(s: GameState, c: Crew, b: Brain, team: Team): [Task, number][] {
   const out: [Task, number][] = [];
@@ -229,18 +234,21 @@ function candidates(s: GameState, c: Crew, b: Brain, team: Team): [Task, number]
   const helm = s.things.find((t) => t.kind === "helm");
   if (helm && !helm.shorted) out.push([{ k: "helm" }, 80]);
 
-  const guns = gunWork(s) || !!(m?.here);
+  const guns = gunWork(s) || !!(m?.here), wave = waveOn(s);
   for (const g of s.things.filter((t) => t.kind === "gun" && !t.shorted)) {
     let v = 0;
     // (Mining for the job: the gun comes before the hatch. An empty gun is no use: fetch shells.)
     const mining = team.plan.near && team.plan.kind === "rock" && !!openMission(s, "mine");
     const empty = !!g.gun && g.gun.ammo === 0 && s.things.some((t) => t.kind === "ammo");
     if (empty) v = 0;
+    // (A wave comes before everything but a full jump: be on a gun as it arrives.)
+    else if (wave && gunFacesWave(s, g)) v = 86;
     else if (guns && gunHasTarget(s, g)) v = mining ? 82 : 62;
     else if (team.plan.near && (team.plan.kind === "rock" || team.plan.kind === "pirates")) v = 50;
     else if (s.enemies.some((e) => e.kind === "raider" && e.mode === "chase")) v = 45;
+    else if (wave) v = 56;
     if (v) out.push([{ k: "gun", id: g.id }, g.arm !== null ? v - 18 : v]); // (an arm has it)
-    if (g.gun && g.gun.ammo < g.gun.maxAmmo * 0.4 && s.things.some((t) => t.kind === "ammo")) out.push([{ k: "ammo", id: g.id }, g.gun.ammo === 0 ? (mining || guns ? 78 : 58) : 40]);
+    if (g.gun && g.gun.ammo < g.gun.maxAmmo * 0.4 && s.things.some((t) => t.kind === "ammo")) out.push([{ k: "ammo", id: g.id }, g.gun.ammo === 0 ? (wave ? 88 : mining || guns ? 78 : 58) : wave ? 50 : 44]);
   }
   for (const h of s.things.filter((t) => t.kind === "hatch" && !t.shorted)) {
     const w = hatchWork(s, h);
@@ -575,7 +583,7 @@ function placeInput(s: GameState, b: Brain, c: Crew, dt: number): Input {
     return c.btnPrev ? IDLE : press;
   }
   const kind = box.item;
-  if (!b.placeAt || !canPlace(s, kind, b.placeAt.tx, b.placeAt.ty, null)) b.placeAt = suggestTile(s, kind, null);
+  if (!b.placeAt || !canPut(s, kind, b.placeAt.tx, b.placeAt.ty, box?.level)) b.placeAt = suggestTile(s, kind, null);
   const at = b.placeAt;
   if (!at) { b.boxGoal = -1; return c.btnPrev ? IDLE : press; } // nowhere: drop it
   // Stand on a free tile beside it (a wall thing's inside tile) and face it.
@@ -617,7 +625,7 @@ function boxValue(s: GameState, b: Brain, box: Box): number {
     return free ? partValue(s, box.part) : 0;
   }
   switch (box.item) {
-    case "gun": return n("gun") < (crew >= 7 ? 3 : crew >= 4 ? 2 : 1) ? 9 : n("gun") < 2 ? 6 : n("gun") < Math.ceil(crew / 2) ? 4 : 0;
+    case "gun": return n("gun") < gunsWanted(s) ? 9 : s.things.some((t) => t.kind === "gun" && (t.level ?? 1) < 3) ? 7 : 0;
     case "hatch": return n("hatch") < (crew >= 6 ? 3 : 2) ? 7 : n("hatch") < Math.ceil(crew / 2) ? 4 : 0;
     case "socket": return n("socket") < 2 ? 6 : n("socket") < 4 ? 3 : 0;
     case "snacks": return n("snacks") ? 0 : 5;

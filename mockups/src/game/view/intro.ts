@@ -590,7 +590,7 @@ export class Intro {
           sp.ship.g.rotation.set(0.25, -0.35, 0.3);
           this.look(0, 0.4, 34 - k * 2, 0.5, 0, 0);
         } },
-        { secs: 6.2, where: "space", text: "Something else wants our fire.", play: (k, t, dt) => {
+        { secs: 6.2, where: "space", text: "Mother Moth. She wants our fire.", play: (k, t, dt) => {
           this.placeDream(sp, t, dt, 3, 2.5, -40, 13);
           sp.ship.g.position.set(-7 + k, -4.4 - k * 0.6, 0);
           // She comes down over the planet with her wings spread, and opens her eyes on us.

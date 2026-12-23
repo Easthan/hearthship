@@ -173,7 +173,7 @@ export const POWER_KINDS: readonly PowerKind[] = ["hit", "dodge", "repair", "del
  * Phases of a run, in order: lobby -> launch -> build -> system -> jump -> build -> fork ->
  * system ... -> won / lost. ("stop", "shop" and "port" are v1 names, never used now.)
  */
-export type Phase = "lobby" | "launch" | "build" | "system" | "jump" | "fork" | "won" | "lost"
+export type Phase = "lobby" | "launch" | "build" | "system" | "jump" | "twist" | "fork" | "won" | "lost"
   | /** @deprecated v1 */ "stop" | /** @deprecated v1 */ "shop" | /** @deprecated v1 */ "port";
 
 /** What a star system holds (the map strip's icon and the places in it). */
@@ -342,6 +342,8 @@ export interface Thing {
   /** One small named trait (guns and cranks only, sometimes): "quick" gun fires 20% faster,
    *  "long" gun's shots fly 25% further, "smooth" crank cools 20% faster. null = plain. */
   trait: ThingTrait | null;
+  /** Guns: 1..T.gunLevels. A gun put onto a gun joins it (twin, then triple barrels). Not there = 1. */
+  level?: number;
   /** The helper arm working it right now (its thing id), or null. */
   arm: number | null;
   /** Arms only: the thing it's working on (id), and how far it is with fetching shells or a snack, 0..1. */
@@ -349,7 +351,7 @@ export interface Thing {
   load: number;
 }
 
-export type ThingTrait = "quick" | "long" | "smooth";
+export type ThingTrait = "quick" | "long" | "smooth" | "scatter" | "boom";
 
 // ------------------------------------------------------------------ the hull (procedural, grows)
 
@@ -463,6 +465,8 @@ export interface Box {
   /** Procedural look seed (the thing or module it becomes keeps it), and its trait (guns, cranks). */
   look: number;
   trait: ThingTrait | null;
+  /** Guns: the level it is already (a gun picked up to move). */
+  level?: number;
   /** The last stretch's job earned this: it's free and already yours. Say so on it. */
   reward?: boolean;
 }
@@ -824,6 +828,8 @@ export interface Star { x: number; y: number; r: number }
 export interface Front { nx: number; ny: number; edge: number; speed: number }
 
 export interface StarSystem {
+  waves: Wave[];
+  happening: Happening | null;
   /** World size (px): x 0..w, y 0..h. */
   w: number; h: number;
   kind: SystemKind;
@@ -1065,7 +1071,23 @@ export interface Scenery {
 
 // ------------------------------------------------------------------ outside the ship (WORLD FRAME)
 
-export type EnemyKind = "raider" | "leech" | "larva";
+export type EnemyKind = "raider" | "leech" | "larva" | SwarmKind;
+/** The little moths that come in waves (waves.ts): quick and small, middling, and big and slow. */
+export type SwarmKind = "mite" | "flit" | "hulk";
+/** One wave of a stretch: when (stop.t), which sides (screen angles, picked at the warning), who's
+ *  still to come (the last goes first), how many there were and how many got a bite in. */
+export interface Wave {
+  id: number; at: number; dirs: number[]; units: SwarmKind[]; total: number; bitten: number;
+  state: "waiting" | "warn" | "on" | "done"; next: number;
+}
+/** A little thing that happens on the way (happenings.ts). `t` < 0: not yet. */
+export type HappeningKind = "shadow" | "parcels" | "stars" | "gravity" | "tailwind" | "hiccup";
+export interface Happening { kind: HappeningKind; at: number; t: number; lasts: number }
+/** Twists (twists.ts): what gets harder for good, and what it pays on the spot. */
+export type TwistKind = "swarm" | "swift" | "sides" | "hungry" | "hot" | "rocky" | "dear";
+export type TwistReward = "gun" | "arm" | "scrap" | "room" | "part" | "plate";
+export interface TwistCard { harder: TwistKind; reward: TwistReward }
+export interface TwistChoice { cards: TwistCard[]; nose: number; noseVel: number; timeLeft: number }
 export interface Enemy {
   id: number;
   kind: EnemyKind;
@@ -1094,6 +1116,8 @@ export interface Enemy {
   chased?: number;
   /** A patrol giving up: where it flies off to (WORLD FRAME); it's gone once well out of sight. */
   leaveTo?: Vec;
+  /** Little moths: the wave they came with. */
+  wave?: number;
 }
 
 export interface Shot {
@@ -1105,6 +1129,8 @@ export interface Shot {
   life: number;
   damage: number;
   closest: number;
+  /** Ship shots that burst: hits everything this near (px). */
+  splash?: number;
   /** Ship shots: the crew member who fired it (-1 none, -2 a helper arm), and the gun. */
   by?: number;
   gun?: number;
@@ -1431,6 +1457,16 @@ export type GameEvent =
    *  Wind-up on the TV (the dark's edge rears up, a rumble, phones buzz). */
   | { type: "frontWarn"; seconds: number }
   /** The goal changed (system.goal / goalFor). */
+  /** Waves: one's coming (from `dirs`, screen angles), one little moth got a bite in (SHIP FRAME), it's over. */
+  | { type: "waveWarn"; wave: number; dirs: number[]; count: number }
+  | { type: "swarmBite"; id: number; kind: SwarmKind; x: number; y: number }
+  | { type: "waveDone"; wave: number; bitten: number; scrap: number }
+  /** A shell that bursts (WORLD FRAME). */
+  | { type: "boom"; x: number; y: number; r: number }
+  /** A gun joined onto another: its new level. */
+  | { type: "gunUp"; thing: number; level: number; crew: number }
+  | { type: "happening"; kind: HappeningKind }
+  | { type: "twist"; harder: TwistKind; reward: TwistReward }
   | { type: "goal"; place: number; why: StarSystem["goalFor"] }
   /** A module bolted on (the hull grows: rebuild its mesh; hull.key changed). */
   | { type: "moduleOn"; module: number; kind: ModuleKind; side: AttachPoint["side"] }
@@ -1589,6 +1625,10 @@ export interface Logbook {
   buildTime: number;
   /** Raider-seconds spent chasing the ship, and of them out of every gun's reach. */
   raiderChase?: number;
+  /** Waves seen off, those with not one bite taken, and what happened on the way. */
+  waves?: number;
+  wavesClean?: number;
+  happened?: HappeningKind[];
   raiderOut?: number;
 }
 
@@ -1640,6 +1680,10 @@ export interface GameState {
 
   map: SectorMap;
   fork: Fork | null;
+  /** The twists taken so far (they last the whole run), the choice on now, and a reward still to land on the pad. */
+  twists: TwistKind[];
+  twist: TwistChoice | null;
+  twistPay: TwistReward | null;
   director: Director;
 
   events: GameEvent[];

@@ -13,6 +13,8 @@ import { P, POWER_HEX, X, Z, clamp, damp, smooth } from "./common";
 import { BoxesView } from "./boxes";
 import { CargoView } from "./cargo";
 import { LandmarksView } from "./landmarks";
+import { Culprits, PassingShadow, Wind } from "./swarm";
+import { floorTip, happeningNow } from "../sim/happenings.ts";
 import { BreakUp, NO_BREAK } from "./breakup";
 import { CrewView } from "./crew";
 import { DamageView } from "./damage";
@@ -21,7 +23,7 @@ import { FrontView } from "./front";
 import { Fx } from "./fx";
 import { Hud } from "./hud";
 import { MothView } from "./moth";
-import { OutsideView } from "./outside";
+import { OutsideView, Raider } from "./outside";
 import { PlacesView } from "./places";
 import { HazardsView } from "./hazards";
 import { JourneyView, SINK, WORLD_SINK } from "./journey";
@@ -72,6 +74,11 @@ export class GameView {
   space: SpaceView;
   hud: Hud;
   breakup: BreakUp;
+  private shadow = new PassingShadow();
+  private culprits = new Culprits((i) => new Raider(i));
+  private wind = new Wind();
+  /** The camera leans with the floor when the gravity goes. */
+  private roll = 0;
   /** The Devourer's edge for the ink pass (0 = none), and the side it comes from (screen uv). */
   devour = 0.15;
   devourDir = new THREE.Vector2(-1, 0);
@@ -136,7 +143,7 @@ export class GameView {
       this.shake(0.14);
       this.swell = Math.max(this.swell, 0.5);
     };
-    s.add(this.world);
+    s.add(this.world, this.shadow.mesh, this.wind.mesh, this.culprits.group);
     this.moth.root.visible = false;
     this.hud = new Hud(stage);
     this.things.handsOf = (crew) => this.crew.head(crew).add(new THREE.Vector3(0, -0.7, 0));
@@ -247,7 +254,30 @@ export class GameView {
         }
         case "kill":
           if (e.kind === "rock") fw.pop(P(e.x, e.y, 0.3), 0xffd27a, 2);
-          else fw.explosion(P(e.x, e.y, 0.5), e.kind === "raider" ? 1.3 : 0.8);
+          else if (e.kind === "mite" || e.kind === "flit" || e.kind === "hulk") {
+            // A little moth pops: a puff of wing dust in its own color.
+            const p = P(e.x, e.y, 0.9), c = e.kind === "mite" ? 0xd8c8f6 : e.kind === "flit" ? 0xf2963c : 0xb070c8, k = e.kind === "hulk" ? 2.4 : e.kind === "flit" ? 1.3 : 1;
+            fw.pop(p, 0xffffff, 1.6 * k);
+            fw.burst({ x: p.x, y: 0.9, z: p.z, n: Math.round(12 * k), color: c, speed: 4 * k, size: 0.4, life: 0.7, drag: 2.4, solid: true });
+            if (e.kind === "hulk") { fw.explosion(p, 1.6); this.shake(0.08); }
+          } else fw.explosion(P(e.x, e.y, 0.5), e.kind === "raider" ? 1.3 : 0.8);
+          break;
+        case "boom": { const p = P(e.x, e.y, 0.7); fw.explosion(p, e.r / 90); fw.pop(p, 0xffc070, e.r / 32); break; }
+        case "swarmBite": {
+          // One got through: it bursts on the hull there, and the hull rings with it.
+          const p = P(e.x, e.y, 1), k = e.kind === "hulk" ? 2 : e.kind === "flit" ? 1.2 : 0.8;
+          fx.pop(p, 0xff5a3a, 2.4 * k);
+          fx.burst({ x: p.x, y: 1, z: p.z, n: Math.round(12 * k), color: e.kind === "flit" ? 0xf2963c : e.kind === "hulk" ? 0xb070c8 : 0xd8c8f6, speed: 5, size: 0.36, life: 0.8, drag: 2, solid: true });
+          break;
+        }
+        case "waveDone": this.swell = Math.max(this.swell, e.bitten ? 0.3 : 0.9); if (!e.bitten) this.fly(P(SHIP_BOX.cx, SHIP_BOX.y0 - 60, 2), () => P(SPOTS.core.x, SPOTS.core.y, 1.2), 0xffd27a, 8, 0.9); break;
+        case "gunUp": {
+          const th = s.things.find((x) => x.id === e.thing);
+          if (th) { const p = P(th.x, th.y, 1); fx.pop(p, 0xffffff, 3.4); fx.sparks(p, 0xffd27a, 34, 6); this.shake(0.1); }
+          break;
+        }
+        case "happening":
+          if (e.kind === "hiccup") { this.ship.zap = 1; this.shake(0.2); } else if (e.kind === "tailwind") this.shake(0.12);
           break;
         case "pirateDown": {
           // A raider down: a big bang, a ring of gold, a little shake.
@@ -596,9 +626,19 @@ export class GameView {
     this.fxWorld.update(dt);
     this.updateFlyers(dt);
 
+    // The great shadow going over, and the floor tipping.
+    const hp = s.phase === "system" ? s.system?.happening : null, shading = hp?.kind === "shadow" && hp.t >= 0 && hp.t < hp.lasts;
+    const dark = this.shadow.update(shading ? hp!.t / hp!.lasts : -1, Math.max(SHIP_BOX.w, SHIP_BOX.h) / 50, t);
+    const size = Math.max(SHIP_BOX.w, SHIP_BOX.h) / 50, by = s.log.damageBy;
+    this.wind.update(s.phase === "system" && happeningNow(s, "tailwind"), size, dt);
+    this.culprits.update(s.phase !== "lost" || s.phaseTime < 1.4 || s.moth || s.log.endReason === "devourer" || s.log.endReason === "bite" ? ""
+      : by.gnaw >= Math.max(by.rock, by.shot, by.fire + by.breach) ? "moths" : by.rock >= Math.max(by.shot, by.fire + by.breach) ? "rocks" : by.shot >= by.fire + by.breach ? "raiders" : "", size, t, dt);
+    this.roll = damp(this.roll, s.phase === "system" ? floorTip(s) * 0.13 : 0, 4, dt);
+    this.crew.grow = damp(this.crew.grow, 1 + clamp((this.camDist - 40) / 35) * 0.3, 2, dt);
+
     // Light swells on a big moment.
     this.swell = Math.max(0, this.swell - dt * 0.9);
-    const dimK = 1 - this.ship.dimK * 0.75;
+    const dimK = (1 - this.ship.dimK * 0.75) * (1 - dark * 0.5);
     this.hemi.intensity = (0.4 + this.swell * 0.9) * dimK;
     this.key.intensity = (0.45 + this.swell * 0.6) * dimK;
 
@@ -609,7 +649,7 @@ export class GameView {
     else if (s.phase === "lost") dev = 0.4 + clamp((s.phaseTime - 1) / 5) * 0.7;
     else if (s.phase === "won") dev = Math.max(0, 0.3 - s.phaseTime * 0.1);
     else if (s.phase === "jump") dev = 0.25 * (1 - clamp(s.phaseTime));
-    else if (s.phase === "build" || s.phase === "lobby" || s.phase === "launch" || s.phase === "fork") dev = 0;
+    else if (s.phase === "build" || s.phase === "lobby" || s.phase === "launch" || s.phase === "fork" || s.phase === "twist") dev = 0;
     this.devour = damp(this.devour, dev, 2, dt);
 
     // Jump flash.
@@ -626,7 +666,7 @@ export class GameView {
     this.hud.update(s, {
       robot: this.o.robot, joinUrl: this.o.joinUrl(), online: this.o.online(), camera: cam,
       goal: this.goal, flash: this.flash, again: this.o.again(),
-      fork: s.fork && this.space.forkBest ? { icon: this.stagePx(this.space.forkBest), nose: this.stagePx(this.ship.inner.localToWorld(P(SHIP_BOX.nose.x, SHIP_BOX.nose.y, 1.2))) } : null,
+      fork: s.twist ? (() => { const p = this.stagePx(this.ship.inner.localToWorld(P(SHIP_BOX.nose.x, SHIP_BOX.nose.y, 1.2))); return { icon: p, nose: p }; })() : s.fork && this.space.forkBest ? { icon: this.stagePx(this.space.forkBest), nose: this.stagePx(this.ship.inner.localToWorld(P(SHIP_BOX.nose.x, SHIP_BOX.nose.y, 1.2))) } : null,
       toScreen: (x, y, h = 0.4) => {
         const v = this.w(x, y, h).project(cam);
         const sx = (v.x + 1) / 2 * 1920, sy = (1 - v.y) / 2 * 1080;
@@ -695,26 +735,24 @@ export class GameView {
   }
 
   private placeCamera(dt: number, snap = false, s?: GameState) {
-    // Flying: pulled well out so the ship is about a third of the screen tall, sitting low with
-    // room ahead (up the screen, along the route), plus a little lead toward where it's sliding.
+    // Flying: close enough that everyone can find themselves on the TV, which is all anyone looks
+    // at (Ethan, 22 Dec: "it can zoom out really, really far"). The ship fills most of the height,
+    // sitting a little low with some room ahead; what's further off shows as marks at the edge.
     const v = s?.ship.vel ?? { x: 0, y: 0 };
     const flying = s?.phase === "system";
     const want = new THREE.Vector2(flying ? v.x * 0.5 : 0, flying ? v.y * 0.3 : 0);
-    if (want.length() > 220) want.setLength(220);
+    if (want.length() > 110) want.setLength(110);
     this.lead.x = snap ? want.x : damp(this.lead.x, want.x, 1.2, dt);
     this.lead.y = snap ? want.y : damp(this.lead.y, want.y, 1.2, dt);
     const B = SHIP_BOX, H = Math.max(B.h, B.w * 0.7);
     const ahead = s?.system?.ahead ?? { x: 0, y: -1 };
-    // Never so far out that the ship is under about a third of the screen's height (the deck is
-    // tilted 56 degrees, so its height on screen is ~0.83 of its length, and the near rows a bit more).
-    const floor = B.h * 0.09;
-    const fly = Math.min(clamp(H * 0.084, 52, 98), floor);
+    const fly = clamp(H * 0.066, 38, 66);
     const ak = smooth(this.attn.k);
-    let target = P(B.cx + this.lead.x + ahead.x * H * 0.38, B.cy + this.lead.y + ahead.y * H * 0.5);
+    let target = P(B.cx + this.lead.x + ahead.x * H * 0.12, B.cy + this.lead.y + ahead.y * H * 0.12);
     if (flying && !s?.moth) target.lerp(this.attn.focus, ak);
     // Trouble aboard: a calm push in (about a quarter closer), so the deck reads from the couch.
     // Always framed whole (a wide ship's wings and the stern never leave the screen).
-    const busy = Math.min(fly, Math.max(B.h * 0.056, B.w * 0.034, fly * 0.74));
+    const busy = Math.min(fly, Math.max(B.h * 0.052, B.w * 0.034, fly * 0.86));
     let dist = fly + (busy - fly) * ak;
     const ph = s?.phase;
     // The boss fight: framed tight on the ship (crew read from the couch), leaning a little toward
@@ -723,7 +761,7 @@ export class GameView {
     if (m && ph === "system") {
       const sp = s!.ship.pos;
       const lx = m.x - sp.x, ly = m.y - sp.y, ll = Math.hypot(lx, ly) || 1;
-      const reachK = Math.min(H * 0.32, ll * 0.3) / ll;
+      const reachK = Math.min(H * 0.5, ll * 0.42) / ll;
       this.mothLean.x = snap ? lx * reachK : damp(this.mothLean.x, lx * reachK, 0.7, dt);
       this.mothLean.y = snap ? ly * reachK : damp(this.mothLean.y, ly * reachK, 0.7, dt);
     } else if (!snap) { this.mothLean.x = damp(this.mothLean.x, 0, 1, dt); this.mothLean.y = damp(this.mothLean.y, 0, 1, dt); }
@@ -733,11 +771,11 @@ export class GameView {
       const F = this.ship.frame, fw = F.x1 - F.x0, fh = F.y1 - F.y0;
       // (Clear of the card with the rooms on offer, on the right.)
       const card = s?.boxes.some((b) => b.from === "pick") ? 1 : 0;
-      dist = Math.max(30, fh * 0.049, fw * (0.032 + card * 0.006)) * (1 + this.gunCarry * 0.4);
-      target = P((F.x0 + F.x1) / 2 + card * dist * 3.2, (F.y0 + F.y1) / 2 - 8);
+      dist = Math.max(32, fh * 0.053, fw * (0.032 + card * 0.006)) * (1 + this.gunCarry * 0.4);
+      target = P((F.x0 + F.x1) / 2 + card * dist * 3.2, (F.y0 + F.y1) / 2 - 8 - dist * 1.6);
     }
     else if (ph === "lobby") { target = P(B.cx, B.cy - H * 0.22); dist = clamp(H * 0.062, 36, 60); } // the dream planet above
-    else if (ph === "fork") {
+    else if (ph === "fork" || ph === "twist") {
       // The ship low on the screen, its nose always clear of the lanes' cards (map.ts: fixed, over
       // the top two thirds) however big it's grown: what doesn't fit runs off the bottom.
       dist = clamp(B.w * 0.062, 46, 90);
@@ -745,9 +783,9 @@ export class GameView {
     }
     else if (s.moth && (ph === "system" || ph === "won")) {
       target = P(B.cx + this.lead.x * 0.5 + this.mothLean.x, B.cy + this.lead.y * 0.5 + this.mothLean.y);
-      dist = fly * 0.76;
+      dist = fly * 1.12;
     }
-    else if (ph === "lost") { target = P(B.cx, B.cy); dist = fly * 0.85; }
+    else if (ph === "lost") { target = P(B.cx, B.cy - H * 0.14); dist = fly * 1.08; }
     else if (ph === "jump") dist = fly * 1.05;
     else if (ph === "won") { target = P(B.cx, B.cy - H * 0.3); dist = fly; }
     // A short push-in for big moments (never during a tell).
@@ -777,6 +815,7 @@ export class GameView {
       c.position.x += (Math.random() - 0.5) * a * 1.2;
       c.position.z += (Math.random() - 0.5) * a * 1.2;
     }
+    c.up.set(Math.sin(this.roll), Math.cos(this.roll), 0);
     c.lookAt(tg);
     // The key light's shadow box follows what the camera sees of the ship.
     this.key.target.position.set(0, 0, 0);

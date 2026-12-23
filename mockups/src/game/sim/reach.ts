@@ -8,6 +8,9 @@ import type { GameState, Thing, Vec } from "./types.ts";
 
 const angDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 
+/** How far a gun shoots, x (waves.ts gunSpec has the rest). */
+const RANGE = (t: Thing["trait"]) => (t === "long" ? 1.25 : t === "scatter" ? 0.72 : 1);
+
 /** A gun's muzzle (WORLD FRAME). */
 export function gunMuzzle(s: GameState, g: Thing): Vec {
   return toWorld(s, g.x + Math.cos(g.facing) * TILE * 0.5, g.y + Math.sin(g.facing) * TILE * 0.5);
@@ -22,7 +25,7 @@ export function gunMuzzle(s: GameState, g: Thing): Vec {
  */
 export function gunArc(facing: number, trait: Thing["trait"] = null, at?: { tx: number; ty: number }): { from: number; to: number; range: number } {
   const w = at ? gunSwing(at.tx, at.ty, facing) : { lo: T.gunSwing, hi: T.gunSwing };
-  return { from: facing - w.lo, to: facing + w.hi, range: T.shotSpeed * T.shotLife * (trait === "long" ? 1.25 : 1) };
+  return { from: facing - w.lo, to: facing + w.hi, range: T.shotSpeed * T.shotLife * RANGE(trait) };
 }
 
 /** How far a gun on this wall tile can swing each way (rad): its shots may clip a corner of the
@@ -59,7 +62,7 @@ export function gunCanAim(g: Thing, a: number) {
 /** Could this gun hit something at a WORLD point (in its swing, and in range)? */
 export function gunReaches(s: GameState, gun: Thing, worldX: number, worldY: number): boolean {
   const m = gunMuzzle(s, gun), dx = worldX - m.x, dy = worldY - m.y;
-  return Math.hypot(dx, dy) <= T.shotSpeed * T.shotLife * (gun.trait === "long" ? 1.25 : 1) * 0.95 && gunCanAim(gun, Math.atan2(dy, dx));
+  return Math.hypot(dx, dy) <= T.shotSpeed * T.shotLife * RANGE(gun.trait) * 0.95 && gunCanAim(gun, Math.atan2(dy, dx));
 }
 /** Could any gun aboard (manned or not)? */
 export const anyGunReaches = (s: GameState, worldX: number, worldY: number) => s.things.some((t) => t.kind === "gun" && gunReaches(s, t, worldX, worldY));

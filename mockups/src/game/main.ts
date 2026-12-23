@@ -32,7 +32,7 @@ import type { SkipTarget, Team } from "./bots.ts";
 import { Gamepads } from "./net/gamepads.ts";
 import { Host } from "./net/host.ts";
 import { addCrew, newGame, setControl, startRun, step } from "./sim/index.ts";
-import { end } from "./sim/flow.ts";
+import { end, jump } from "./sim/flow.ts";
 import { attachModule, suggestAttach } from "./sim/hull.ts";
 import { T } from "./sim/tuning.ts";
 import { NO_INPUT } from "./sim/types.ts";
@@ -162,6 +162,7 @@ function sayOf(crew: number): string {
   if (screen) return "Hold to skip";
   if (s.phase === "won" || s.phase === "lost") return "Hold to fly again";
   if (s.phase === "fork") return "Pull toward a lane";
+  if (s.phase === "twist") return "Lean toward a card";
   const near = s.boxes.filter((b) => b.carriedBy === null).sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0];
   return actionWords(c.action, { item: c.carrying, price: c.action === "buy" ? near?.price : undefined, grab: !!s.moth?.grab });
 }
@@ -342,6 +343,12 @@ function jumpTo(at: string) {
     skipTo(s, "break", seed);
     for (let i = 0; i < 60 * 120 && s.phase === "build"; i++) { for (const c of s.crew) if (s.build) s.build.ready[c.id] = true; tick(); }
     play(2);
+  } else if (at === "twist") {
+    skipTo(s, "system2", seed);
+    addRooms(params.get("rooms") ?? "");
+    s.jump.gauge = s.jump.target; s.log.stopsCleared = 1;
+    jump(s, false);
+    play(3.5);
   } else if (at === "won") {
     skipTo(s, "moth", seed);
     play(2);
