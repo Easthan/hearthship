@@ -44,7 +44,7 @@ export function updateHeat(s: GameState) {
     t.heat = h;
     t.hot = h >= 0.5;
     if (t.hot && !t.shorted) hot++; // (a short counts as its problem)
-    const tended = t.user !== null || s.crew.some((c) => !c.station && nearThing(c, t) && (c.working || c.job?.id === t.id));
+    const tended = t.user !== null || t.arm !== null || s.crew.some((c) => !c.station && nearThing(c, t) && (c.working || c.job?.id === t.id));
     t.needsYou = t.hot && !tended;
   }
   s.director.hotNow = hot + s.damage.length;

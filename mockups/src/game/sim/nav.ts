@@ -3,7 +3,7 @@
 // stick direction. The layout changes only when things are placed, so fields are cached by the
 // floor plan (grid.HULL_KEY), the layout (`state.blocked`) and goal tile, outside the state (pure geometry: safe for determinism).
 
-import { GRID_H, GRID_W, HULL_KEY, TILE, idx, inGrid, isFloor, stepWall, tileAt, tileCenter, tileKind, walkable } from "./grid.ts";
+import { GRID_H, GRID_W, HULL_KEY, TILE, idx, inGrid, isFloor, tileAt, tileCenter, tileKind, walkable } from "./grid.ts";
 import type { GameState } from "./types.ts";
 
 const fields = new Map<string, Int32Array>();
@@ -27,7 +27,7 @@ function field(s: GameState, gx: number, gy: number): Int32Array {
     f![idx(tx, ty)] = d; (buckets[d] ??= []).push(idx(tx, ty));
   };
   if (open(s.blocked, gx, gy)) seed(gx, gy, 0);
-  else for (const [dx, dy, c] of NB) if (!stepWall(gx, gy, dx, dy)) seed(gx + dx, gy + dy, c - 10);
+  else for (const [dx, dy, c] of NB) seed(gx + dx, gy + dy, c - 10);
   for (let d = 0; d < buckets.length; d++) {
     const b = buckets[d];
     if (!b) continue;
@@ -38,7 +38,6 @@ function field(s: GameState, gx: number, gy: number): Int32Array {
         const ni = i + di, nj = j + dj;
         if (!open(s.blocked, ni, nj)) continue;
         if (di && dj && (!open(s.blocked, ni, j) || !open(s.blocked, i, nj))) continue;
-        if (stepWall(i, j, di, dj)) continue;
         const nd = d + cost, n = idx(ni, nj);
         if (nd < f[n]) { f[n] = nd; (buckets[nd] ??= []).push(n); }
       }
@@ -87,7 +86,6 @@ export function navStep(s: GameState, x: number, y: number, gx: number, gy: numb
       const ni = ci + di, nj = cj + dj;
       if (!inGrid(ni, nj)) continue;
       if (di && dj && (!open(s.blocked, ni, cj) || !open(s.blocked, ci, nj))) continue;
-      if (stepWall(ci, cj, di, dj)) continue;
       const v = f[idx(ni, nj)];
       if (v < bv) { bv = v; best = idx(ni, nj); }
     }

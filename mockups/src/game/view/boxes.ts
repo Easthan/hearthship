@@ -12,7 +12,7 @@ import { MISC, SHOP_ICONS } from "../ui/icons.ts";
 import { P, damp, picture, svgTexture } from "./common";
 import { wordSprite, type Fx } from "./fx";
 import { FLOOR_Y, WALL_H } from "./ship";
-import { thingModel } from "./things";
+import { previewModel, thingModel } from "./things";
 
 const CARD = 0xc8924f, CARD_D = 0x9a6a38, TAPE = 0xe8d4a8, RIBBON = 0xff6f9a, GOLD = 0xffc83a;
 
@@ -34,7 +34,7 @@ export function boxModel(item: Box["item"], part: PartId | null, look = 0, trait
   } else if (item === "module") {
     show.add(moduleModel(module ?? "deck", look));
   } else {
-    const m = thingModel(item, part, look, trait).root;
+    const m = previewModel(item, part, look, trait);
     // Shrink it to fit over the box (wall things are wide; parts already small).
     const k = item === "part" ? 0.55 : item === "lamp" ? 0.42 : item === "gun" || item === "hatch" ? 0.48 : 0.55;
     m.scale.setScalar(k);

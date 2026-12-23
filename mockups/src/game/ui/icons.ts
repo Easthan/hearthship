@@ -572,7 +572,10 @@ export const SYSTEM_ICONS: Record<"calm" | "pirate" | "nebula" | "port" | "boss"
 };
 
 /** What's in a box (the delivery pad, the HUD): one pictogram per placeable thing. */
-export const THING_ICONS: Record<"gun" | "hatch" | "crank" | "ammo" | "snacks" | "patches" | "socket" | "lamp" | "bunk", string> = {
+export const THING_ICONS: Record<"gun" | "hatch" | "crank" | "ammo" | "snacks" | "patches" | "socket" | "lamp" | "bunk" | "arm", string> = {
+  arm: ink(
+    `<rect x="-34" y="26" width="44" height="16" rx="6" fill="${METAL_D}"/>` + tube("M-12 26 L-22 -14", "#f0a63c", 14) + tube("M-22 -14 L18 -32", "#f0a63c", 12) +
+    `<circle cx="-22" cy="-14" r="9" fill="${METAL_D}"/><path d="M18 -32 L36 -26 M18 -32 L26 -14" stroke="${INK}" stroke-width="9" stroke-linecap="round"/><circle cx="18" cy="-32" r="8" fill="${METAL_D}"/>`),
   gun: ink(
     `<circle cx="-6" cy="10" r="24" fill="${STEEL}"/>` +
     tube("M2 2 L36 -32", METAL_D, 10) + `<circle cx="-6" cy="10" r="11" fill="${METAL_D}"/>` +
@@ -875,7 +878,7 @@ export const ACC_COLOR: Record<Accessory, string> = {
 
 /** A character's flat picture: head and shoulders in the spacesuit they made themselves, kept very
  *  simple (a round head, two dot eyes, one shape of hair, one idea for the helmet), the same as the 3D
- *  figure (view/person.ts). Robots get a pale helmet with a dark visor and two lit eyes. */
+ *  figure (view/person.ts). Robots get a grey helmet with a pale face plate and the same eyes as everyone. */
 export function portraitSvg(color: string, acc: Accessory, robot = false, head: Hair = "crop"): string {
   const L = HAIR_LOOK[head] ?? HAIR_LOOK.crop, H = L.hair, K = L.skin, A = ACC_COLOR[acc] ?? PAPER;
   const METAL = "#c9ccc6", CLOTH = "#efe6d2";
@@ -892,10 +895,10 @@ export function portraitSvg(color: string, acc: Accessory, robot = false, head: 
   const neck = acc === "scarf" ? scarf : seal;
   if (robot) {
     return svg(pack + p("M-8 0 H8 V24 H-8 Z", "#7d8794", 3) + suit + neck +
-      p("M-31 -20 C-31 -58 31 -58 31 -20 C31 2 18 10 0 10 C-18 10 -31 2 -31 -20 Z", "#dfe5ea", 4) +
+      p("M-31 -20 C-31 -58 31 -58 31 -20 C31 2 18 10 0 10 C-18 10 -31 2 -31 -20 Z", "#a9b2bd", 4) +
       p("M-28 -34 C-20 -56 20 -56 28 -34 C12 -41 -12 -41 -28 -34 Z", color, 3) +
-      p("M-26 -24 C-12 -30 12 -30 26 -24 C27 -10 20 -4 0 -4 C-20 -4 -27 -10 -26 -24 Z", "#1a1d24", 3) +
-      two((s) => `<ellipse cx="${s * 11}" cy="-16" rx="4.5" ry="7" fill="${GLOW}"/>`));
+      p("M-26 -24 C-12 -30 12 -30 26 -24 C27 -10 20 -4 0 -4 C-20 -4 -27 -10 -26 -24 Z", "#e9edf0", 3) +
+      two((s) => `<ellipse cx="${s * 11}" cy="-16" rx="3.8" ry="6" fill="${INK}"/>`));
   }
   // The head is a circle of 27 round (0, -18); the glass one of 41 round (0, -19).
   const cap = p("M-28 -16 C-31 -38 -17 -48 0 -48 C17 -48 31 -38 28 -16 C22 -29 12 -33 0 -33 C-12 -33 -22 -29 -28 -16 Z", H);

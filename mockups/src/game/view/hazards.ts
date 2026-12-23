@@ -18,7 +18,8 @@ import type { GameState, Hazard } from "../sim/types.ts";
 import { type BiomeLook, biomeLook, rng } from "./biomes";
 import type { Fx } from "./fx";
 import { rock } from "./rock";
-import { Keyed, P, additive, clamp } from "./common";
+import { SHIP_BOX } from "./ship";
+import { Keyed, P, additive, clamp, damp } from "./common";
 
 let tailTex: THREE.Texture | null = null;
 /** A soft streak: bright at v = 1 (the head end), fading along and across. */
@@ -216,6 +217,8 @@ class HazardMesh {
     b.scale.multiplyScalar(1.3);
     this.root.add(b);
   }
+  private hit: THREE.Mesh | null = null;
+  private hitK = 0;
   update(h: Hazard, s: GameState, t: number, dt: number) {
     this.h = h;
     this.born = Math.min(1, this.born + dt / 0.6);
@@ -235,6 +238,21 @@ class HazardMesh {
       const map = (this.streak.material as THREE.MeshBasicMaterial).map!;
       map.offset.y = -t * 1.5;
       if (Math.random() < dt * 40) this.embers.push({ x: h.x, y: h.y });
+    }
+    // About to hit us: a red ring on it (steer off, or shoot it).
+    const sp = s.ship.pos, v = s.ship.vel, dx = h.x - sp.x, dy = h.y - sp.y, rx = h.vx - v.x, ry = h.vy - v.y, rr = rx * rx + ry * ry || 1;
+    const when = -(dx * rx + dy * ry) / rr, miss = Math.hypot(dx + rx * when, dy + ry * when);
+    this.hitK = damp(this.hitK, when > 0 && when < 3.2 && miss < h.r + Math.min(SHIP_BOX.w, SHIP_BOX.h) * 0.5 ? 1 : 0, 8, dt);
+    if (this.hitK > 0.02 && !this.hit) {
+      this.hit = onLayer1(new THREE.Mesh(new THREE.RingGeometry(1, 1.14, 40), new THREE.MeshBasicMaterial({ color: 0xff4a3a, transparent: true, opacity: 0, depthWrite: false })));
+      this.hit.rotation.x = -Math.PI / 2;
+      this.hit.position.y = 0.6;
+      this.root.add(this.hit);
+    }
+    if (this.hit) {
+      this.hit.visible = this.hitK > 0.02;
+      (this.hit.material as THREE.MeshBasicMaterial).opacity = this.hitK * (0.75 + Math.sin(t * 9) * 0.25);
+      this.hit.scale.setScalar((Math.max(h.r, 34) / 50) * (1.35 + (1 - this.hitK) * 0.6) / Math.max(0.2, this.root.scale.x));
     }
     if (h.kind !== "debris") this.body.rotateOnAxis(this.spinAxis, dt * 0.3 * (h.spin || 0.5));
     else this.body.rotation.y += dt * 0.1 * h.spin;

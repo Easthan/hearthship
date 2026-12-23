@@ -207,12 +207,14 @@ const NOTES = `
   Moth only hold where a gun aboard can reach. "Raiders out of every gun's reach" counts every
   second of a chase, including flying in from off the screen, which is nearly all of it: once
   settled they were out of reach for about 1% of the time.
-- **Catching up.** Trouble starts gentler and ends harder than before (T.danger, 0.7 to 1.3), a
+- **Catching up.** Trouble starts gentler and ends harder than before (T.danger, 0.7 to 1.7), a
   battered crew gets more mended at a break, and hits land at half once the hull is under 45%
   (T.mercy). That helps weaker crews most; T.dangerCrew is what balances the crew sizes.
-- **Who it's tuned for.** Weaker (Easy) crews win a bit over a third of runs at every size, since
+- **Who it's tuned for.** Weaker (Easy) crews win about two thirds to four fifths of runs, since
   first-time players are nearer those than the Normal bots, who never forget a job. That leaves
-  Normal above its 55-75% target on purpose, until real playtests say otherwise.
+  Normal well above its 55-75% target on purpose, until real playtests say otherwise. Fixing things
+  mends the hull a little (T.fixMend), which lifts weaker crews most; the late stretches and the
+  Moth hit harder to make up for it, so most losses now come in stretches 6 and 7.
 - **Job sizes are set against bots**, who catch far more than people will (a crew of eight reels in
   about 200 pieces a stretch). "salvage" and "catch" are the first to check with real players:
   T.missionNeed.
@@ -256,8 +258,8 @@ const NOTES = `
   table). System 1 is calm: no field reaches the ship and nothing fires in its first minute
   (gentle fields only after that, thinner); a few systems still take one hit there (an ore rock
   bumped into, or a slow piece).
-- **Cargo rides a rail (§3).** Caught ore, salvage and loot hook onto an overhead rail inside the
-  hatch and ride to the Core by themselves (\`Cargo.ride\`, \`fromX..toY\`), dropping in for
+- **Cargo carries itself (§3).** Caught ore, salvage and loot glide from the hatch to the Core
+  by themselves (\`Cargo.ride\`, \`fromX..toY\`), dropping in for
   Delivery power and fuel. Nothing lies on the floor and nobody hauls. Busy is now measured
   without hauling: catching at hatches, guns, the helm, repairs, shells and snacks. Big crews got
   a little more outside work to stay at 80%+: a fourth hatch from 5 crew, a fourth gun at 8,
@@ -450,7 +452,7 @@ export function report(results: RunResult[], runs: number, seconds: number): str
   L.push(``, `Boss: reached in ${bosses.length} runs, beaten in ${bosses.filter((r) => r.won).length}; on a loss she had ${pct(mean(bosses.filter((r) => !r.won).map((r) => r.bossHpLeft ?? 1)))} HP left on average.`, ``);
 
   // Building.
-  const thingKinds: ThingKind[] = ["gun", "hatch", "crank", "ammo", "snacks", "patches", "socket", "lamp", "bunk", "part"];
+  const thingKinds: ThingKind[] = ["gun", "hatch", "crank", "ammo", "snacks", "patches", "socket", "lamp", "bunk", "arm", "part"];
   L.push(`## Build breaks and the ship at the end`, ``,
     `Build break length (bots ready up quickly), things placed and boxes bought per run, and how many of each thing the ship had at the end.`, ``,
     `| Crew | Break, median s | Placed / run | Bought / run | ${thingKinds.join(" | ")} |`, `|---|---|---|---|${thingKinds.map(() => "---").join("|")}|`);

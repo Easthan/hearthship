@@ -8,7 +8,8 @@ import { hatchPoint } from "../sim/ferry.ts";
 import { SINK, WORLD_SINK } from "./journey";
 import { T } from "../sim/tuning.ts";
 import type { Enemy, Flotsam, GameState, Shot } from "../sim/types.ts";
-import { Keyed, P, additive, damp, rnd } from "./common";
+import { clamp, Keyed, P, additive, damp, rnd } from "./common";
+import { SHIP_BOX } from "./ship";
 
 // ------------------------------------------------------------------ raider
 
@@ -213,7 +214,9 @@ class FlotsamMesh {
     this.ring.rotation.x = -Math.PI / 2;
     this.root.add(this.ring);
   }
-  update(f: Flotsam, t: number) {
+  /** `far`: how far off the ship it is (px). The picture only holds what's near enough to think about
+   *  catching: the rest fades in as the ship gets there. */
+  update(f: Flotsam, t: number, far: number) {
     this.root.position.copy(P(f.x, f.y, 0.3 + Math.sin(t * 1.2 + this.ph) * 0.08));
     this.body.rotation.set(t * f.spin * 0.6 + this.ph, t * f.spin + this.ph, 0);
     // A glint every so often (scrap catches the light).
@@ -227,7 +230,9 @@ class FlotsamMesh {
     const fade = f.life < 1.5 ? Math.max(0.05, f.life / 1.5) : 1;
     // Declutter: pieces out of reach stay small and quiet; in reach (or on a line) they swell.
     this.near = damp(this.near, f.inReach || f.reel >= 0 ? 1 : 0, 4, 1 / 60);
-    this.root.scale.setScalar((0.95 + this.near * 0.55) * fade);
+    const here = this.near > 0.1 ? 1 : clamp((520 - far) / 140);
+    this.root.visible = here > 0.02;
+    this.root.scale.setScalar((1.05 + this.near * 0.45) * fade * Math.max(0.01, here));
   }
   private near = 0;
 }
@@ -300,7 +305,7 @@ export class OutsideView {
     this.shotsById = new Map(s.shots.map((x) => [x.id, x]));
     this.shots.sync(s.shots.map((x) => x.id), (v, id) => v.update(this.shotsById.get(id)!));
     this.flotById = new Map(s.flotsam.map((x) => [x.id, x]));
-    this.flotsam.sync(s.flotsam.map((x) => x.id), (v, id) => v.update(this.flotById.get(id)!, t));
+    this.flotsam.sync(s.flotsam.map((x) => x.id), (v, id) => { const f = this.flotById.get(id)!; v.update(f, t, Math.hypot(f.x - s.ship.pos.x, f.y - s.ship.pos.y) - Math.max(SHIP_BOX.w, SHIP_BOX.h) * 0.5); });
     // Grapple lines: from the hatch's outside (lifted to the deck) to each piece being reeled in.
     const reeled = s.phase === "system" ? s.flotsam.filter((f) => f.reel >= 0 && s.things.some((h) => h.id === f.reel)) : [];
     this.grapples.sync(reeled.map((f) => f.id), (v, id) => {

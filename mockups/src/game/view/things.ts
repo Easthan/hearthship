@@ -201,14 +201,8 @@ export function thingModel(kind: ThingKind, part: PartId | null = null, look = 0
       halo.position.y = 0.62;
       add(halo);
       bits.halo = halo;
-      // The 3x3 it boosts: a faint cyan square on the floor.
-      const area = new THREE.Mesh(new THREE.RingGeometry(1.45, 1.6, 4, 1, Math.PI / 4), new THREE.MeshBasicMaterial({ color: 0x86f4ff, transparent: true, opacity: 0.25, depthWrite: false, blending: THREE.AdditiveBlending }));
-      area.rotation.x = -Math.PI / 2;
-      area.position.y = 0.015;
-      onLayer1(area);
-      add(area);
-      bits.area = area;
-      mats.area = area.material as THREE.Material;
+      // What it boosts: the squares all round it.
+      bits.area = add(reachSquare(0x86f4ff));
       break;
     }
     case "lamp": {
@@ -235,6 +229,37 @@ export function thingModel(kind: ThingKind, part: PartId | null = null, look = 0
       add(bl);
       break;
     }
+    case "arm": {
+      // A helper arm: a round foot, a shoulder that turns, two links and a three-fingered hand. It
+      // reaches for whatever it's working on (poseArm).
+      const paint = toon(0xf0a63c), joint = toon(PAL.metalDark);
+      add(mesh(cyl(0.34, 0.4, 0.16, 24), joint, 0, 0.08, 0));
+      add(mesh(cyl(0.25, 0.3, 0.26, 24), paint, 0, 0.28, 0));
+      add(mesh(new THREE.SphereGeometry(0.17, 18, 12), joint, 0, ARM_SHOULDER, 0));
+      for (const [name, r] of [["upper", 0.1], ["fore", 0.08]] as const) {
+        const link = new THREE.Group();
+        link.add(mesh(new THREE.CapsuleGeometry(r, ARM_LINK - r, 6, 14), paint, 0, ARM_LINK / 2, 0));
+        bits[name] = add(link);
+      }
+      bits.elbow = add(mesh(new THREE.SphereGeometry(0.135, 18, 12), joint));
+      const hand = new THREE.Group();
+      hand.add(mesh(new THREE.SphereGeometry(0.11, 16, 10), joint));
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2, f = mesh(new THREE.CapsuleGeometry(0.04, 0.16, 4, 8), joint, Math.cos(a) * 0.1, -0.13, Math.sin(a) * 0.1);
+        f.rotation.set(-Math.sin(a) * 0.35, 0, Math.cos(a) * 0.35);
+        hand.add(f);
+      }
+      bits.hand = add(hand);
+      const lamp = new THREE.MeshBasicMaterial({ color: 0x3a3428 });
+      mats.lamp = lamp;
+      const eye = mesh(cyl(0.255, 0.255, 0.06, 24), lamp, 0, 0.34, 0);
+      eye.castShadow = false;
+      add(eye);
+      poseArm(bits, 0.35, 0.95, 0.5);
+      // What it can reach: the squares all round it.
+      bits.area = add(reachSquare(0xf0a63c));
+      break;
+    }
     case "part": {
       const m = partModel(part ?? "sparkPlug");
       const base = PART_SCALE * (part && PARTS[part].rarity === "legendary" ? 1.15 : 1);
@@ -255,9 +280,33 @@ export function thingModel(kind: ThingKind, part: PartId | null = null, look = 0
   return { root, bits, mats };
 }
 
+/** The 3x3 squares round a thing, as one outline on the floor (shown while the crew are building). */
+function reachSquare(color: number) {
+  const m = onLayer1(new THREE.Mesh(new THREE.RingGeometry(2.42, 2.54, 4, 1, Math.PI / 4), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.7, depthWrite: false })));
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = 0.015;
+  return m;
+}
+
+const ARM_SHOULDER = 0.5, ARM_LINK = 0.92;
+const UP = new THREE.Vector3(0, 1, 0), DIR = new THREE.Vector3();
+/** Put an arm's hand at (x, y, z) in its own frame: the elbow bends upward, both links the same length. */
+function poseArm(b: Record<string, THREE.Object3D>, x: number, y: number, z: number) {
+  const flat = Math.hypot(x, z) || 1e-3, dy = y - ARM_SHOULDER, max = ARM_LINK * 1.98, d = Math.min(max, Math.hypot(flat, dy)), k = d / Math.hypot(flat, dy);
+  const hx = x * k, hy = ARM_SHOULDER + dy * k, hz = z * k, h = Math.sqrt(Math.max(0, ARM_LINK ** 2 - (d / 2) ** 2));
+  // The elbow: out from the middle of the reach, square to it, on the upper side.
+  const a = Math.atan2(dy, flat), ef = (Math.cos(a) * d) / 2 - Math.sin(a) * h, ey = ARM_SHOULDER + (Math.sin(a) * d) / 2 + Math.cos(a) * h;
+  const ex = (x / flat) * ef, ez = (z / flat) * ef;
+  b.upper.position.set(0, ARM_SHOULDER, 0);
+  b.upper.quaternion.setFromUnitVectors(UP, DIR.set(ex, ey - ARM_SHOULDER, ez).normalize());
+  b.elbow.position.set(ex, ey, ez);
+  b.fore.position.copy(b.elbow.position);
+  b.fore.quaternion.setFromUnitVectors(UP, DIR.set(hx - ex, hy - ey, hz - ez).normalize());
+  b.hand.position.set(hx, hy, hz);
+}
+
 /**
- * Each thing's own look (its `look` seed) and trait, built from parts: a paint band in one of a few
- * colours, a little extra bit or two; a QUICK gun gets twin barrels and red stripes, a LONG gun a
+ * What sets one gun or crank apart from another: a gun's paint band; a QUICK gun gets twin barrels and red stripes, a LONG gun a
  * long barrel with a scope, a SMOOTH crank a gold flywheel with a blue bearing glow.
  */
 function vary(kind: ThingKind, root: THREE.Group, bits: Record<string, THREE.Object3D>, look: number, trait: ThingTrait | null) {
@@ -282,9 +331,6 @@ function vary(kind: ThingKind, root: THREE.Group, bits: Record<string, THREE.Obj
         lens.position.set(0, 0.3, 0.56);
         yaw.add(lens);
         const fl = bits.flash; if (fl) fl.position.z = 1.7;
-      } else if (r() < 0.5) {
-        // A little armour shield in front of the dome.
-        yaw.add(mesh(new THREE.BoxGeometry(0.5, 0.22, 0.05), toon(paint), 0, 0.1, 0.32));
       }
     }
   } else if (kind === "crank") {
@@ -293,20 +339,15 @@ function vary(kind: ThingKind, root: THREE.Group, bits: Record<string, THREE.Obj
       fly.rotation.x = Math.PI / 2;
       root.add(fly);
       const g = glow(0x86c8ff, 1.2, 0.6); g.position.y = 0.5; root.add(g);
-    } else root.add(mesh(new THREE.CylinderGeometry(0.34, 0.36, 0.05, 18), toon(paint), 0, 0.03, 0));
-  } else if (kind !== "part" && kind !== "core" && kind !== "lever" && kind !== "helm") {
-    // A paint band at its foot, sometimes a small antenna or a sticker-dot.
-    root.add(mesh(new THREE.CylinderGeometry(0.4, 0.42, 0.03, 18), toon(paint), 0, 0.015, 0));
-    if (r() < 0.35) {
-      root.add(mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.5, 6), toon(PAL.metal), 0.25, 0.5, -0.1));
-      const tip = glow(paint, 0.4, 0.8); tip.position.set(0.25, 0.76, -0.1); root.add(tip);
     }
   }
 }
 
 /** The model for a box's contents (a small preview of what's inside). */
 export function previewModel(kind: ThingKind, part: PartId | null, look = 0, trait: ThingTrait | null = null) {
-  return thingModel(kind, part, look, trait).root;
+  const m = thingModel(kind, part, look, trait);
+  if (m.bits.area) m.bits.area.visible = false; // (what it reaches shows where it would go)
+  return m.root;
 }
 
 // ------------------------------------------------------------------ one placed thing
@@ -322,6 +363,8 @@ class ThingView {
   lit = 0;
   partPop = 0;
   gunYaw = 0;
+  /** An arm's hand (its own frame, m). */
+  reach = { x: 0.35, y: 0.95, z: 0.5 };
   constructor(public t: Thing, fresh: boolean) {
     this.model = thingModel(t.kind, t.part, t.look ?? 0, t.trait ?? null);
     this.root.add(this.model.root);
@@ -460,6 +503,8 @@ export class ThingsView {
       v.model.root.position.y = Math.sin(k * Math.PI) * 0.35;
     } else { v.model.root.scale.setScalar(1); v.model.root.position.y = 0; }
 
+    if (b.area) b.area.visible = s.phase === "build" && s.crew.some((c) => c.carryBox !== null);
+
     // The "needs you" ring on the floor where you'd stand, and a little bob.
     const need = th.needsYou && s.phase === "system";
     v.ring.position.copy(P(th.ax, th.ay, FLOOR_Y + 0.02));
@@ -468,7 +513,21 @@ export class ThingsView {
     if (th.shorted) v.model.root.rotation.z = Math.sin(t * 40) * 0.02;
     else if (th.kind !== "gun" && th.kind !== "hatch") v.model.root.rotation.z = 0;
 
+    const busy = th.user !== null || th.arm !== null;
     switch (th.kind) {
+      case "arm": {
+        const at = th.works === null ? undefined : s.things.find((x) => x.id === th.works);
+        // Loading a gun, it swings between the shells and the gun; anything else, it works away at it.
+        const shells = at?.kind === "gun" && th.load > 0 ? s.things.find((x) => x.kind === "ammo" && Math.max(Math.abs(x.tx - th.tx), Math.abs(x.ty - th.ty)) === 1) : undefined;
+        const to = shells && th.load < 0.5 ? shells : at, w = Math.sin(t * 9 + th.id);
+        const want = to ? { x: (to.x - th.x) / 50, y: 0.95 + w * 0.07, z: (to.y - th.y) / 50 } : { x: Math.sin(t * 0.7 + th.id) * 0.4, y: th.shorted ? 0.35 : 1.0 + Math.sin(t * 1.3) * 0.04, z: 0.62 };
+        const p = v.reach;
+        p.x = damp(p.x, want.x, 9, dt); p.y = damp(p.y, want.y, 9, dt); p.z = damp(p.z, want.z, 9, dt);
+        poseArm(b, p.x, p.y, p.z);
+        if (at) b.hand.rotation.y += dt * (at.kind === "crank" ? 9 : 2);
+        (m.lamp as THREE.MeshBasicMaterial).color.setHex(th.shorted ? 0x3a3428 : at ? 0x8ff0a4 : 0xffe2a0);
+        break;
+      }
       case "gun": {
         const g = th.gun!;
         const d = Math.atan2(Math.sin(g.yaw - v.gunYaw), Math.cos(g.yaw - v.gunYaw));
@@ -482,18 +541,18 @@ export class ThingsView {
         break;
       }
       case "hatch": {
-        const open = clamp(th.user !== null ? 0.4 + th.progress * 0.6 : 0);
+        const open = clamp(busy ? 0.4 + th.progress * 0.6 : 0);
         b.door.position.x = damp(b.door.position.x, open * 0.5, 10, dt);
-        b.wheel.rotation.z += dt * (th.user !== null ? 6 : 0);
+        b.wheel.rotation.z += dt * (busy ? 6 : 0);
         const bm = (b.beam as THREE.Sprite).material as THREE.SpriteMaterial;
-        bm.opacity = damp(bm.opacity, th.user !== null ? 0.6 + Math.sin(t * 9) * 0.15 : 0, 8, dt);
+        bm.opacity = damp(bm.opacity, busy ? 0.6 + Math.sin(t * 9) * 0.15 : 0, 8, dt);
         const reach = T.catchReach * (th.powered ? T.hatchSocketReach : 1) / 50;
         b.beam.scale.setScalar(reach * 1.4);
         b.beam.position.z = reach * 0.45;
         break;
       }
       case "crank": {
-        if (th.user !== null) b.wheel.rotation.y += 9 * dt;
+        if (busy) b.wheel.rotation.y += (th.user !== null ? 9 : 5) * dt;
         b.needle.rotation.z = 1.2 - s.ship.needle * 2.4;
         break;
       }
@@ -501,7 +560,6 @@ export class ThingsView {
         const on = !th.dark && !th.shorted;
         (m.band as THREE.MeshBasicMaterial).color.setHex(on ? 0x86f4ff : 0x1f3a40);
         ((b.halo as THREE.Sprite).material as THREE.SpriteMaterial).opacity = on ? 0.5 + Math.sin(t * 2.4) * 0.12 : 0;
-        (m.area as THREE.MeshBasicMaterial).opacity = on ? 0.16 + Math.sin(t * 2) * 0.05 : 0;
         break;
       }
       case "lamp": {

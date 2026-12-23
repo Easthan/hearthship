@@ -556,7 +556,7 @@ class DerelictView {
     let tw = 0;
     if (!dead && sp.caught < sp.count) {
       for (const h of s.things) {
-        if (h.kind !== "hatch" || h.user === null) continue;
+        if (h.kind !== "hatch" || (h.user === null && h.arm === null)) continue;
         const p = hatchPoint(s, h);
         const d = Math.hypot(p.x - sp.x, p.y - sp.y);
         if (d > sp.r + T.salvageReach) continue;

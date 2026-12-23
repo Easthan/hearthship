@@ -5,12 +5,12 @@
 // - short: knocks a station out until someone holds the button on it.
 // Every repair makes Repair power. Positions are SHIP FRAME.
 
-import { CORE_TILE, GRID_H, GRID_W, NEIGHBORS4, TILE, tileAt, tileCenter, tileOpen, walkable, wallBetween } from "./grid.ts";
+import { CORE_TILE, GRID_H, GRID_W, NEIGHBORS4, TILE, tileAt, tileCenter, tileOpen, walkable } from "./grid.ts";
 import { refreshPowered } from "./build.ts";
 import { addBead } from "./power.ts";
 import { chance, pick, range } from "./rng.ts";
 import { T } from "./tuning.ts";
-import type { Damage, DamageKind, DamageSource, GameState, StationId, Thing, ThingKind, Vec } from "./types.ts";
+import type { Damage, DamageKind, DamageSource, GameState, StationId, Thing, ThingKind } from "./types.ts";
 
 /** Plain hull loss. Steady losses (fires, breaches) are `silent` (no hit event). */
 export function hurt(s: GameState, dmg: number, x: number, y: number, source: DamageSource,
@@ -63,7 +63,7 @@ export function hullHit(s: GameState, x: number, y: number, dmg: number, source:
 /** Room for another problem? (About one per player, never a pile-up.) */
 export const roomForProblem = (s: GameState) => s.damage.length < T.maxProblems(s.crew.length);
 
-const SHORTABLE: ThingKind[] = ["helm", "gun", "crank", "core", "hatch", "ammo", "snacks", "socket", "lamp"];
+const SHORTABLE: ThingKind[] = ["helm", "gun", "crank", "core", "hatch", "ammo", "snacks", "socket", "lamp", "arm"];
 /** v1 station ids for shorts (for the old view). */
 const STATION_OF: Partial<Record<ThingKind, StationId>> = { helm: "helm", gun: "gun", crank: "crank", core: "core", hatch: "hatch" };
 
@@ -83,7 +83,7 @@ function floorSpots(s: GameState): { x: number; y: number }[] {
  * Start a fire, breach or short near ship-frame (x, y). `spare`: a chore for idle hands (only at
  * a station nobody is using). Returns the new damage, or null if there's no room for one.
  */
-export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number, spare = false, from: Vec | null = null): Damage | null {
+export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number, spare = false): Damage | null {
   if (!roomForProblem(s)) return null;
   let px: number, py: number, thing: Thing | null = null;
   if (kind === "short") {
@@ -98,7 +98,7 @@ export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number
       // On the edge of its tile, facing the open tile it's used from.
       let bx = thing.x, by = thing.y, bd = Infinity;
       for (const [dx, dy] of NEIGHBORS4) {
-        if (!tileOpen(s, thing.tx + dx, thing.ty + dy) || wallBetween(thing.x, thing.y, tileCenter(thing.tx + dx, 0).x, tileCenter(0, thing.ty + dy).y)) continue;
+        if (!tileOpen(s, thing.tx + dx, thing.ty + dy)) continue;
         const c = tileCenter(thing.tx + dx, thing.ty + dy), d = Math.hypot(c.x - x, c.y - y);
         if (d < bd) { bd = d; bx = (thing.x + c.x) / 2; by = (thing.y + c.y) / 2; }
       }
@@ -107,8 +107,7 @@ export function spawnDamage(s: GameState, kind: DamageKind, x: number, y: number
     thing.shorted = true;
     if (thing.kind === "socket") refreshPowered(s);
   } else {
-    // (A fire that spreads stays in its room: walls stop it, an open doorway doesn't.)
-    const spots = floorSpots(s).filter((p) => !from || !wallBetween(from.x, from.y, p.x, p.y));
+    const spots = floorSpots(s);
     if (!spots.length) return null;
     spots.sort((a, b) => Math.hypot(a.x - x, a.y - y) - Math.hypot(b.x - x, b.y - y));
     const p = spots[Math.min(spots.length - 1, Math.floor(range(s, 0, Math.min(3, spots.length))))];
@@ -138,7 +137,7 @@ export function updateDamage(s: GameState, dt: number) {
         d.spreadIn = T.fireSpread;
         const drill = s.parts.includes("fireDrill") ? 1.5 : 1;
         if (roomForProblem(s) && chance(s, T.fireSpreadChance * drill)) {
-          const n = spawnDamage(s, "fire", d.x + range(s, -60, 60), d.y + range(s, -60, 60), false, d);
+          const n = spawnDamage(s, "fire", d.x + range(s, -60, 60), d.y + range(s, -60, 60));
           if (n) s.events.push({ type: "fireSpread", id: n.id, x: n.x, y: n.y });
         }
       }
@@ -167,6 +166,7 @@ export function finishRepair(s: GameState, d: Damage, by: number, plated = false
   }
   const v = (d.chore ? T.choreRepair : by < 0 ? T.value.repair / 2 : T.value.repair) * (plated ? 2 : 1);
   addBead(s, "repair", by, d.x, d.y, v);
+  if (!d.chore) s.ship.hull = Math.min(s.ship.maxHull, s.ship.hull + s.ship.maxHull * T.fixMend);
   if (d.kind === "fire") s.log.firesOut++;
   else if (d.kind === "breach") s.log.breachesWelded++;
   else s.log.shortsFixed++;

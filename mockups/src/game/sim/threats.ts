@@ -14,7 +14,7 @@ import { missionStep } from "./missions.ts";
 import { spawnPiece } from "./ferry.ts";
 import { finishPlace, hitRock, markActive } from "./places.ts";
 import { shootHazard } from "./hazards.ts";
-import { addBead } from "./power.ts";
+import { ARM, addBead } from "./power.ts";
 import { chance, pick, range } from "./rng.ts";
 import { T } from "./tuning.ts";
 import type { Enemy, EnemyKind, GameState, Place, StarSystem, Vec } from "./types.ts";
@@ -66,7 +66,7 @@ export function updateGuns(s: GameState, dt: number) {
     if (!gun) continue;
     gun.fired = false;
     gun.cooldown = Math.max(0, gun.cooldown - dt);
-    if (g.user === null || g.shorted) { gun.trigger = false; continue; }
+    if ((g.user === null && g.arm === null) || g.shorted) { gun.trigger = false; continue; }
     const from = gunMuzzle(s, g);
     // Aim assist: snap to the target nearest where the stick points (inside the arc).
     let want = gun.want, bestD = T.aimAssist;
@@ -81,12 +81,12 @@ export function updateGuns(s: GameState, dt: number) {
     const turn = T.gunTurn * dt;
     gun.yaw = g.facing + u + Math.max(-turn, Math.min(turn, wu - u));
     if (gun.trigger && gun.ammo > 0 && gun.cooldown <= 0) {
-      gun.cooldown = T.fireInterval * (g.trait === "quick" ? 0.8 : 1) / (g.powered ? T.socketFireRate : 1);
+      gun.cooldown = T.fireInterval * (g.trait === "quick" ? 0.8 : 1) / (g.powered ? T.socketFireRate : 1) / (g.user === null ? T.armSpeed : 1);
       gun.ammo--;
       gun.fired = true;
       const x = from.x + Math.cos(gun.yaw) * 20, y = from.y + Math.sin(gun.yaw) * 20;
       s.shots.push({ id: s.nextId++, from: "ship", x, y, vx: Math.cos(gun.yaw) * T.shotSpeed + s.ship.vel.x, vy: Math.sin(gun.yaw) * T.shotSpeed + s.ship.vel.y,
-        life: T.shotLife * (g.trait === "long" ? 1.25 : 1), damage: 1, closest: 999, by: g.user });
+        life: T.shotLife * (g.trait === "long" ? 1.25 : 1), damage: 1, closest: 999, by: g.user ?? ARM, gun: g.id });
       s.events.push({ type: "shot", x, y, angle: gun.yaw });
     }
   }
@@ -106,7 +106,7 @@ export function updateShots(s: GameState, dt: number) {
         sh.life = 0;
         const who = by();
         e.hp--; e.hurt = 0;
-        const g = s.things.find((t) => t.user === who && t.kind === "gun");
+        const g = s.things.find((t) => t.id === sh.gun);
         addBead(s, "hit", who, g?.ax ?? 880, g?.ay ?? 300);
         s.events.push({ type: "enemyHit", id: e.id, x: e.x, y: e.y });
         if (e.hp <= 0) killEnemy(s, e, who);
@@ -129,7 +129,7 @@ export function updateShots(s: GameState, dt: number) {
       if (sh.life > 0 && m?.here && Math.hypot(m.x - sh.x, m.y - sh.y) < MOTH_R) {
         sh.life = 0;
         const who = by();
-        const g = s.things.find((t) => t.user === who && t.kind === "gun");
+        const g = s.things.find((t) => t.id === sh.gun);
         addBead(s, "hit", who, g?.ax ?? 880, g?.ay ?? 300, T.value.hit * (m.eyesOpen > 0 ? 2 : 1));
         s.events.push({ type: "enemyHit", id: -1, x: sh.x, y: sh.y });
       }

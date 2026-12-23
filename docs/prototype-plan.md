@@ -215,7 +215,7 @@ Each helper adds a dated line here when it finishes a chunk.
   holds raiders' fire, meteors, patrols, strays, larvae and mines and thins fields; hits per crew
   member per minute now 0.7-1.6 in every condition, pirate/meteor systems lose ~14 hull like the
   rest, system 1 is calm (nothing in its first minute). At most one raider per two crew chases,
-  holding off 320 px from the hull, spread round it, never stacked. Cargo rides an overhead rail
+  holding off 320 px from the hull, spread round it, never stacked. (Until 22 Dec) Cargo rode an overhead rail
   to the Core (no floor crates, no hauling); busy re-measured honestly: 93% at 2, 80-88% at 4-8.
   Moving places swing round giants/planets/derelicts/whales and never overlap the hull
   (clearOfHull fixed for long hulls). Modules: engines at the stern on the spine, rooms in mirrored

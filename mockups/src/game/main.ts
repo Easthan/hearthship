@@ -21,6 +21,7 @@
 //        R ready, Q to step off a station) let someone at the PC play too.
 // Pads:  game controllers join like phones (net/gamepads.ts); the controller app joins through the
 //        dev server's /hs-ws bridge (vite.config.ts) and looks just like a phone here.
+import { giftFor } from "./sim/build.ts";
 import "@fontsource/im-fell-english-sc/400.css";
 import "@fontsource/fredoka/600.css";
 import * as THREE from "three";
@@ -32,7 +33,7 @@ import { Gamepads } from "./net/gamepads.ts";
 import { Host } from "./net/host.ts";
 import { addCrew, newGame, setControl, startRun, step } from "./sim/index.ts";
 import { end } from "./sim/flow.ts";
-import { attachModule } from "./sim/hull.ts";
+import { attachModule, suggestAttach } from "./sim/hull.ts";
 import { T } from "./sim/tuning.ts";
 import { NO_INPUT } from "./sim/types.ts";
 import type { SceneKind } from "./view/intro.ts";
@@ -92,9 +93,18 @@ function brainFor(id: number, level = botLevel) {
 }
 const dropBrain = (id: number) => { team.brains = team.brains.filter((b) => b.crew !== id); };
 
+/** What the last lost ship left for the next one (kept on this computer until a run ends). */
+const GIFT = "hearthship-gift";
+let gift = 0, kept = false;
+try { gift = Number(localStorage.getItem(GIFT)) || 0; } catch { /* no storage: just this page's */ }
+// (Pictures and reviews that start partway through always start clean.)
+const readGift = () => (new URLSearchParams(location.search).has("at") ? 0 : gift);
+function keepGift(n: number) { gift = n; try { localStorage.setItem(GIFT, String(n)); } catch { /* as above */ } }
+
 /** A fresh game. `specs` keeps the same crew (colors, people, bots) for "fly again". */
 function newRun(specs?: CrewSpec[]) {
-  s = newGame({ seed, crew: specs ?? [] });
+  s = newGame({ seed, crew: specs ?? [], gift: readGift() });
+  kept = false;
   team = makeTeam(s, seed, []);
   if (!specs) {
     robots.clear();
@@ -243,6 +253,7 @@ function tick() {
   if (s.phase === "lobby" && autoBots && !people.size && s.phaseTime > 2.5) startRun(s);
   if (s.phase === "won" || s.phase === "lost") {
     const holding = inputs.some((inp, i) => inp.btn && people.has(i) && s.crew[i].control === "human");
+    if (!kept) { kept = true; if (people.size && !new URLSearchParams(location.search).has("at")) keepGift(giftFor(s)); }
     againHold = holding && s.phaseTime > 3 ? againHold + T.dt : 0;
     if (againHold >= 1.5 || (autoBots && !people.size && s.phaseTime > 14)) flyAgain(); // bots alone fly again by themselves
   }
@@ -309,7 +320,7 @@ const SKIPS: Record<string, SkipTarget> = {
 /** `&rooms=gunBay,lounge,...`: bolt these on first (reviews of a grown ship). */
 function addRooms(list: string) {
   for (const k of list.split(",").filter(Boolean)) {
-    const a = s.hull.attach.find((x) => x.ok && (x.side === "stern") === (k === "engine"));
+    const a = suggestAttach(s, k as ModuleKind);
     if (a) attachModule(s, a.id, k as ModuleKind, seed + a.id * 7 + s.hull.modules.length, s.hull.modules.length % 3);
   }
 }

@@ -4,10 +4,10 @@
 // member's escape pod tumbles away while the Devourer's dark closes in. Then the logbook card.
 //
 // The halves are copies of the ship, each clipped at the power line (x = 880) with a clipping
-// plane that moves with it. The ink pass draws normals with one shared override material, so each
-// copied mesh also sets that plane on the override just for itself (onBeforeRender), and the
-// outlines follow the cut.
+// plane that moves with it. The ink pass draws normals with one shared override material, and one
+// material can only be cut one way, so each half wears its own normals for that pass (`inNormals`).
 import * as THREE from "three";
+import { inNormals } from "../../three/ink";
 import { mesh, toon } from "../../three/kit";
 import { SPOTS } from "./ship";
 
@@ -18,7 +18,7 @@ import type { Fx } from "./fx";
 /** Mark an object as moving on its own (crew, beads, parts...): it isn't copied into the halves. */
 export const NO_BREAK = "noBreak";
 
-interface Half { root: THREE.Group; plane: THREE.Plane; local: THREE.Plane; side: number; mats: THREE.Material[] }
+interface Half { root: THREE.Group; plane: THREE.Plane; local: THREE.Plane; side: number; mats: THREE.Material[]; swap: (on: boolean) => void }
 interface Pod { root: THREE.Group; vel: THREE.Vector3; spin: THREE.Vector3; delay: number; from: THREE.Vector3 }
 interface Flyer { obj: THREE.Object3D; home: THREE.Vector3; homeRot: THREE.Euler; homeScale: THREE.Vector3; at: number; dir: THREE.Vector3; spin: number }
 
@@ -44,7 +44,9 @@ export class BreakUp {
       for (const o of drop) o.parent?.remove(o);
       const local = new THREE.Plane(new THREE.Vector3(side, 0, 0), 0); // keeps its own side of the line
       const plane = local.clone();
-      const mats: THREE.Material[] = [];
+      const ink = new THREE.MeshNormalMaterial({ clippingPlanes: [plane] });
+      ink.allowOverride = false;
+      const mats: THREE.Material[] = [ink], skins: [THREE.Mesh, THREE.Material][] = [];
       copy.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.material) return;
@@ -52,14 +54,14 @@ export class BreakUp {
         mat.clippingPlanes = [plane];
         mats.push(mat);
         m.material = mat;
-        // The outline pass's override material clips with this half's plane too.
-        m.onBeforeRender = (_r, _s, _c, _g, material) => { if (material !== mat) material.clippingPlanes = [plane]; };
-        m.onAfterRender = (_r, _s, _c, _g, material) => { if (material !== mat) material.clippingPlanes = null; };
+        skins.push([m, mat]);
       });
       const root = new THREE.Group();
       root.add(copy);
       this.shipRoot.add(root);
-      this.halves.push({ root, plane, local, side, mats });
+      const swap = (on: boolean) => { for (const [m, mat] of skins) m.material = on ? ink : mat; };
+      inNormals.add(swap);
+      this.halves.push({ root, plane, local, side, mats, swap });
     }
     // Hide the real ship's meshes (its lights stay, so nothing recompiles).
     this.inner.traverse((o) => {
@@ -120,8 +122,8 @@ export class BreakUp {
     // The halves drift apart and roll, slowly.
     const k = smooth(clamp((t - 0.45) / 3.2));
     for (const h of this.halves) {
-      h.root.position.set(h.side * (0.25 + k * 3.4), -k * 1.4, k * 0.8);
-      h.root.rotation.set(k * 0.12, h.side * -k * 0.22, h.side * -k * 0.35);
+      h.root.position.set(h.side * (0.25 + k * 3.4), k * 2.4, k * 0.8); // (up, clear of the dark coming in underneath)
+      h.root.rotation.set(k * 0.12, h.side * -k * 0.22, h.side * -k * 0.22);
       h.root.updateMatrixWorld(true);
       h.plane.copy(h.local).applyMatrix4(h.root.matrixWorld);
     }
@@ -156,7 +158,7 @@ export class BreakUp {
   reset() {
     if (!this.active) return;
     this.active = false;
-    for (const h of this.halves) { h.root.parent?.remove(h.root); for (const m of h.mats) m.dispose(); }
+    for (const h of this.halves) { inNormals.delete(h.swap); h.root.parent?.remove(h.root); for (const m of h.mats) m.dispose(); }
     this.halves = [];
     for (const o of this.hidden) o.visible = true;
     this.hidden = [];

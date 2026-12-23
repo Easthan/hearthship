@@ -171,7 +171,7 @@ export class GameView {
   }
   private hatchTo(by: number) {
     return () => {
-      const h = this.lastState?.things.find((t) => t.kind === "hatch" && t.user === by) ?? this.lastState?.things.find((t) => t.kind === "hatch");
+      const h = this.lastState?.things.find((t) => t.kind === "hatch" && (by < 0 ? t.arm !== null : t.user === by)) ?? this.lastState?.things.find((t) => t.kind === "hatch");
       return h ? P(h.x, h.y, 0.9) : P(SPOTS.core.x, SPOTS.core.y, 1);
     };
   }
@@ -538,13 +538,8 @@ export class GameView {
     this.space.tint(this.journey.look.stars);
     this.space.paint(s.system && (s.phase === "system" || s.phase === "jump" || s.phase === "lost" || s.phase === "won") ? this.journey.look : null, s.system?.look);
 
-    const carryingWall = s.crew.some((c) => {
-      if (c.carryBox === null) return false;
-      const b = s.boxes.find((x) => x.id === c.carryBox);
-      return !!b && (b.item === "gun" || b.item === "hatch");
-    });
     this.gunCarry = damp(this.gunCarry, s.phase === "build" && s.crew.some((c) => c.carryBox !== null && s.boxes.find((b) => b.id === c.carryBox)?.item === "gun") ? 1 : 0, 3, dt);
-    this.ship.update(s, t, dt, carryingWall);
+    this.ship.update(s, t, dt);
     // The Hearth spits sparks in the colour of what it just ate; cold, it only smokes.
     for (const k of this.ship.ate) this.fx.burst({ x: X(SPOTS.core.x), y: 1.1, z: Z(SPOTS.core.y), n: 9, color: POWER_HEX[k], speed: 2.6, dir: [0, 1, 0], spread: 0.6, size: 0.2, life: 0.7, drag: 1.2 });
     if (s.phase === "system" && Math.random() < dt * (3.5 - 14 * (s.ship.heat ?? 0.7))) this.fx.smoke(P(SPOTS.core.x, SPOTS.core.y, 1));
@@ -584,12 +579,14 @@ export class GameView {
     // The wreck: the ship breaks along the power line, parts spin off, pods tumble away.
     if (s.phase === "lost") {
       if (!this.breakup.active) {
+        this.ship.cutEngines(true);
         this.breakup.start(this.things.movers(), this.crew.positions(s));
         this.power.group.visible = this.damage.group.visible = this.ferry.group.visible = this.boxes.group.visible = this.cargo.group.visible = false;
       }
       this.crew.podded = this.breakup.update(s.phaseTime, dt);
     } else if (this.breakup.active) {
       this.breakup.reset();
+      this.ship.cutEngines(false);
       this.crew.podded = 0;
       this.power.group.visible = this.damage.group.visible = this.ferry.group.visible = this.boxes.group.visible = this.cargo.group.visible = true;
     }
@@ -734,10 +731,10 @@ export class GameView {
       // The whole ship framed, refitting as it grows (a module bolts on: SHIP_BOX grows with it),
       // and any room ghost being held out at an attach point (a stern engine, a pair of side rooms).
       const F = this.ship.frame, fw = F.x1 - F.x0, fh = F.y1 - F.y0;
-      // (Clear of the recap card on the left.)
-      const card = s?.build?.recap && !s.boxes.some((b) => b.from === "pick") ? 1 : 0;
-      dist = Math.max(30, fh * 0.049, fw * (0.032 + (card || s?.boxes.some((b) => b.from === "pick") ? 0.006 : 0))) * (1 + this.gunCarry * 0.4);
-      target = P((F.x0 + F.x1) / 2 - card * dist * 3.6, (F.y0 + F.y1) / 2 - 8);
+      // (Clear of the card with the rooms on offer, on the right.)
+      const card = s?.boxes.some((b) => b.from === "pick") ? 1 : 0;
+      dist = Math.max(30, fh * 0.049, fw * (0.032 + card * 0.006)) * (1 + this.gunCarry * 0.4);
+      target = P((F.x0 + F.x1) / 2 + card * dist * 3.2, (F.y0 + F.y1) / 2 - 8);
     }
     else if (ph === "lobby") { target = P(B.cx, B.cy - H * 0.22); dist = clamp(H * 0.062, 36, 60); } // the dream planet above
     else if (ph === "fork") {
@@ -748,7 +745,7 @@ export class GameView {
     }
     else if (s.moth && (ph === "system" || ph === "won")) {
       target = P(B.cx + this.lead.x * 0.5 + this.mothLean.x, B.cy + this.lead.y * 0.5 + this.mothLean.y);
-      dist = fly * 0.68;
+      dist = fly * 0.76;
     }
     else if (ph === "lost") { target = P(B.cx, B.cy); dist = fly * 0.85; }
     else if (ph === "jump") dist = fly * 1.05;

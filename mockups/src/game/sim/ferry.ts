@@ -18,7 +18,7 @@ import { roomsOf } from "./hull.ts";
 import { missionStep } from "./missions.ts";
 import { navStep } from "./nav.ts";
 import { finishPlace, markActive } from "./places.ts";
-import { addBead, clutch } from "./power.ts";
+import { ARM, addBead, clutch } from "./power.ts";
 import { chance, int } from "./rng.ts";
 import { T } from "./tuning.ts";
 import type { Cargo, Flotsam, GameState, Passenger, Place, Thing, Vec } from "./types.ts";
@@ -125,6 +125,7 @@ export function updateCargo(s: GameState, dt: number) {
 
 /** The helm is holding the ship steady while someone works the hatch (a two-person moment). */
 function steadyHelm(s: GameState, by: number) {
+  if (by < 0) return -1; // (a helper arm)
   const helm = s.things.find((t) => t.kind === "helm");
   return helm && helm.user !== null && helm.user !== by && shipSpeed(s) < T.steadySpeed ? helm.user : -1;
 }
@@ -254,6 +255,7 @@ function catchPiece(s: GameState, f: Flotsam, by: number, h: Thing) {
   }
 }
 function steadyHelmAny(s: GameState, by: number) {
+  if (by < 0) return -1;
   const helm = s.things.find((t) => t.kind === "helm");
   return helm && helm.user !== null && helm.user !== by ? helm.user : -1;
 }
@@ -270,7 +272,8 @@ function board(s: GameState, pl: Place, h: Thing): Passenger {
   return p;
 }
 
-/** A free bunk, or else an open floor spot near the hatch nobody's using. */
+/** A free bunk, or else an open floor spot out of the way: away from the Hearth and from where people
+ *  work, and not far from the hatch. (Guests in the middle of the deck hid the crew.) */
 function seatFor(s: GameState, h: Thing): { x: number; y: number; bunk: number } {
   const taken = new Set(s.passengers.filter((p) => p.mode !== "gone").map((p) => p.bunk));
   const bunk = thingsOf(s, "bunk").find((b) => !taken.has(b.id));
@@ -281,8 +284,10 @@ function seatFor(s: GameState, h: Thing): { x: number; y: number; bunk: number }
   for (let ty = 0; ty < GRID_H; ty++) for (let tx = 0; tx < GRID_W; tx++) {
     if (!tileOpen(s, tx, ty) || tileKind(tx, ty) !== "floor" || access.has(idx(tx, ty))) continue;
     if (used.some((u) => u.tx === tx && u.ty === ty)) continue;
-    const c = tileCenter(tx, ty), d = Math.hypot(c.x - h.ax, c.y - h.ay);
-    if (d > TILE * 0.9 && d < bd) { bd = d; best = c; }
+    const c = tileCenter(tx, ty), near = Math.hypot(c.x - h.ax, c.y - h.ay);
+    const busy = s.things.reduce((a, t) => a + Math.max(0, TILE * 2.5 - Math.hypot(c.x - t.ax, c.y - t.ay)), 0);
+    const d = near * 0.25 + busy;
+    if (near > TILE * 0.9 && d < bd) { bd = d; best = c; }
   }
   return { ...best, bunk: -1 };
 }
@@ -350,7 +355,7 @@ export function spawnPiece(s: GameState, kind: Flotsam["kind"], x: number, y: nu
  *  Loose junk turns up ahead of the ship now and then (more with more hatches). */
 export function updateFlotsam(s: GameState, dt: number) {
   // (Loose junk drifts across the route in streams now: conditions.ts.)
-  const hatches = thingsOf(s, "hatch").filter((h) => !h.shorted).map((h) => ({ h, p: hatchPoint(s, h), r: hatchReach(h), open: h.user !== null }));
+  const hatches = thingsOf(s, "hatch").filter((h) => !h.shorted).map((h) => ({ h, p: hatchPoint(s, h), r: hatchReach(h), open: h.user !== null || h.arm !== null }));
   const bumped: [Flotsam, Thing][] = [];
   for (const f of s.flotsam) {
     // Loose pieces slow down a little (cloud pieces barely move).
@@ -393,7 +398,7 @@ export function updateFlotsam(s: GameState, dt: number) {
           // Bumped by the hull: with a hatch held open it rolls along to it and in (caught by
           // whoever holds the hatch); otherwise it's pushed aside (not carried along).
           const hn = hatches.filter((h) => h.open).sort((a, b) => Math.hypot(a.p.x - f.x, a.p.y - f.y) - Math.hypot(b.p.x - f.x, b.p.y - f.y))[0];
-          if (hn && hn.h.user !== null && Math.hypot(f.vx - s.ship.vel.x, f.vy - s.ship.vel.y) < T.catchSpeed * 2) bumped.push([f, hn.h]);
+          if (hn && Math.hypot(f.vx - s.ship.vel.x, f.vy - s.ship.vel.y) < T.catchSpeed * 2) bumped.push([f, hn.h]);
           else {
             const tx = -ny / l, ty = nx / l;
             const sgn = (f.vx - s.ship.vel.x) * tx + (f.vy - s.ship.vel.y) * ty >= 0 ? 1 : -1;
@@ -408,7 +413,7 @@ export function updateFlotsam(s: GameState, dt: number) {
     f.life -= dt;
     f.seen = Math.hypot(f.x - s.ship.pos.x, f.y - s.ship.pos.y) <= s.ship.sight;
   }
-  for (const [f, h] of bumped) if (s.flotsam.includes(f)) { s.events.push({ type: "hatchOpened", by: h.user! }); catchPiece(s, f, h.user!, h); }
+  for (const [f, h] of bumped) if (s.flotsam.includes(f)) { s.events.push({ type: "hatchOpened", by: h.user ?? ARM }); catchPiece(s, f, h.user ?? ARM, h); }
   const sys = s.system;
   s.flotsam = s.flotsam.filter((f) => f.life > 0 && (!sys || (f.x * sys.front.nx + f.y * sys.front.ny >= sys.front.edge)));
 }

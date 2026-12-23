@@ -183,10 +183,10 @@ export const T = {
 
   // ---- eight stretches (map.ts, Ethan 18 Dec): the run's rise and its breathers
   /** Hazards' and raiders' hits take this x their hull, by stretch (a quiet one: dangerQuiet). */
-  danger: { 1: 0.7, 2: 0.7, 3: 0.78, 4: 0.9, 5: 1, 6: 1.12, 7: 1.22, 8: 1.45 } as Record<number, number>,
+  danger: { 1: 0.7, 2: 0.7, 3: 0.78, 4: 0.95, 5: 1.1, 6: 1.35, 7: 1.55, 8: 1.7 } as Record<number, number>,
   dangerQuiet: 0.6,
   /** ...and x this by crew size (a bigger crew flies a hotter lane; a pair has fewer to hit). */
-  dangerCrew: { 1: 1.9, 2: 2.6, 3: 2.25, 4: 1.95, 5: 1.55, 6: 1.25, 7: 1.35, 8: 1.45 } as Record<number, number>,
+  dangerCrew: { 1: 1.9, 2: 2.6, 3: 2.25, 4: 1.95, 5: 1.6, 6: 1.5, 7: 1.4, 8: 1.32 } as Record<number, number>,
   /** A quiet stretch: hazard fields this much further apart. */
   quietGap: 1.5,
   /** Extra scrap for a full jump out of a lane, by what it holds (trouble pays). */
@@ -293,7 +293,7 @@ export const T = {
   /** Bigger crews meet hazard fields more often (more guns to shoot them): the gap / this. */
   hazardCrew: (crew: number) => 1 + 0.18 * Math.max(0, crew - 2),
   /** Hull lost to a hazard hit (mines +1), so losses are spread, not all in the Moth's system (critic v4 §2). */
-  hazardHit: 1.5,
+  hazardHit: 1.3,
   /** Hazards alone never take the hull below this share of max (0: they can end a run). */
   hazardFloor: 0,
   /** Share of a field's pieces laid: a + b x crew (capped at 1). */
@@ -356,7 +356,7 @@ export const T = {
   raiderFire: 5.5,
   raiderAim: 1.5,
   raiderShotSpeed: 320,
-  raiderShotDamage: 1.5,
+  raiderShotDamage: 2,
   nearMiss: 46,
   closeShave: 16,
 
@@ -375,6 +375,12 @@ export const T = {
   // ---- trouble: gentle (redesign §3)
   /** Chance a hull hit that gets through makes one small thing to fix. */
   hitProblem: 0.45,
+  /** Fixing something (or a patched hole) mends this share of the whole hull: a crew that keeps up with
+   *  its repairs can climb back out of trouble. (Little chores don't count.) */
+  fixMend: 0.03,
+  /** What a lost ship leaves the next: scrap at least; a helper arm from this stretch, and both from that one. */
+  giftAt: [4, 7],
+  giftScrap: 6,
   fireBurn: 0.05, // hull per second per fire
   breachLeak: 0.06,
   fireSpread: 25,
@@ -438,7 +444,7 @@ export const T = {
   portOffers: 6,
   portRepair: 20,
   /** Prices are small whole numbers (the TV shows one nut per scrap: no sums for kids). */
-  price: { helm: 0, core: 0, lever: 0, gun: 6, hatch: 5, crank: 3, ammo: 3, snacks: 3, patches: 3, socket: 5, lamp: 3, bunk: 2, part: 0, module: 8 } as Record<ThingKind, number>,
+  price: { helm: 0, core: 0, lever: 0, gun: 6, hatch: 5, crank: 3, ammo: 3, snacks: 3, patches: 3, socket: 5, lamp: 3, bunk: 2, arm: 6, part: 0, module: 8 } as Record<ThingKind, number>,
   partPrice: { common: 4, rare: 6, legendary: 9 } as Record<Rarity, number>,
   repairBoxPrice: 4,
   portRepairPrice: 6,
@@ -457,8 +463,18 @@ export const T = {
   /** A new gun or crank has a small trait this often ("quick"/"long" gun, "smooth" crank). */
   traitChance: 0.35,
   attachReach: 110,
-  /** At most this many engine blocks stacked at the stern. */
+  /** At most this many engine rooms. */
   maxEngines: 2,
+
+  // ---- helper arms (arms.ts)
+  /** How fast an arm works against a person (a socket beside it: full speed), and what its work is worth. */
+  armSpeed: 0.5,
+  armPower: 0.5,
+  /** Seconds (at full speed) to fetch shells or a snack, and how far (px) it can hand a snack over. */
+  armLoad: 1.6,
+  armServe: 170,
+  /** There's always one for sale from this stop on, until you have one. */
+  armFrom: 2,
 
   // ---- the goal (one at a time, picked by the rules: places.ts updateGoal)
   /** How much each place kind is worth heading for (before travel time). */
@@ -621,13 +637,13 @@ export const T = {
   mothSmallCrew: 0.55,
   mothBigCrew: 0.55,
   /** Her blows x this while the crew are past their trouble budget. */
-  mothSoft: 0.6,
+  mothSoft: 1,
   mothTell: 2,
   eyesWindow: 4,
-  gustDamage: 3,
-  lungeDamage: 4,
+  gustDamage: 5,
+  lungeDamage: 6,
   /** A grab she held on through. */
-  grabDamage: 4,
+  grabDamage: 6,
   /** Her blows' marks aboard (Moth.marks): at most this many, each gone after markFade s. */
   mothMarks: 8,
   markFade: 25,

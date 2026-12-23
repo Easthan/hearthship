@@ -1,16 +1,16 @@
 // Everything drawn flat over the 3D picture (DOM, in the 1920x1080 stage):
-// - in a system, only three readouts, no words or numbers: the Devourer's countdown dial (it only
-//   ever goes down), the jump gauge, and a slim journey bar up the left edge (the beacon at the
-//   top, the ship's marker, the Devourer's dark rising from the bottom). A small edge chevron
-//   points at the goal only while it's off screen (on screen it has a halo in the world), and at
-//   raiders and strays coming in;
+// - in a system: the Hearth and the hull, and a slim journey bar up the left edge (the gate at the
+//   top, the ship's marker, the dark rising from the bottom). A small edge chevron points at the
+//   goal only while it's off screen, and at raiders and strays coming in;
 // - in a build break: the scrap you have (nuts), the free picks left (gifts) and who's ready;
 // - the sector map at launch, the join corner between systems;
-// - the end cards (wreck / win, a short logbook).
+// - the end cards (won: what the crew did; lost: what broke us, a tip, and what we saved).
 // (The character select is select.ts.) Icons and pictures, not text.
 import * as THREE from "three";
 import type { Crew, GameState } from "../sim/types.ts";
 import { MISC, SETPIECE_ICONS, PLACE_ICONS, SYSTEM_ICONS, BUTTON_ICONS } from "../ui/icons.ts";
+import { giftFor } from "../sim/build.ts";
+import { GIFT_WORDS } from "../ui/words.ts";
 import { qrSvg } from "../ui/qr.ts";
 import { portraitOf } from "./cast.ts";
 import { clamp, hexStr } from "./common";
@@ -71,7 +71,6 @@ export interface HudCtx {
 export class Hud {
   el: HTMLDivElement;
   private plate: HTMLDivElement;
-  private ringEl: HTMLDivElement;
   private fill: HTMLDivElement;
   private hearthName: HTMLElement;
   private hullBar: HTMLDivElement;
@@ -101,7 +100,7 @@ export class Hud {
     mapStyles();
     const el = this.el = div("hud");
     el.innerHTML = `
-      <div class="plate"><div class="dark"><div class="timer"><i></i></div><b>The dark</b></div><div class="bars">
+      <div class="plate"><div class="bars">
         <div class="gauge"><b class="hearthname">Hearth</b><div class="track"><div class="fill"></div><div class="jump"></div></div></div>
         <div class="gauge"><b>Hull</b><div class="track hullbar"><div class="lost"></div><div class="left"></div></div></div></div></div>
       <div class="fade"></div><div class="markers"></div>
@@ -110,7 +109,7 @@ export class Hud {
       <div class="forkui"></div><div class="jflash"></div>`;
     parent.appendChild(el);
     const q = (s: string) => el.querySelector(s) as HTMLDivElement;
-    this.plate = q(".plate"); this.ringEl = q(".timer"); this.fill = q(".fill");
+    this.plate = q(".plate"); this.fill = q(".fill");
     this.hearthName = q(".hearthname"); this.hullBar = q(".hullbar"); this.hullLeft = q(".hullbar .left"); this.hullLost = q(".hullbar .lost");
     this.join = q(".join"); this.markers = q(".markers"); this.jflash = q(".jflash");
     this.build = q(".build"); this.jbar = q(".jbar"); this.map = q(".map"); this.end = q(".end"); this.fade = q(".fade"); this.forkUi = q(".forkui");
@@ -132,11 +131,6 @@ export class Hud {
     // ---- timer + gauge plate
     this.plate.classList.toggle("on", stop);
     if (stop) {
-      const d = s.devourer;
-      // The countdown: what's left of the Devourer's sweep of this system. It only goes down.
-      const frac = d.clockTotal ? clamp(d.clock / d.clockTotal) : 0;
-      this.ringEl.style.background = `conic-gradient(#b07cff 0 ${frac * 360}deg, rgba(0,0,0,.45) 0)`;
-      this.ringEl.classList.toggle("low", frac < 0.2 || d.warning);
       const want = clamp(s.jump.gauge / Math.max(1, s.jump.target), 0, 1.06);
       if (this.plateFor !== s.stop!.node) { this.plateFor = s.stop!.node; this.gauge = want; this.gaugeVel = 0; } // a new stop
       // The leap: a stiff spring toward the new value, so a surge visibly throws the fill forward.
@@ -145,7 +139,9 @@ export class Hud {
       this.gauge += this.gaugeVel * dt;
       if (Math.abs(want - this.gauge) < 0.0005 && Math.abs(this.gaugeVel) < 0.01) { this.gauge = want; this.gaugeVel = 0; }
       this.leapK = Math.max(0, this.leapK - dt * 2.2);
-      this.fill.style.width = `${clamp(this.gauge, 0, 1.06) * 100}%`;
+      // (The Moth's bar is what she has left: it runs down as we burn her.)
+      const left = s.stop!.system === "boss" ? 1 - this.gauge : this.gauge;
+      this.fill.style.width = `${clamp(left, 0, 1.06) * 100}%`;
       this.fill.style.filter = this.leapK > 0 ? `brightness(${1 + this.leapK * 1.4})` : "";
       this.plate.style.transform = this.leapK > 0 ? `scale(${1 + this.leapK * 0.07})` : "";
       // The gauge's length is how much power the stop needs (design §6.5): a short bar for an easy
@@ -154,9 +150,9 @@ export class Hud {
       const most = Math.max(1, ...nodes.map((n) => n.target));
       const here = s.map.nodes[s.stop!.node];
       const boss = s.stop!.system === "boss";
-      const len = boss ? 640 : 150 + 450 * clamp((here?.target ?? most) / most);
+      const len = boss ? 420 : 150 + 450 * clamp((here?.target ?? most) / most);
       this.trackLen += (len - this.trackLen) * Math.min(1, dt * 4);
-      const width = this.trackLen + 270;
+      const width = this.trackLen + 150;
       this.plate.style.width = `${width}px`;
       const over = s.jump.gauge > s.jump.target;
       this.plate.classList.toggle("ready", s.jump.full && !boss);
@@ -335,33 +331,50 @@ export class Hud {
   // ------------------------------------------------------------------ end cards
 
   private drawEnd(s: GameState, ctx: HudCtx) {
-    const L = s.log, won = s.phase === "won";
+    const L = s.log, won = s.phase === "won", took = lossOf(s);
     const path = s.map.visited.map((id) => `<i class="pnode">${svg(SYSTEM_ICONS[s.map.nodes[id].system])}</i>`).join(`<i class="dash"></i>`);
     const row = (icon: string, what: string, n: number) => n > 0 ? `<div class="row">${svg(icon)}<span>${what}</span><b>${n}</b></div>` : "";
-    const rows = [
+    // Won: what the crew did. Lost: what took the hull, worst first, so it's plain what to do next time.
+    const rows = won ? [
       row(MISC.kill, "Shot down", L.kills), row(MISC.flame, "Fires put out", L.firesOut), row(MISC.hull, "Holes closed", L.breachesWelded),
       row(MISC.passenger, "Passengers fed", L.passengersServed), row(MISC.nut, "Scrap found", Math.round(L.scrapEarned)),
-    ].join("");
+    ].join("") : took.slice(0, 3).map((x) => `<div class="took"><span>${x.what}</span><i><b style="width:${Math.round(x.k * 100)}%"></b></i></div>`).join("");
+    const left = won ? 0 : giftFor(s);
+    const gift = left ? `<div class="left">${svg(MISC.gift)}<span>We saved ${GIFT_WORDS[left]} for our next ship.</span></div>` : "";
     const crew = s.crew.map((c) => `<i class="who" style="--pc:${hexStr(c.color)}">${portrait(c, ctx.robot(c))}</i>`).join("");
     const hold = ctx.again;
     // What happened, in words, and the picture: the dream world, or the wreck and what did it.
     const dark = L.endReason === "devourer" || L.endReason === "bite", moth = !!s.moth;
     const why = dark ? MISC.devourer : MISC.hullZero;
     const done = s.map.visited.filter((id) => s.map.nodes[id].system !== "port").length;
-    const title = won ? "We made it" : dark ? "The dark caught us" : "The ship broke up";
+    const title = won ? "We made it" : dark ? "The dark caught us" : took[0] && took[0].k > 0.3 ? `${took[0].what} broke us` : "The ship broke up";
     const line = won ? "The world from the dream was real." : moth ? "We fell to the Moth, right at the end." : `We got to stretch ${done} of ${s.map.stretches}.`;
+    const next = won || !took[0] || dark ? (won ? "" : "Feed the Hearth sooner, so the jump fills before the dark comes.") : took[0].tip;
     const hero = won
       ? `<div class="hero won">${svg(DREAM_PLANET)}</div>`
       : `<div class="hero">${svg(MISC.wreck)}<i class="why">${svg(why)}</i></div>`;
     const html = `<div class="card">
       ${hero}
-      <div class="title">${title}</div><div class="line">${line}</div>
-      <div class="path">${path}</div>
-      <div class="rows">${rows}</div>
+      <div class="title">${title}</div><div class="line">${line}</div>${next ? `<div class="next">Next time: ${next}</div>` : ""}
+      ${won ? `<div class="path">${path}</div>` : ""}
+      <div class="rows${won ? "" : " lost"}">${rows}</div>${gift}
       <div class="crew">${crew}</div>
       <div class="again"><svg viewBox="-60 -60 120 120"><circle r="50" class="bg"/>${ring(50, hold, "#f6ecd2", 10)}<g class="cicon" transform="scale(.9)">${BUTTON_ICONS.ready}</g></svg><span>Hold to fly again</span></div></div>`;
     this.set("end", this.end, html);
   }
+}
+
+/** What took the hull this run, worst first: each cause, its share, and what to do about it. */
+function lossOf(s: GameState) {
+  const d = s.log.damageBy;
+  const of = [
+    { what: "Rocks", n: d.rock, tip: "steer round the rocks ringed in red, or shoot them." },
+    { what: "Raiders", n: d.shot + d.gnaw, tip: "get a gun on every side, and keep them loaded." },
+    { what: "Fires and leaks", n: d.fire + d.breach, tip: "drop everything for a fire or a hole. Fixing mends the hull." },
+    { what: "The dark", n: d.bite, tip: "feed the Hearth sooner, so the jump fills before it comes." },
+    { what: "The Moth", n: d.moth, tip: "watch her marks, and steer off them." },
+  ], all = Math.max(1, of.reduce((a, x) => a + x.n, 0));
+  return of.map((x) => ({ ...x, k: x.n / all })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n);
 }
 
 const MITT = `<svg viewBox="-40 -40 80 80"><path d="M-14 26 C-30 14 -30 -4 -22 -9 C-17 -12 -12 -9 -11 -5 L-11 -24 C-11 -31 -2 -31 -2 -24 L-2 -10 L-2 -28 C-2 -35 7 -35 7 -28 L7 -10 L7 -24 C7 -31 16 -31 16 -24 L16 6 C16 18 8 28 -3 28 Z" fill="var(--pc)" stroke="#16120e" stroke-width="5" stroke-linejoin="round"/></svg>`;

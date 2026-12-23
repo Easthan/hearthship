@@ -1,14 +1,13 @@
 // "This needs you": a pulse you can see from the couch (design: one clear goal at a time, the
-// station that needs you pulses). A thick bright ring on the deck, a ripple running out of it and,
+// station that needs you pulses). One bright ring on the deck, breathing, and,
 // for the urgent ones (trouble aboard, the Core wanting its surge), a fat arrow bobbing over it.
 // Ship frame; the owner positions `root` and calls update each frame.
 import * as THREE from "three";
 import { onLayer1 } from "../../three/kit";
-import { additive, damp } from "./common";
+import { damp } from "./common";
 
-const ringGeo = new THREE.RingGeometry(0.74, 0.92, 48);
-const edgeGeo = new THREE.RingGeometry(0.68, 0.98, 48);
-const rippleGeo = new THREE.RingGeometry(0.88, 1, 48);
+const ringGeo = new THREE.RingGeometry(0.76, 0.88, 48);
+const edgeGeo = new THREE.RingGeometry(0.73, 0.91, 48);
 /** Solid paint (not additive: additive washes out on a pale deck). */
 const paint = (color: number) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0, depthWrite: false });
 let arrowGeo: THREE.BufferGeometry | null = null;
@@ -20,7 +19,7 @@ function arrow() {
   s.lineTo(-0.18, 0.42); s.lineTo(-0.18, 0.02); s.lineTo(-0.46, 0.02); s.closePath();
   arrowGeo = new THREE.ExtrudeGeometry(s, { depth: 0.16, bevelEnabled: false });
   arrowGeo.translate(0, 0, -0.08);
-  arrowGeo.scale(1.6, 1.6, 1);
+  arrowGeo.scale(1.15, 1.15, 1);
   return arrowGeo;
 }
 
@@ -28,7 +27,6 @@ export class Beckon {
   root = new THREE.Group();
   private ring: THREE.Mesh;
   private edge: THREE.Mesh;
-  private ripples: THREE.Mesh[] = [];
   private arrow: THREE.Mesh | null = null;
   private k = 0;
   constructor(color: number, urgent: boolean, size = 1) {
@@ -41,13 +39,6 @@ export class Beckon {
     this.ring.position.y = 0.065;
     this.ring.renderOrder = 1;
     this.root.add(this.edge, this.ring);
-    for (let i = 0; i < 2; i++) {
-      const r = onLayer1(new THREE.Mesh(rippleGeo, i ? additive(color, 0) : paint(color)));
-      r.rotation.x = -Math.PI / 2;
-      r.position.y = 0.05;
-      this.root.add(r);
-      this.ripples.push(r);
-    }
     if (urgent) {
       // Bright and solid (on the ink layer, so it gets a dark outline and reads on any floor).
       this.arrow = new THREE.Mesh(arrow(), new THREE.MeshBasicMaterial({ color }));
@@ -68,14 +59,9 @@ export class Beckon {
     (this.edge.material as THREE.MeshBasicMaterial).opacity = k * 0.55;
     this.ring.scale.setScalar(1 + pulse * 0.08);
     this.edge.scale.setScalar(1 + pulse * 0.08);
-    this.ripples.forEach((r, i) => {
-      const p = (t * 0.9 + ph * 0.1 + i * 0.5) % 1;
-      r.scale.setScalar(0.85 + p * 1.1);
-      (r.material as THREE.MeshBasicMaterial).opacity = k * (1 - p) * 0.75;
-    });
     if (this.arrow) {
       const bob = Math.abs(Math.sin(t * 4 + ph));
-      this.arrow.position.y = 2.3 + bob * 0.6;
+      this.arrow.position.y = 2.2 + bob * 0.35;
       this.arrow.scale.setScalar(k * (0.9 + (1 - bob) * 0.12));
       this.arrow.visible = k > 0.3;
     }

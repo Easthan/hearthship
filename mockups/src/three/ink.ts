@@ -179,6 +179,10 @@ void main() {
 }
 `;
 
+/** Called with true just before the normals are drawn, false right after: for things that need their
+ *  own material in that pass (`allowOverride` false), like the wreck's two clipped halves. */
+export const inNormals = new Set<(on: boolean) => void>();
+
 export class InkPipeline {
   private rt: THREE.WebGLRenderTarget;
   private nrt: THREE.WebGLRenderTarget;
@@ -274,6 +278,7 @@ export class InkPipeline {
     const bg = scene.background;
     scene.background = null;
     scene.overrideMaterial = this.normalMat;
+    for (const f of inNormals) f(true);
     camera.layers.set(0);
     const cc = r.getClearColor(new THREE.Color());
     const ca = r.getClearAlpha();
@@ -281,6 +286,7 @@ export class InkPipeline {
     r.setRenderTarget(this.nrt);
     r.render(scene, camera);
     r.setClearColor(cc, ca);
+    for (const f of inNormals) f(false);
     scene.overrideMaterial = null;
     scene.background = bg;
     camera.layers.enableAll();

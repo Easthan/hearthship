@@ -20,20 +20,18 @@ export const THING_WORDS: Record<ThingKind, Words> = {
   socket: { name: "Power socket", what: "Speeds up everything right next to it." },
   lamp: { name: "Lamp", what: "Lights the room and shows more of what's outside." },
   bunk: { name: "Bunk", what: "A bed for a passenger. They tip more." },
+  arm: { name: "Helper arm", what: "Works whatever is right next to it, all by itself." },
   module: { name: "Room", what: "Bolts on to the outside of the ship." },
   part: { name: "Part", what: "Goes on the power line above the Hearth." },
 };
 
-/** The rooms the ship starts with. */
-export const ROOM_NAMES = { bridge: "Bridge", hearth: "Hearth", stern: "Hold" } as const;
-
 export const MODULE_WORDS: Record<ModuleKind, Words> = {
-  deck: { name: "Workshop", what: "The hull gets mended more in every break." },
+  deck: { name: "Workshop", what: "Comes with a helper arm. The hull mends more in every break." },
   gunBay: { name: "Gun room", what: "Comes with a gun. Guns in here fire faster." },
   hatchBay: { name: "Airlock", what: "Comes with a hatch. Hatches in here reach further." },
   hold: { name: "Magazine", what: "Comes with a shell crate. Every gun holds more shells." },
   lounge: { name: "Bunk room", what: "Comes with a bunk. Everyone you take home pays more." },
-  engine: { name: "Engine room", what: "Bolts on at the back. The ship flies faster." },
+  engine: { name: "Engine room", what: "The ship flies faster." },
   mast: { name: "Lookout", what: "Comes with a lamp. You see further ahead." },
 };
 
@@ -88,9 +86,9 @@ export function missionWords(m: Pick<MissionOffer, "kind" | "need">): string {
   switch (m.kind) {
     case "rescue": return `Rescue ${N(m.need, "person", "people")}`;
     case "hunt": return `Shoot down ${N(m.need, "raider", "raiders")}`;
-    case "salvage": return `Haul in ${N(m.need, "crate", "crates")}`;
+    case "salvage": return m.need > 12 ? "Haul in crates" : `Haul in ${N(m.need, "crate", "crates")}`;
     case "mine": return `Break open ${N(m.need, "rock", "rocks")}`;
-    case "catch": return `Hook ${N(m.need, "piece", "pieces")} of scrap`;
+    case "catch": return m.need > 12 ? "Hook drifting scrap" : `Hook ${N(m.need, "piece", "pieces")} of scrap`;
     case "outrun": return `Jump within ${m.need} seconds`;
   }
 }
@@ -106,3 +104,6 @@ export const MISSION_HOW: Record<MissionKind, string> = {
 export const REWARD_WORDS: Record<MissionReward, string> = {
   room: "New room", gun: "New gun", hatch: "New hatch", part: "New part", repair: "Hull repair", scrap: "Extra scrap",
 };
+
+/** What a lost ship leaves for the next one (`GameOptions.gift`). */
+export const GIFT_WORDS = ["", "a bag of scrap", "a helper arm", "a helper arm and a bag of scrap"];

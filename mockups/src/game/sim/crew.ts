@@ -13,11 +13,11 @@
 //   place it. In a build break, tap facing a placed thing to pick it up and move it.
 // - Cargo crates (in through a hatch): tap one to pick it up, tap at the Core to feed it in.
 
-import { attachFor, attachModule, fitsKind, maxShells } from "./hull.ts";
+import { attachFor, attachModule, maxShells } from "./hull.ts";
 import { canPlace, dropBox, isWallKind, nearThing, pickUpThing, placeBoxAt, placeTileFor, takeBox, roomChosen } from "./build.ts";
 import { finishRepair, holdFor } from "./damage.ts";
 import { hatchWork, doHatch, serve } from "./ferry.ts";
-import { HELM_SEAT, NEIGHBORS4, nearestWalkable, tileAt, tileCenter, walkable, wallBetween } from "./grid.ts";
+import { HELM_SEAT, NEIGHBORS4, nearestWalkable, tileAt, tileCenter, walkable } from "./grid.ts";
 import { addBead, startSurge } from "./power.ts";
 import { T } from "./tuning.ts";
 import type { Box, ButtonAction, ButtonIcon, Crew, GameState, Input, ItemKind, Job, Thing } from "./types.ts";
@@ -113,7 +113,7 @@ export function contextOf(s: GameState, c: Crew): { icon: ButtonIcon; act: Act; 
     if (b.carriedBy !== null) continue;
     if (b.item === "module" && !inBuild(s)) continue; // modules are bolted on in build breaks
     const d = Math.hypot(b.x - c.x, b.y - c.y);
-    if (d < bb && !wallBetween(c.x, c.y, b.x, b.y)) { bb = d; bestBox = b; }
+    if (d < bb) { bb = d; bestBox = b; }
   }
   if (bestBox) {
     const b = bestBox;
@@ -157,7 +157,7 @@ export function contextOf(s: GameState, c: Crew): { icon: ButtonIcon; act: Act; 
   }
   for (const x of s.items) {
     const d = Math.hypot(x.x - c.x, x.y - c.y);
-    if (d <= 34 && d < bestD && !wallBetween(c.x, c.y, x.x, x.y)) { bestD = d; best = { icon: x.kind, act: { k: "pickItem", id: x.id }, action: "pick-item" }; }
+    if (d <= 34 && d < bestD) { bestD = d; best = { icon: x.kind, act: { k: "pickItem", id: x.id }, action: "pick-item" }; }
   }
   // (Cargo crates ride the overhead rail to the Core by themselves: nothing to pick up.)
   return best;
@@ -173,7 +173,7 @@ export function facedThing(s: GameState, c: Crew): Thing | null {
   const me = tileAt(c.x, c.y);
   let best: Thing | null = null, bd = 1.3;
   for (const [dx, dy] of [...NEIGHBORS4, [1, 1], [1, -1], [-1, 1], [-1, -1]] as const) {
-    const t = s.things.find((x) => x.tx === me.tx + dx && x.ty === me.ty + dy && !x.fixed && !wallBetween(c.x, c.y, x.x, x.y));
+    const t = s.things.find((x) => x.tx === me.tx + dx && x.ty === me.ty + dy && !x.fixed);
     if (!t) continue;
     const cc = tileCenter(t.tx, t.ty), a = Math.atan2(cc.y - c.y, cc.x - c.x);
     const diff = Math.abs(Math.atan2(Math.sin(a - c.facing), Math.cos(a - c.facing)));
@@ -187,7 +187,7 @@ function nearestDamage(s: GameState, c: Crew, ok: (d: GameState["damage"][number
   for (const d of s.damage) {
     if (!ok(d)) continue;
     const dd = Math.hypot(d.x - c.x, d.y - c.y);
-    if (dd < bd && !wallBetween(c.x, c.y, d.x, d.y)) { bd = dd; best = d; }
+    if (dd < bd) { bd = dd; best = d; }
   }
   return best;
 }
@@ -279,11 +279,10 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
       const box = s.boxes.find((b) => b.id === c.carryBox);
       if (box && box.item === "module") {
         box.x = c.x; box.y = c.y;
-        // A module: the attach point whose doorway you stand by (its ghost shows there).
-        // (Red where its kind doesn't belong: engines at the stern, rooms on the sides.)
-        const a = attachFor(s, c.x, c.y, box.module ?? undefined);
+        // A room: the attach point you stand by (its ghost shows there).
+        const a = attachFor(s, c.x, c.y);
         c.placeAttach = a ? a.id : null;
-        c.placeTile = a ? { ...tileAt(a.x, a.y), ok: a.ok && (!box.module || fitsKind(a, box.module)) && s.phase === "build" } : null;
+        c.placeTile = a ? { ...tileAt(a.x, a.y), ok: a.ok && s.phase === "build" } : null;
       } else if (box && box.item !== "repair") { box.x = c.x; box.y = c.y; c.placeTile = placeTileFor(s, c, box.item, null); }
       else c.placeTile = null;
     } else c.placeTile = null;
@@ -301,7 +300,7 @@ export function updateCrew(s: GameState, inputs: readonly Input[], dt: number) {
   }
   separate(s);
   // Pulls and holds reset when nobody is holding them.
-  for (const t of s.things) if (t.user === null && (t.kind === "lever" || t.kind === "hatch" || t.kind === "core")) t.progress = 0;
+  for (const t of s.things) if (t.user === null && t.arm === null && (t.kind === "lever" || t.kind === "hatch" || t.kind === "core")) t.progress = 0;
   for (const b of s.boxes) if (!s.crew.some((c) => c.buying === b.id)) b.buy = 0;
 }
 
@@ -322,7 +321,7 @@ function walk(s: GameState, c: Crew, sx: number, sy: number, dt: number) {
   c.facing = Math.atan2(sy, sx);
   const nx = c.x + sx * speed * dt, ny = c.y + sy * speed * dt;
   // (Something was just placed half over you: you can always step out.)
-  if (walkable(s, nx, ny) || (!walkable(s, c.x, c.y) && !wallBetween(c.x, c.y, nx, ny))) { c.x = nx; c.y = ny; return; }
+  if (walkable(s, nx, ny) || !walkable(s, c.x, c.y)) { c.x = nx; c.y = ny; return; }
   const okX = walkable(s, nx, c.y), okY = walkable(s, c.x, ny);
   if (okX && Math.abs(sx) > 0.35) { c.x = nx; return; }
   if (okY && Math.abs(sy) > 0.35) { c.y = ny; return; }
@@ -348,7 +347,7 @@ export function separate(s: GameState) {
   const pax = s.passengers.filter((p) => p.mode !== "gone");
   for (const p of pax) bodies.push({ x: p.x, y: p.y, firm: p.mode === "seated", free: true, moving: p.mode !== "seated" });
   const move = (b: Body, dx: number, dy: number) => {
-    if (b.free ? !wallBetween(b.x, b.y, b.x + dx, b.y + dy) : walkable(s, b.x + dx, b.y + dy)) { b.x += dx; b.y += dy; }
+    if (b.free || walkable(s, b.x + dx, b.y + dy)) { b.x += dx; b.y += dy; }
     else if (walkable(s, b.x + dx, b.y)) b.x += dx;
     else if (walkable(s, b.x, b.y + dy)) b.y += dy;
   };

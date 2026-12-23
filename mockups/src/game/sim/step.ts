@@ -2,6 +2,7 @@
 // Deterministic: the same seed and the same inputs give the same state, tick for tick
 // (check with hash()).
 
+import { updateArms } from "./arms.ts";
 import { updateBoss } from "./boss.ts";
 import { updateBuild } from "./build.ts";
 import { syncCompat } from "./compat.ts";
@@ -54,6 +55,7 @@ export function step(s: GameState, inputs: readonly Input[], dt: number = T.dt) 
       updatePlaces(s, dt);
       updateConditions(s, dt);
       updateGoal(s);
+      updateArms(s, dt);
       updateGuns(s, dt);
       updateShots(s, dt);
       updateEnemies(s, dt);

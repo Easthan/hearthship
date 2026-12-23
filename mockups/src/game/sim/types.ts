@@ -127,9 +127,9 @@
 //            STEP OFF: at a station the big button always acts ("steer"/"aim": a tap is a short
 //            burn or one shot); `Input.leave` (the phone's small "step off" button, keyboard Q,
 //            gamepad Y) steps off. The phone gets `canLeave`.
-//            SHIP GROWTH: side rooms pair up amidships-to-aft; guns and hatches in their way
-//            move outward to a free wall spot (event "thingMoved" {thing, kind, tx, ty}); at
-//            most T.maxEngines stern engines.
+//            SHIP GROWTH: the cockpit stays in front; rooms go on as wings level with the back of the
+//            base room and behind it (hull.ts); guns and hatches in their way move outward to a free
+//            wall spot (event "thingMoved" {thing, kind, tx, ty}).
 //   MAKING SENSE OF IT (20 Dec; docs/redesign.md has the why; all additive):
 //            THE HEARTH = the Core. Work feeds it; it flies the ship (`ship.heat`: cold is slow)
 //            and charges the jump. JOBS are `Mission` in code (`Job` is a crew member's task): `MapNode.mission` (offer),
@@ -257,11 +257,11 @@ export type TileKind = "space" | "wall" | "floor" | "pad" | "line";
 export type ThingKind =
   | "helm" | "core" | "lever" // fixed: the ship starts with these
   | "gun" | "hatch" // on wall tiles
-  | "crank" | "ammo" | "snacks" | "patches" | "socket" | "lamp" | "bunk" // on floor tiles
+  | "crank" | "ammo" | "snacks" | "patches" | "socket" | "lamp" | "bunk" | "arm" // on floor tiles
   /** Only ever a Box's item (a bolt-on room, `box.module`): placed at an attach point, never a Thing. */
   | "module"
   | "part"; // on power-line tiles
-export const THING_KINDS: readonly ThingKind[] = ["helm", "core", "lever", "gun", "hatch", "crank", "ammo", "snacks", "patches", "socket", "lamp", "bunk", "part"];
+export const THING_KINDS: readonly ThingKind[] = ["helm", "core", "lever", "gun", "hatch", "crank", "ammo", "snacks", "patches", "socket", "lamp", "bunk", "arm", "part"];
 
 /** A gun's state (on Thing.gun for guns). Angles are screen angles = world angles. */
 export interface Gun {
@@ -297,6 +297,7 @@ export interface Gun {
  *   reactor has been out of the green too long (`dark`).
  * - lamp: lights the tiles around it (work in the dark goes at full speed near a lamp), and
  *   lets you see further outside.
+ * - arm: a helper arm: works whatever is on the 8 tiles round it by itself (arms.ts).
  * - bunk: a passenger seat (passengers on a bunk tip +1).
  * - part: a power-line part (`part`), acts on every surge passing it.
  */
@@ -341,6 +342,11 @@ export interface Thing {
   /** One small named trait (guns and cranks only, sometimes): "quick" gun fires 20% faster,
    *  "long" gun's shots fly 25% further, "smooth" crank cools 20% faster. null = plain. */
   trait: ThingTrait | null;
+  /** The helper arm working it right now (its thing id), or null. */
+  arm: number | null;
+  /** Arms only: the thing it's working on (id), and how far it is with fetching shells or a snack, 0..1. */
+  works: number | null;
+  load: number;
 }
 
 export type ThingTrait = "quick" | "long" | "smooth";
@@ -351,7 +357,7 @@ export type HullStyle = "dart" | "barge" | "round" | "hauler" | "winged";
 /**
  * Bolt-on rooms found and earned during the run (hull.ts). Each adds floor, wall spots on its
  * outer wall and one part slot, and brings something: gunBay a gun box, hatchBay a hatch box,
- * hold an ammo crate, lounge a bunk, mast a lamp, engine +speed, deck just room.
+ * hold an ammo crate, lounge a bunk, mast a lamp, deck a helper arm, engine +speed.
  */
 export type ModuleKind = "deck" | "gunBay" | "hatchBay" | "hold" | "lounge" | "engine" | "mast";
 
@@ -360,23 +366,19 @@ export interface AttachPoint {
   /** Index in `hull.attach` (changes when the hull does). */
   id: number;
   side: "left" | "right" | "stern";
-  /** The module's rectangle if it goes here: top-left tile and size (tiles, including its walls;
-   *  it shares the hull's wall column/row, which opens up as the doorway). */
+  /** The room's rectangle if it goes here: top-left tile and size (tiles, including the hull round it;
+   *  where that meets the ship's floor it opens up). */
   tx: number; ty: number; w: number; h: number;
   /** Outward direction (rad, screen): right 0, stern PI/2, left PI. */
   rot: number;
-  /** The hull wall tiles that become the doorway. */
+  /** The hull tiles between it and the ship. */
   door: { tx: number; ty: number }[];
-  /** The doorway's middle (SHIP FRAME px): carry a module here (within T.attachReach) to place it. */
+  /** The middle of those (SHIP FRAME px): carry a module here (within T.attachReach) to place it. */
   x: number; y: number;
   /** Free to use now. `why` when not: "wallThing" (a gun or hatch on that wall: move it first),
    *  "doorway" (something inside blocks the way in). */
   ok: boolean;
   why: "" | "wallThing" | "doorway";
-  /** Which module kinds may bolt on here (a real ship: engines only at the stern on the spine,
-   *  rooms at the sides). A carried module's ghost is red
-   *  (`crew.placeTile.ok` false) at a point that doesn't take its kind. */
-  kinds?: ModuleKind[];
 }
 
 /** A module bolted onto the hull. */
@@ -387,7 +389,7 @@ export interface ShipModule {
   look: number;
   variant: number;
   side: AttachPoint["side"];
-  /** Its rectangle (tiles, including walls), outward direction (rad), doorway tiles, floor tiles
+  /** Its rectangle (tiles, including walls), outward direction (rad), the hull tiles that opened up, floor tiles
    *  and its part slot (a line tile). */
   tx: number; ty: number; w: number; h: number;
   rot: number;
@@ -399,7 +401,7 @@ export interface ShipModule {
 /**
  * The ship's floor plan: generated per run from `seed` (style, width, length; bigger for big
  * crews), then grown by modules. THE MERGED GRID is `rows` (GRID_H strings of GRID_W chars:
- * W wall, . floor, P pad, | main power line, 1-9 module part slots (line tiles), H helm,
+ * W wall, N the nose, . floor, P pad, | main power line, 1-9 module part slots (line tiles), H helm,
  * C Core, L lever, space). grid.ts's tileKind/GRID/WALL_SPOTS/LINE_TILES/HULL_OUTLINE follow it
  * (call grid.useHull(state) when a new state arrives; `key` changes whenever `rows` do, so the
  * view can rebuild the hull mesh then).
@@ -414,23 +416,19 @@ export interface Hull {
   key: string;
   modules: ShipModule[];
   attach: AttachPoint[];
-  /** The ship's rooms: the bridge, the Hearth room and the hold it starts with, then one per module. */
+  /** The ship's rooms: the cockpit and the base room it starts with, then one per module. There are no
+   *  walls between them: a room is a patch of floor with its own colour. */
   rooms: Room[];
-  /** The thin walls between rooms (tile edges: grid.ts edgeCode). Nobody walks, reaches or passes
-   *  fire through one; the doorways are the gaps. */
-  walls: number[];
 }
 
-/** What a room is for. The first three come with the ship; the rest are modules. */
-export type RoomKind = "bridge" | "hearth" | "stern" | ModuleKind;
+/** What a room is for. The first two come with the ship; the rest are modules. */
+export type RoomKind = "cockpit" | "base" | ModuleKind;
 export interface Room {
   id: number;
   kind: RoomKind;
   /** Its module's id, or -1 for the ship's own rooms. */
   module: number;
   tiles: { tx: number; ty: number }[];
-  /** Its way in: the open edge (a tile inside and the direction out through it), one per tile of its width. */
-  doors: { tx: number; ty: number; dx: number; dy: number }[];
 }
 
 /**
@@ -1107,8 +1105,9 @@ export interface Shot {
   life: number;
   damage: number;
   closest: number;
-  /** Ship shots: the crew member who fired it (-1 none). */
+  /** Ship shots: the crew member who fired it (-1 none, -2 a helper arm), and the gun. */
   by?: number;
+  gun?: number;
 }
 
 /** @deprecated v1 hazard rocks. Always empty. */
@@ -1695,6 +1694,9 @@ export interface GameOptions {
   legendaries: boolean;
   /** Cozy setting: the Devourer comes 40% slower. */
   cozy: boolean;
+  /** What the last crew's lost ship left for this one (0 nothing, 1 scrap, 2 a helper arm, 3 both):
+   *  the further they got, the better (`giftFor`). */
+  gift: number;
 }
 
 export interface CrewSpec {

@@ -10,7 +10,10 @@ import { POWER_KINDS } from "./types.ts";
 import type { GameState, PowerKind, Surge, SurgeStep } from "./types.ts";
 
 /** Make a bead of power at (x, y), credited to a crew member (-1: automation or the ship). */
+/** Who made it, when it was a helper arm. (Their work is worth less than a person's.) */
+export const ARM = -2;
 export function addBead(s: GameState, kind: PowerKind, maker: number, x: number, y: number, value = T.value[kind]) {
+  if (maker === ARM) value = Math.max(1, Math.round(value * T.armPower));
   // In a nebula power goes further.
   if (s.ship.inNebula) value = Math.round(value * T.nebulaPower);
   // ...and in an ion storm.

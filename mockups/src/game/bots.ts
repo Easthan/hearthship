@@ -239,7 +239,7 @@ function candidates(s: GameState, c: Crew, b: Brain, team: Team): [Task, number]
     else if (guns && gunHasTarget(s, g)) v = mining ? 82 : 62;
     else if (team.plan.near && (team.plan.kind === "rock" || team.plan.kind === "pirates")) v = 50;
     else if (s.enemies.some((e) => e.kind === "raider" && e.mode === "chase")) v = 45;
-    if (v) out.push([{ k: "gun", id: g.id }, v]);
+    if (v) out.push([{ k: "gun", id: g.id }, g.arm !== null ? v - 18 : v]); // (an arm has it)
     if (g.gun && g.gun.ammo < g.gun.maxAmmo * 0.4 && s.things.some((t) => t.kind === "ammo")) out.push([{ k: "ammo", id: g.id }, g.gun.ammo === 0 ? (mining || guns ? 78 : 58) : 40]);
   }
   for (const h of s.things.filter((t) => t.kind === "hatch" && !t.shorted)) {
@@ -252,10 +252,10 @@ function candidates(s: GameState, c: Crew, b: Brain, team: Team): [Task, number]
       const p = hatchPoint(s, h), fx = Math.cos(h.facing), fy = Math.sin(h.facing);
       if (s.flotsam.some((f) => Math.hypot(f.x - p.x, f.y - p.y) < T.reelReach * 1.6 && (f.x - p.x) * fx + (f.y - p.y) * fy > -40)) v = 28;
     }
-    if (v) out.push([{ k: "hatch", id: h.id }, v]);
+    if (v) out.push([{ k: "hatch", id: h.id }, h.arm !== null ? v - 18 : v]);
     if (canHaul(s, h.id, c)) out.push([{ k: "haul", id: h.id }, 30]);
   }
-  if (s.things.some((t) => t.kind === "crank" && !t.shorted) && ship.needle > 0.3) out.push([{ k: "crank" }, 18 + ship.needle * 55]);
+  if (s.things.some((t) => t.kind === "crank" && !t.shorted) && ship.needle > 0.3) out.push([{ k: "crank" }, 18 + ship.needle * 55 - (s.things.some((t) => t.kind === "crank" && t.arm !== null) ? 25 : 0)]);
   if (m?.here && m.eyesOpen > 0 && s.core.bank.length && rand(b) < b.p.timesSurges) out.push([{ k: "core" }, 55]);
   for (const p of s.passengers) if (p.want === "snack" && p.mode === "seated" && s.things.some((t) => t.kind === "snacks")) out.push([{ k: "snack", id: p.id }, 44]);
   for (const d of s.damage) {
@@ -625,6 +625,7 @@ function boxValue(s: GameState, b: Brain, box: Box): number {
     case "lamp": return n("lamp") ? 0 : 3;
     case "ammo": return n("ammo") < n("gun") ? 6 : 0;
     case "bunk": return n("bunk") < 2 ? 3 : 0;
+    case "arm": return n("arm") < 3 ? 8 : 4;
     case "crank": return n("crank") ? 0 : 8;
     default: return 0;
   }

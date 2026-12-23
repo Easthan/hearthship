@@ -1,15 +1,14 @@
 // The game explaining itself (docs/redesign.md, "Making sense of it"). DOM over the 3D picture:
 // - the goal card (top right, always there in a stretch): feed the Hearth, reach the gate, pull
-//   the lever, with the step you're on lit; under it the stretch's job and what it earns;
-// - "why the Hearth got fed": a few words rising where good work was just done;
+//   the lever: the step you're on; under it the stretch's job and what it earns;
+// - "why the Hearth got fed": a word rising where good work was just done, the first couple of times;
 // - what the thing beside you is and what the button does there (each person's first few times);
 // - in a build break: a card for the box or thing you're standing by or holding;
 // - tips: one short line at the bottom, the first time something comes up;
-// - the recap at the start of a break: how the last stretch went and why.
 // Reads the state and its events, never changes them. Every word comes from ui/words.ts or here.
 import type { Box, ButtonAction, Crew, GameEvent, GameState, MothAttack, PowerKind, Thing, ThingKind } from "../sim/types.ts";
-import { MISC, PLACE_ICONS } from "../ui/icons.ts";
-import { FED_WORDS, MISSION_HOW, REWARD_WORDS, THING_WORDS, actionWords, boxWords, missionWords } from "../ui/words.ts";
+import { MISC, PLACE_ICONS, THING_ICONS } from "../ui/icons.ts";
+import { FED_WORDS, GIFT_WORDS, MISSION_HOW, REWARD_WORDS, THING_WORDS, actionWords, boxWords, missionWords } from "../ui/words.ts";
 import { clamp, hexStr } from "./common";
 import { SHIP_BOX } from "./ship";
 
@@ -26,6 +25,7 @@ const CSS = `
 .goal { position: absolute; right: 24px; top: 24px; width: 420px; box-sizing: border-box; padding: 16px 22px 18px; border-radius: 20px; background: rgba(21,18,26,.88); border: 3px solid rgba(232,220,192,.75);
   opacity: 0; transition: opacity .4s; }
 .goal.on { opacity: 1; }
+.goal.left { right: auto; left: 130px; }
 .goal .st { display: flex; align-items: center; gap: 16px; height: 50px; font-size: 29px; opacity: .5; }
 .goal .st b { flex: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: rgba(232,220,192,.2); font-size: 23px; }
 .goal .st.now { opacity: 1; color: #ffe2a0; }
@@ -39,8 +39,7 @@ const CSS = `
 .goal .job.done { color: #8ff0a4; } .goal .job.failed { opacity: .5; }
 .fed { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; font-size: 30px; text-shadow: 0 3px 0 #16120e, 0 0 8px #16120e, 0 0 8px #16120e; }
 .near { position: absolute; transform: translate(-50%, 0); white-space: nowrap; text-align: center; padding: 6px 16px 8px; border-radius: 14px; background: rgba(21,18,26,.9); border: 3px solid var(--pc); line-height: 1.15; }
-.near small { display: block; font-size: 21px; opacity: .8; }
-.near em { display: block; width: 270px; margin-top: 3px; font-style: normal; font-size: 20px; line-height: 1.2; white-space: normal; opacity: .85; }
+.near small { display: block; font-size: 17px; opacity: .8; }
 .card2 { position: absolute; transform: translate(-50%, -50%); width: 330px; box-sizing: border-box; text-align: center; padding: 12px 18px 14px; border-radius: 18px; background: rgba(21,18,26,.95); border: 3px solid var(--pc); }
 .card2 .n { font: 400 36px "IM Fell English SC", serif; line-height: 1; }
 .card2 .w { margin-top: 6px; font-size: 23px; line-height: 1.2; }
@@ -50,11 +49,6 @@ const CSS = `
 .tip.up { bottom: auto; top: 26px; left: 810px; max-width: 1180px; width: max-content; }
 .tip.on { opacity: 1; }
 .tip i { flex: none; width: 60px; height: 60px; }
-.recap { position: absolute; left: 40px; top: 300px; width: 440px; box-sizing: border-box; padding: 24px 28px 26px; border-radius: 22px; background: rgba(21,18,26,.94); border: 3px solid #e8dcc0; opacity: 0; transition: opacity .4s; }
-.recap.on { opacity: 1; }
-.recap h3 { margin: 0 0 4px; font: 400 50px "IM Fell English SC", serif; line-height: 1; color: #ffe2a0; }
-.recap p { margin: 0 0 14px; font-size: 25px; line-height: 1.25; }
-.recap .r { display: flex; justify-content: space-between; font-size: 26px; padding: 5px 0; border-top: 2px solid rgba(232,220,192,.2); }
 .choose { position: absolute; right: 40px; top: 300px; width: 440px; box-sizing: border-box; padding: 24px 28px 24px; border-radius: 22px; background: rgba(21,18,26,.94); border: 3px solid #e8dcc0; opacity: 0; transition: opacity .4s; }
 .choose.on { opacity: 1; }
 .choose h3 { margin: 0 0 12px; font: 400 50px "IM Fell English SC", serif; line-height: 1; color: #ffe2a0; }
@@ -63,7 +57,7 @@ const CSS = `
 .choose .o span { font-size: 25px; line-height: 1.25; }
 .choose .o i { float: right; font-style: normal; font-size: 24px; color: #ffe2a0; padding-top: 6px; }
 body.manual .choose { transition: none; }
-body.manual .goal, body.manual .tip, body.manual .recap { transition: none; }`;
+body.manual .goal, body.manual .tip { transition: none; }`;
 
 const FED_COLOR: Record<PowerKind, string> = { hit: "#ffc94d", dodge: "#7cc8ff", repair: "#ff9a52", delivery: "#63d97a", tune: "#3fe0c6", catch: "#f4f4f4", clutch: "#ff8fb2" };
 const MOTH_TIPS: Partial<Record<MothAttack, string>> = {
@@ -79,7 +73,7 @@ const ABOUT: Partial<Record<ButtonAction, ThingKind[] | "any">> = {
   grab: ["ammo", "snacks", "patches"], return: ["ammo", "snacks", "patches"], "pick-up-thing": "any",
 };
 /** How many times a person sees the label for one action before it stops showing. */
-const LABEL_TIMES = 3;
+const LABEL_TIMES = 2;
 
 interface Fed { el: HTMLDivElement; x: number; y: number; t: number; kind: PowerKind }
 
@@ -87,12 +81,11 @@ export class Guide {
   el: HTMLDivElement;
   /** Tips on/off (?tips=0). */
   tips = true;
-  private goal: HTMLDivElement; private feds: HTMLDivElement; private nears: HTMLDivElement; private tip: HTMLDivElement; private recap: HTMLDivElement; private choose: HTMLElement;
+  private goal: HTMLDivElement; private feds: HTMLDivElement; private nears: HTMLDivElement; private tip: HTMLDivElement; private choose: HTMLElement;
   private last = new Map<HTMLElement, string>();
   private fed: Fed[] = [];
-  /** How often the constant ones have been said, and when last (seconds of this screen's clock). */
-  private often = { catch: { n: 0, last: -99 }, hit: { n: 0, last: -99 } };
-  private clock = 0;
+  /** How often each kind of good work has had its word. */
+  private often = new Map<PowerKind, number>();
   /** Tips already given (kept for as long as the page is open) and the ones waiting. */
   private told = new Set<string>();
   private queue: { text: string; icon: string; key: string }[] = [];
@@ -100,8 +93,7 @@ export class Guide {
   private gap = 0;
   /** Labels seen: "crew:action" -> times, and what each crew member's label is now. */
   private seen = new Map<string, number>();
-  private at = new Map<number, { key: string; t: number; show: boolean; what: boolean }>();
-  private recapT = 0;
+  private at = new Map<number, { key: string; t: number; show: boolean; }>();
   private phase = "";
 
   constructor(stage: HTMLElement) {
@@ -110,10 +102,10 @@ export class Guide {
     document.head.appendChild(st);
     const el = this.el = document.createElement("div");
     el.className = "guide";
-    el.innerHTML = `<div class="feds"></div><div class="nears"></div><div class="goal"></div><div class="recap"></div><div class="choose"></div><div class="tip"></div>`;
+    el.innerHTML = `<div class="feds"></div><div class="nears"></div><div class="goal"></div><div class="choose"></div><div class="tip"></div>`;
     stage.appendChild(el);
     const q = (c: string) => el.querySelector(c) as HTMLDivElement;
-    this.goal = q(".goal"); this.feds = q(".feds"); this.nears = q(".nears"); this.tip = q(".tip"); this.recap = q(".recap"); this.choose = q(".choose");
+    this.goal = q(".goal"); this.feds = q(".feds"); this.nears = q(".nears"); this.tip = q(".tip"); this.choose = q(".choose");
   }
 
   /** A new run: the floating bits go; what people already know stays known. */
@@ -141,13 +133,10 @@ export class Guide {
         if (s.moth && e.kind === "dodge") continue; // (the Moth's own marks say "Dodged!")
         // One label per spot and kind at a time: steady work doesn't stutter.
         if (this.fed.some((f) => f.kind === e.kind && f.t < 1.1 && Math.hypot(f.x - e.x, f.y - e.y) < 90)) continue;
-        // Catching and shooting never stop once a crew gets going: say so a few times, then only now
-        // and then. The rarer things always get their word.
-        if (e.kind === "catch" || e.kind === "hit") {
-          const k = this.often[e.kind];
-          if (k.n >= 4 && this.clock - k.last < 7) continue;
-          k.n++; k.last = this.clock;
-        }
+        // Said the first couple of times each, so it's clear what feeds the fire; then the sparks say it.
+        const n = this.often.get(e.kind) ?? 0;
+        if (n >= 2) continue;
+        this.often.set(e.kind, n + 1);
         if (this.fed.length >= 6) this.fed.shift()!.el.remove();
         const el = document.createElement("div");
         el.className = "fed";
@@ -168,7 +157,6 @@ export class Guide {
   }
 
   update(s: GameState, dt: number, ctx: GuideCtx) {
-    this.clock += dt;
     // A new phase: tips about the last one go (any nobody got to see can come back later).
     if (s.phase !== this.phase) {
       this.phase = s.phase;
@@ -182,7 +170,6 @@ export class Guide {
     this.drawTip(dt);
     this.tip.classList.toggle("up", s.phase === "system"); // (the ship sits low on the screen there)
     this.drawNear(s, dt, ctx);
-    this.drawRecap(s, dt);
     this.drawChoose(s);
     this.fed = this.fed.filter((f) => {
       f.t += dt;
@@ -205,17 +192,22 @@ export class Guide {
       this.set(this.goal, `<div class="st now"><b>1</b>Hold the burn</div><div class="more">At the helm.</div><div class="st now"><b>2</b>Cut her off</div><div class="more">At a hatch, at the same time.</div>`);
       return;
     }
+    // (Out of the Moth's way: on the side she isn't; and the explaining goes once it's been read.)
+    const dx = s.moth ? s.moth.x - s.ship.pos.x : 0;
+    if (!s.moth) this.goal.classList.remove("left");
+    else if (Math.abs(dx) > 120) this.goal.classList.toggle("left", dx > 0);
     if (s.moth) {
-      this.set(this.goal, `<div class="st now"><b>1</b>Feed the Hearth</div><div class="more">Its beam burns the Moth.</div><div class="st now"><b>2</b>Dodge her blows</div><div class="more">Beat her and we're through.</div>`);
+      const long = s.phaseTime < 14;
+      this.set(this.goal, `<div class="st now"><b>1</b>Feed the Hearth</div>${long ? `<div class="more">Its beam burns the Moth.</div>` : ""}<div class="st now"><b>2</b>Dodge her blows</div>${long ? `<div class="more">Beat her and we're through.</div>` : ""}`);
       return;
     }
     const full = s.jump.full, open = sys.leverOpen;
     const now = !full ? 0 : !open ? 1 : 2;
-    const steps = ["Feed the Hearth", "Reach the gate", "Pull the lever"];
+    // Only the step you're on (which one of three, on its badge).
     const pct = Math.floor(clamp(s.jump.gauge / Math.max(1, s.jump.target)) * 20) * 5;
-    const html = steps.map((t, i) => `<div class="st ${i < now ? "done" : i === now ? "now" : ""}"><b>${i < now ? "✓" : i + 1}</b>${t}${i === 0 && now === 0 ? `<span style="margin-left:auto">${pct}%</span>` : ""}</div>`).join("");
+    const html = `<div class="st now"><b>${now + 1}</b>${["Feed the Hearth", "Reach the gate", "Pull the lever"][now]}${now === 0 ? `<span style="margin-left:auto">${pct}%</span>` : ""}</div>`;
     const m = sys.mission;
-    const job = !m ? "" : `<div class="job ${m.state}"><div class="do"><span>Job: ${missionWords(m)}</span><span>${m.state === "done" ? "✓" : m.state === "failed" ? "" : m.kind === "outrun" ? "" : `${m.have}/${m.need}`}</span></div>
+    const job = !m ? "" : `<div class="job ${m.state}"><div class="do"><span>Job: ${m.kind === "outrun" ? "Jump in time" : missionWords(m)}</span><span>${m.state === "done" ? "✓" : m.state === "failed" ? "" : m.kind === "outrun" ? `${Math.max(0, Math.ceil(m.need - m.have))}s` : m.need > 12 ? `${Math.floor((m.have / m.need) * 100)}%` : `${m.have}/${m.need}`}</span></div>
       <div class="get">${m.state === "done" ? `Earned: ${REWARD_WORDS[m.reward].toLowerCase()}` : m.state === "failed" ? "Missed it" : `Earns: ${REWARD_WORDS[m.reward].toLowerCase()}`}</div></div>`;
     this.set(this.goal, html + job);
   }
@@ -227,9 +219,11 @@ export class Guide {
     void dt;
     const b = s.phase === "build" ? s.build : null;
     if (b) {
+      if (b.recap && !b.recap.clean && b.t > 0.6) this.say(`caught-${s.stop?.index}`, MISC.devourer, "The dark caught us and bit the hull. Feed the Hearth faster next time.", true);
+      if (b.kind === "kit" && b.t > 0.5 && s.opts.gift) this.say(`gift${s.seed}`, MISC.gift, `Our last ship left us ${GIFT_WORDS[s.opts.gift]}.`);
       if (b.kind === "kit" && b.t > 1) this.say("kit", MISC.gift, "These boxes are yours. Pick one up and put it where you want it.");
-      if (s.crew.some((c) => this.holds(s, c, "gun") || this.holds(s, c, "hatch"))) this.say("wall", MISC.hull, "Guns and hatches go on an outside wall.", true);
-      if (b.t > 1.5 && s.boxes.some((x) => x.from === "pick")) this.say("pick", MISC.hull, "Loose rooms! Carry one to an outside wall. We can only keep one.", true);
+      if (s.crew.some((c) => this.holds(s, c, "gun") || this.holds(s, c, "hatch"))) this.say("wall", MISC.hull, "Guns and hatches go on the ship's edge, where it's lit green.", true);
+      if (b.t > 1.5 && s.boxes.some((x) => x.from === "pick")) this.say("pick", MISC.hull, "Loose rooms! Carry one to an arrow. We can only keep one.", true);
       if (b.kind !== "kit" && b.t > 8) this.say("shop", MISC.nut, "Boxes cost scrap. Stand by one and hold the button to buy it.");
       if (b.minLeft <= 0 && b.t > 16) this.say("ready", MISC.check, "All set? Press Ready.");
       return;
@@ -292,8 +286,7 @@ export class Guide {
         const card = this.buildCard(s, c);
         if (!card) continue;
         // Beside the ship, level with them, so the deck stays in view; several stack down the side.
-        // (The left side is the recap's while it's up.)
-        const left = head.x < 960 && !this.recap.classList.contains("on");
+        const left = head.x < 960;
         const B = SHIP_BOX, edge = ctx.shipPx(left ? B.x0 : B.x1, B.cy, 0).x;
         const x = left ? clamp(edge - 250, 190, 1730) : clamp(edge + 250, 190, 1730), side = left ? 0 : 1;
         const y = Math.max(clamp(head.y + 40, 340, 900), free[side]);
@@ -308,18 +301,18 @@ export class Guide {
       let a = this.at.get(c.id);
       if (!a || a.key !== key) {
         if (a?.show && a.t > 0.8) this.seen.set(a.key, (this.seen.get(a.key) ?? 0) + 1); // (walking past doesn't count)
-        // (One "what it's for" line at a time: a crew that all arrives together doesn't get a wall of words.)
-        const busy = [...this.at.values()].some((o) => o !== a && o.show && o.what && o.t < 6);
-        a = { key, t: 0, show: !!key && (this.seen.get(key) ?? 0) < LABEL_TIMES, what: !!thing && !this.seen.get(key) && !busy };
+        a = { key, t: 0, show: !!key && (this.seen.get(key) ?? 0) < LABEL_TIMES };
+        // (What it's for is a tip, once for the whole crew, so the deck stays in view.)
+        if (thing && thing.kind !== "part" && this.queue.length < 2) this.say(`what-${thing.kind}`, (THING_ICONS as Record<string, string>)[thing.kind] ?? MISC.star, `${THING_WORDS[thing.kind].name}. ${THING_WORDS[thing.kind].what}`);
         this.at.set(c.id, a);
       }
       a.t += dt;
       if (!a.show || a.t < 0.15 || a.t > 6) continue;
-      const name = thing ? THING_WORDS[thing.kind].name : "", what = thing && a.what ? THING_WORDS[thing.kind].what : "";
+      const name = thing ? THING_WORDS[thing.kind].name : "";
       const op = Math.min(1, (a.t - 0.15) * 6, (6 - a.t) * 2).toFixed(2);
       tags.push({
-        x: feet.x, y: feet.y + 26, w: what ? 308 : 40 + Math.max(name.length * 11, (words ?? "").length * 14), h: (what ? 60 : 8) + (name ? 70 : 44),
-        html: (y) => `<div class="near" style="--pc:${pc};left:${feet.x}px;top:${y}px;opacity:${op}">${name ? `<small>${name}</small>` : ""}${words}${what ? `<em>${what}</em>` : ""}</div>`,
+        x: feet.x, y: feet.y + 26, w: 32 + Math.max(name.length * 9, (words ?? "").length * 12), h: 8 + (name ? 56 : 36),
+        html: (y) => `<div class="near" style="--pc:${pc};left:${feet.x}px;top:${y}px;opacity:${op}">${name ? `<small>${name}</small>` : ""}${words}</div>`,
       });
     }
     // Labels of people standing close together stack instead of covering each other.
@@ -366,8 +359,6 @@ export class Guide {
     return "";
   }
 
-  // ------------------------------------------------------------------ the recap
-
   /** The rooms on offer, side by side, until one is bolted on. */
   private drawChoose(s: GameState) {
     const picks = s.phase === "build" && (s.build?.t ?? 0) > 0.8 ? s.boxes.filter((b) => b.from === "pick").sort((a, b) => a.id - b.id) : [];
@@ -377,21 +368,5 @@ export class Guide {
       const w = boxWords(b), n = s.hull.modules.filter((m) => m.kind === b.module).length, who = b.carriedBy !== null ? s.crew[b.carriedBy]?.name : "";
       return `<div class="o"><i>${who ? `${who} has it` : n ? `We have ${n}` : ""}</i><b>${w.name}</b><span>${w.what}</span></div>`;
     }).join("")}`);
-  }
-
-  private drawRecap(s: GameState, dt: number) {
-    const r = s.phase === "build" ? s.build?.recap : undefined;
-    this.recapT = r ? this.recapT + dt : 0;
-    const on = !!r && this.recapT > 0.6 && this.recapT < 12;
-    this.recap.classList.toggle("on", on);
-    if (!r || !on) return;
-    const mm = `${Math.floor(r.seconds / 60)}:${String(Math.round(r.seconds) % 60).padStart(2, "0")}`;
-    const m = r.mission;
-    const rows = [
-      m ? [missionWords(m), m.state === "done" ? `✓ ${REWARD_WORDS[m.reward]}` : "Missed"] : null,
-      ["Time", mm], ["Scrap", `+${Math.round(r.scrap)}`], ["Hull lost", String(Math.round(r.hullLost))],
-    ].filter((x): x is string[] => !!x);
-    this.set(this.recap, `<h3>${r.clean ? "We got away" : "The dark caught us"}</h3><p>${r.clean ? "The Hearth was full, and we pulled the lever at the gate." : "It bit the hull and threw us clear. Fill the Hearth sooner next time."}</p>
-      ${rows.map(([a, b]) => `<div class="r"><span>${a}</span><span>${b}</span></div>`).join("")}`);
   }
 }

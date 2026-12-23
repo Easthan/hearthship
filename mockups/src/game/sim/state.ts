@@ -71,7 +71,7 @@ export function newGame(o: NewGameOptions): GameState {
       systems: [], placesDone: 0, placed: 0, boxesBought: 0, buildTime: 0, raiderChase: 0, raiderOut: 0,
     },
     startHold: 0,
-    opts: { legendaries: o.legendaries ?? false, cozy: o.cozy ?? false },
+    opts: { legendaries: o.legendaries ?? false, cozy: o.cozy ?? false, gift: o.gift ?? 0 },
     run: { flavour: makeFlavour(o.seed) },
     stations, sockets, cells: [], rocks: [], dock: null, shop: null,
   };

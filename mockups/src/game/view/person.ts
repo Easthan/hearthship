@@ -2,7 +2,9 @@
 // pieces and nothing fiddly: one body, plain arms and legs that bend, mitts, boots, an air pack; a
 // round head with two dot eyes and ONE shape of hair. The suit is the player's own color (that is what
 // families look for). What tells them apart is the helmet (`gear`): one idea each, readable by its
-// outline. Robots share the body, with a smooth helmet head and a lit visor. Same interface as the old
+// outline. Robots share the body and the same two dark eyes,
+// with a smooth helmet head. FACES ARE FLAT PAINT: no lamp, fire or flash ever tints a face or its eyes
+// (Ethan, 22 Dec: "why am I seeing the player's eyes changing?"). Same interface as the old
 // gumdrop (three/kit.ts Bean, still used by the first mockup pages).
 import * as THREE from "three";
 import { lit, mesh, onLayer1, shade, toon } from "../../three/kit";
@@ -21,7 +23,8 @@ const INKY = 0x1b1712, METAL = 0xc9ccc6, CLOTH = 0xefe6d2;
 /** Where the helmet sits, in the chest's frame, and its radius. */
 const HELM_Y = 0.675, HELM_R = 0.272;
 let glassMat: THREE.ShaderMaterial | null = null;
-/** Storybook glass: clear in the middle, a pale band and an ink line round the edge, two bright licks. */
+/** Storybook glass: clear in the middle, a pale band and an ink line round the edge, one bright lick
+ *  up on the brow (never over the eyes). */
 function helmetGlass() {
   return (glassMat ??= new THREE.ShaderMaterial({
     transparent: true, depthWrite: false,
@@ -32,8 +35,7 @@ function helmetGlass() {
         vec3 N = normalize(n); float f = 1. - abs(dot(N, normalize(v)));
         float a = .008 + .24 * smoothstep(.45, .74, f), l = smoothstep(.73, .76, f);
         vec3 c = mix(pale, ink, l); a = mix(a, .92, l);
-        float d = dot(N, normalize(vec3(-.55, .62, .56))), g = smoothstep(.955, .962, d) * (1. - smoothstep(.988, .992, dot(N, normalize(vec3(-.47, .55, .69)))));
-        g = max(g, smoothstep(.993, .995, dot(N, normalize(vec3(.74, -.42, .53)))));
+        float d = dot(N, normalize(vec3(-.6, .68, .42))), g = smoothstep(.955, .962, d) * (1. - smoothstep(.988, .992, dot(N, normalize(vec3(-.52, .62, .56)))));
         c = mix(c, vec3(1.), g * (1. - l)); a = mix(a, .8, g * (1. - l));
         gl_FragColor = vec4(c, a);
         #include <colorspace_fragment>
@@ -127,7 +129,7 @@ export class Person {
   private face(k: Looks) {
     const h = this.head, ink = lit(INKY), flat = (c: number) => toon(c, c, 0.22), hair = flat(k.hairColor);
     const soft = (o: THREE.Mesh) => { o.castShadow = o.receiveShadow = false; h.add(o); return o; };
-    soft(ball(0.18, flat(k.skin), 0, 0, 0, 1, 0.97, 0.97));
+    soft(ball(0.18, lit(shade(k.skin, 0.94)), 0, 0, 0, 1, 0.97, 0.97));
     for (const s of [-1, 1]) this.eyes.push(soft(ball(0.031, ink, s * 0.064, -0.008, 0.163, 0.85, 1.55, 0.5)));
     /** The hair: a cap tipped back off the face; `down` is how far it comes at the back. */
     const cover = (r: number, down: number, tip: number) => {
@@ -152,16 +154,17 @@ export class Person {
     }
   }
 
-  /** A robot: a smooth pale helmet with a cap in their color, a dark visor and two lit eyes. */
+  /** A robot: a smooth grey helmet with a cap in their color, and the same eyes as everyone on a pale
+   *  face plate (flat paint: it looks the same in any light). */
   private robotHead(color: number) {
     const h = this.head;
-    h.add(ball(0.19, toon(0xdfe5ea)));
+    h.add(ball(0.19, toon(0xa9b2bd)));
     h.add(mesh(new THREE.SphereGeometry(0.2, 30, 14, 0, Math.PI * 2, 0, Math.PI * 0.34), toon(color)));
-    const visor = mesh(new THREE.SphereGeometry(0.2, 28, 12, Math.PI * 0.5 - 1.05, 2.1, Math.PI * 0.37, Math.PI * 0.25), toon(0x1a1d24));
+    const visor = mesh(new THREE.SphereGeometry(0.2, 28, 12, Math.PI * 0.5 - 1.05, 2.1, Math.PI * 0.37, Math.PI * 0.25), lit(0xe9edf0));
     (visor.material as THREE.Material).side = THREE.DoubleSide;
-    h.add(visor);
+    h.add(mark(visor));
     for (const s of [-1, 1]) {
-      const eye = mark(ball(0.026, lit(0xb8fbff), s * 0.066, 0.004, 0.187, 0.85, 1.35, 0.5));
+      const eye = mark(ball(0.031, lit(INKY), s * 0.066, 0.0, 0.187, 0.85, 1.55, 0.5));
       this.eyes.push(eye);
       h.add(eye);
     }

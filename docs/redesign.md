@@ -153,3 +153,27 @@ one to take; no strange little corners. So the starting hull is one plain rectan
 9 or 11 long, by crew size), rooms bolt on one at a time on a fixed grid, and every break offers two of
 them (three at a port), free, of which one can be kept. Rooms are no longer sold or added in mirrored
 pairs. The story and its scenes are in [story.md](story.md).
+
+## 22 December, later: a calmer picture, a fairer loss, helper arms
+
+Ethan: too much on screen; every ship should be a cockpit plus a base room that grows back from there; the
+floor is distracting and doesn't say where things go; inside walls look ugly beside things; losing should
+feel like "time to try again"; and some of the automation got lost.
+
+- **Shape.** Cockpit at the front, base room behind it, rooms at the sides and back (`sim/hull.ts`). No inside
+  walls. This replaces the one plain rectangle above.
+- **Floor.** Flat, two close shades, a quiet tint per room. While someone carries a thing, every square it fits
+  on is green.
+- **Nothing on board that you didn't put there.** Gone: cargo rail, extra rings and badges, hull clutter, the
+  dark's dial (the route bar shows it), the recap card. Far-off junk isn't drawn until it's near.
+- **Faces** are flat paint: light never changes the eyes.
+- **Helper arms** (`sim/arms.ts`): sold from the second break. One works whatever touches its square
+  (loads and fires a gun, works a hatch, turns the crank, hands out snacks), one job at a time, at half a person's
+  speed and power. A power socket beside it brings it up to full speed. Like PlateUp's grabbers, where you put
+  it is the whole trick.
+- **Losing.** Fixing damage mends a little hull, so a crew that keeps up can recover. A rock about to hit wears a
+  red ring. The end card names what broke us, says one thing to try, and leaves the next ship a gift: scrap, a
+  helper arm further in, both near the end.
+
+**Still missing next to PlateUp:** nothing makes a run harder by the crew's own choice, and nothing is unlocked
+for good.

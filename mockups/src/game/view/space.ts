@@ -274,7 +274,7 @@ export class SpaceView {
     });
     // Streaks: visible in hyperspace and in the jump's rush.
     const streak = Math.max(this.warp, this.rush);
-    (this.streaks.material as THREE.LineBasicMaterial).opacity = streak * 0.7;
+    (this.streaks.material as THREE.LineBasicMaterial).opacity = streak * 0.3;
     this.streaks.position.set(around.x, 0, around.z);
     this.streaks.scale.setScalar(2.2);
     if (streak > 0.01) {

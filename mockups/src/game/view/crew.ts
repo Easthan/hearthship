@@ -1,11 +1,9 @@
 // The crew: one Person (person.ts) per crew member in their color and accessory (robots for filler bots), with
 // a floor ring, what they carry (a box held up over their head), working animations, Shout hops
-// with a babble bubble, and a small robot badge when a bot is minding someone's character. Anyone a
-// bot is driving right now (`crew.byBot`) wears a small quiet chip badge by the head: a seat a person can take
-// over (a touch brighter while they hold a station, the thing a person would take).
-// Clarity aids: a tiny icon bubble over someone standing by something they can use (what their
+// with a babble bubble, and a small robot badge when a bot is minding someone's character.
+// Clarity aids: a tiny icon bubble over a player standing by something they can use (what their
 // button does now), and each one's helper: a soft trail of chevrons on the floor in their color
-// toward the most useful job for them (on by default; `&helpers=0` turns it off).
+// toward the most useful job for them (players only, not stand-ins; on by default; `&helpers=0` turns it off).
 import * as THREE from "three";
 import { onLayer1 } from "../../three/kit";
 import { navStep } from "../sim/nav.ts";
@@ -23,9 +21,6 @@ import { SPOTS } from "./ship";
 export const BEAN_SCALE = 1.7;
 /** A suit colour lifted toward white: each crew member's bright floor ring (so families find themselves). */
 const bright = (c: number) => { const k = new THREE.Color(c); const hsl = { h: 0, s: 0, l: 0 }; k.getHSL(hsl); return new THREE.Color().setHSL(hsl.h, Math.max(0.55, hsl.s), Math.max(0.62, Math.min(0.72, hsl.l + 0.3))).getHex(); };
-/** The bot marker: a small white disc in a thick dark rim with a microchip on it (a dark die,
- *  pins, one lit dot): high contrast so it reads at TV distance on any deck colour. */
-const CHIP = `<svg viewBox="-50 -50 100 100"><circle r="47" fill="#16120e"/><circle r="40" fill="#ffffff"/><g stroke="#2c3038" stroke-width="5" stroke-linecap="round">${[-11, 0, 11].map((v) => `<path d="M${v} -30 V-20 M${v} 20 V30 M-30 ${v} H-20 M20 ${v} H30"/>`).join("")}</g><rect x="-20" y="-20" width="40" height="40" rx="6" fill="#2a2e36"/><circle cx="0" cy="0" r="9" fill="#7ff4ff"/></svg>`;
 const ZZZ = `<svg viewBox="-60 -60 120 120"><g fill="none" stroke="#f6ecd2" stroke-width="9" stroke-linecap="round" stroke-linejoin="round"><path d="M-40 10 H-12 L-40 38 H-12"/><path d="M0 -18 H22 L0 4 H22"/><path d="M30 -46 H46 L30 -30 H46"/></g></svg>`;
 /** Actions worth a bubble (the button does something here that isn't obvious already). */
 const BUBBLE: Partial<Record<ButtonAction, true>> = {
@@ -49,7 +44,6 @@ class Trail {
   group = new THREE.Group();
   private marks: THREE.Mesh[] = [];
   private mat: THREE.MeshBasicMaterial;
-  private end: THREE.Mesh;
   private pts: { x: number; y: number }[] = [];
   private age = 99;
   private key = "";
@@ -61,9 +55,6 @@ class Trail {
     const geo = new THREE.ShapeGeometry(sh);
     geo.rotateX(-Math.PI / 2);
     for (let i = 0; i < 18; i++) { const m = onLayer1(new THREE.Mesh(geo, this.mat)); m.visible = false; this.marks.push(m); this.group.add(m); }
-    this.end = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.42, 0.52, 32), this.mat));
-    this.end.rotation.x = -Math.PI / 2;
-    this.group.add(this.end);
   }
   update(s: GameState, c: Crew, t: number, dt: number, on: boolean) {
     const h = c.helper;
@@ -103,8 +94,6 @@ class Trail {
       used++;
     }
     void used;
-    this.end.position.copy(P(h.x, h.y, 0.08));
-    this.end.scale.setScalar(1 + Math.sin(t * 5) * 0.12);
   }
 }
 
@@ -119,11 +108,8 @@ interface CrewMesh {
   bean: Person;
   carrying: ItemKind | null;
   box: number | null;
-  /** The ring's ink edge and glow (hidden with the ring). */
-  edges: THREE.Mesh[];
   bubble: THREE.Sprite;
   badge: THREE.Sprite;
-  chip: THREE.Sprite;
   act: THREE.Sprite;
   actIcon: string;
   actK: number;
@@ -156,31 +142,16 @@ export class CrewView {
       const root = new THREE.Group();
       bean.root.scale.setScalar(BEAN_SCALE);
       root.add(bean.root);
-      // Their bright ring on the floor: a thick band in a lifted suit colour, an ink edge, a glow.
-      const ringCol = bright(c.color);
+      // One thin ring on the floor in a lifted suit colour, so families find themselves.
       bean.ring.geometry.dispose();
-      bean.ring.geometry = new THREE.RingGeometry(0.4, 0.52, 40);
-      (bean.ring.material as THREE.MeshBasicMaterial).color.setHex(ringCol);
-      (bean.ring.material as THREE.MeshBasicMaterial).opacity = 1;
-      const edge = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.52, 0.555, 40), new THREE.MeshBasicMaterial({ color: 0x16120e, transparent: true, opacity: 0.8, depthWrite: false })));
-      edge.rotation.x = -Math.PI / 2;
-      edge.position.y = 0.07;
-      bean.ring.parent?.add(edge);
-      const halo = onLayer1(new THREE.Mesh(new THREE.RingGeometry(0.555, 0.68, 40), new THREE.MeshBasicMaterial({ color: ringCol, transparent: true, opacity: 0.3, depthWrite: false, blending: THREE.AdditiveBlending })));
-      halo.rotation.x = -Math.PI / 2;
-      halo.position.y = 0.065;
-      bean.ring.parent?.add(halo);
+      bean.ring.geometry = new THREE.RingGeometry(0.4, 0.46, 40);
+      (bean.ring.material as THREE.MeshBasicMaterial).color.setHex(bright(c.color));
       const bubble = picture(svgTexture(bubbleSvg(c.color), 128), 0.9, 0);
       bubble.position.set(0.75, 3.1, 0);
       root.add(bubble);
       const badge = picture(svgTexture(`<svg viewBox="-50 -50 100 100">${MISC.bot}</svg>`, 128), 0.55, 0);
       badge.position.set(-0.6, 2.75, 0);
       root.add(badge);
-      // (Big enough to read from the couch: critic v4 asked for a clearer chip.)
-      const chip = picture(svgTexture(CHIP, 128), 0.6, 0);
-      chip.position.set(-0.66, 2.25, 0);
-      chip.renderOrder = 7;
-      root.add(chip);
       const act = picture(actionTexture("hand"), 0.62, 0);
       act.position.set(0, 2.85, 0);
       act.renderOrder = 8;
@@ -191,7 +162,7 @@ export class CrewView {
       root.add(zzz);
       const trail = new Trail(c.color);
       this.group.add(root, trail.group);
-      this.list[i] = { root, bean, carrying: null, box: null, edges: [edge, halo], bubble, badge, chip, act, actIcon: "", actK: 0, trail, robot, color: c.color, who: who.name, zzz, idle: 0, sleep: 0 };
+      this.list[i] = { root, bean, carrying: null, box: null, bubble, badge, act, actIcon: "", actK: 0, trail, robot, color: c.color, who: who.name, zzz, idle: 0, sleep: 0 };
     });
     while (this.list.length > s.crew.length) { const m = this.list.pop()!; this.group.remove(m.root, m.trail.group); }
   }
@@ -253,7 +224,7 @@ export class CrewView {
       m.bubble.position.y = 3.1 + Math.min(0.25, c.sinceShout * 0.5);
       // What the button does here (a small icon over them), once they've stopped by something.
       const ready = s.phase === "build" && c.helper?.kind === "ready" && !s.build?.ready[c.id];
-      const show = (BUBBLE[c.action] && !c.walking) || ready;
+      const show = !c.byBot && ((BUBBLE[c.action] && !c.walking) || ready);
       const icon = ready ? "ready" : show ? buttonIcon(s, c.id) : m.actIcon;
       if (icon !== m.actIcon && show) { m.actIcon = icon; (m.act.material as THREE.SpriteMaterial).map = actionTexture(icon); (m.act.material as THREE.SpriteMaterial).needsUpdate = true; }
       m.actK = damp(m.actK, show && bm.opacity < 0.1 ? 1 : 0, show ? 8 : 12, dt);
@@ -264,15 +235,9 @@ export class CrewView {
       // A person's character that a bot is minding (phone dropped).
       const mind = minded(c);
       (m.badge.material as THREE.SpriteMaterial).opacity = mind ? 0.95 : 0;
-      // Bot-driven (a seat a person can take): the chip badge, quiet; brighter at a station.
-      const cm = m.chip.material as THREE.SpriteMaterial;
-      const chipOn = c.byBot && !mind && s.phase !== "lobby" && s.phase !== "won" && s.phase !== "lost" && m.sleep < 0.3;
-      cm.opacity = damp(cm.opacity, chipOn ? 1 : 0, 6, dt);
-      m.chip.position.y = c.carryBox !== null ? 3.0 : 2.35;
       b.ring.visible = s.phase !== "won" && s.phase !== "lost";
-      for (const e of m.edges) e.visible = b.ring.visible;
       m.root.visible = !(s.phase === "lost" && i < this.podded);
-      m.trail.update(s, c, t, dt, this.helpers && (s.phase === "system" || s.phase === "build"));
+      m.trail.update(s, c, t, dt, this.helpers && !c.byBot && (s.phase === "system" || s.phase === "build"));
     });
   }
 
